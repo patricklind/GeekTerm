@@ -2,6 +2,9 @@
 
 package connection
 
-import "net"
+import (
+	"io"
+	"net"
+)
 
-func dialAgent(path string) (net.Conn, error) { return net.Dial("unix", path) }
+func dialAgent(path string) (io.ReadWriteCloser, error) { return net.Dial("unix", path) }

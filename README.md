@@ -1,3 +1,40 @@
 # GeekTerm
-# GeekTerm
+
+An open source, fully local terminal and session manager for network engineers. The long-term goal is to cover what SecureCRT does, and improve on it. GeekTerm is not affiliated with VanDyke Software.
+
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS (Apple Silicon). Telnet, serial, SFTP, scripting and much more do not exist yet. See [the parity matrix](docs/FEATURE-PARITY-MATRIX.md) before you decide to rely on it.
+
+## What works
+
+- SSH2 with password, key, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
+- Local shell (macOS; Linux is written but untested)
+- Folders with inherited settings, tested with 100,000 sessions
+- Tabs, split panes, several windows, find in terminal, session logs
+- Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
+- Danish and English, dark and light
+
+It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port. The interface is drawn by the operating system's web view, from files inside the application.
+
+## Build
+
+You need Go 1.27+, Node 26+ and, on macOS, the Xcode command line tools.
+
+```bash
+make deps
+make app    # build/GeekTerm.app
+make dmg    # disk image
+make test
+```
+
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac.
+
+## 1Password
+
+Install the `op` CLI, then turn on **Settings > Developer > Integrate with 1Password CLI** in the 1Password app. In GeekTerm, open **File > Credential profiles** and pick the item. GeekTerm stores only the reference (`op://vault/item/field`) and asks 1Password each time you connect.
+
+## Documentation
+
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY-ARCHITECTURE.md) · [Status](docs/PROJECT-STATUS.md) · [Tracker](docs/IMPLEMENTATION-TRACKER.md) · [Tests](docs/TEST-STRATEGY.md) · [Known issues](docs/KNOWN-ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md)
+
+Apache License 2.0.
 # GeekTerm

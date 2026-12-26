@@ -102,7 +102,7 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
       <div className="tabs" role="tablist">{tabs.map((n, i) => <button type="button" role="tab" aria-selected={tab === i} key={n} onClick={() => setTab(i)}>{n}</button>)}</div>
       {tab === 0 && <>
         <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => up({ protocol: e.target.value })}><option value="ssh">SSH2</option><option value="local">{t("Local terminal")}</option></select></Row>
-        {ssh && <Row label={t("Host")}><div className="split"><input autoFocus required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
+        {ssh && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
           <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} placeholder={String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!ssh} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
@@ -128,7 +128,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
   const set: Set = (p) => setF({ ...f, settings: { ...f.settings, ...p } });
   return (
     <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkJump(f.settings); await api.saveFolder(f); onClose(); }} wide>
-      <Row label={t("Name")}><input autoFocus required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
+      <Row label={t("Name")}><input data-first="" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
       <Row label={t("Folder")}><select value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).filter((x) => x.id !== f.id).map((x) => <option key={x.id} value={x.id}>{x.path}</option>)}</select></Row>
       <p className="note">{t("Sessions in this folder inherit these settings.")}</p>
       <BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} />
@@ -185,7 +185,7 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
     const up = (x: Partial<Profile>) => setP({ ...p, ...x });
     return (
       <Modal key="edit" title={p.id ? t("Edit profile") : t("New profile")} wide onClose={() => setP(null)} onSubmit={async () => { await api.saveProfile(p); setP(null); await load(); }}>
-        <Row label={t("Name")}><input autoFocus required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
+        <Row label={t("Name")}><input data-first="" required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
         <Row label={t("User name")}><input value={p.username} disabled={!!p.usernameRef} onChange={(e) => up({ username: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
         {!p.username && <RefField label="" none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
         <RefField label={t("Password")} none={t("Ask when connecting")} keychain value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
@@ -245,7 +245,7 @@ export function QuickDialog({ onClose, onConnect }: { onClose: () => void; onCon
   const q = parseQuick(v);
   return (
     <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!q} onClose={onClose} onSubmit={() => { onClose(); onConnect(q!); }}>
-      <input autoFocus className="big" value={v} aria-label={t("Host, user@host or host:port")} placeholder={t("Host, user@host or host:port")} onChange={(e) => setV(e.target.value)} spellCheck={false} autoCapitalize="off" />
+      <input data-first="" className="big" value={v} aria-label={t("Host, user@host or host:port")} placeholder={t("Host, user@host or host:port")} onChange={(e) => setV(e.target.value)} spellCheck={false} autoCapitalize="off" />
     </Modal>
   );
 }
@@ -256,7 +256,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
   if (q.kind === "auth") return (
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v)}>
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text}</p>}
-      {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input autoFocus={i === 0} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
+      {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
     </Modal>
   );
   if (q.kind === "hostkey") return (

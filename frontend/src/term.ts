@@ -162,11 +162,15 @@ export class Term {
     const st = this.stream;
     this.stream = null;
     st?.close();
-    // Leave modes a dead full-screen program may have set.
-    this.xterm.write("\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?2004l\x1b[?25h\x1b[0m\r\n");
-    this.note(`${t("Disconnected")}${text ? `: ${text}` : ""}`, error ? 31 : 33);
-    this.note(t("Press Enter to reconnect"));
     this.set("closed");
+    // Runs once all earlier output is parsed. Leaving the alternate screen also
+    // restores a saved cursor, so it is only done when a program left it on.
+    this.xterm.write("", () => {
+      const alt = this.xterm.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
+      this.xterm.write(`${alt}\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?2004l\x1b[?25h\x1b[0m\r\n`);
+      this.note(`${t("Disconnected")}${text ? `: ${t(text)}` : ""}`, error ? 31 : 33);
+      this.note(t("Press Enter to reconnect"));
+    });
   }
 
   private set(s: State) { this.state = s; this.hooks.state(s); }

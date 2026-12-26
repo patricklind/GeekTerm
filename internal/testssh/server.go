@@ -212,6 +212,9 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request) {
 				}
 				fmt.Fprint(c, "\r\ndone\r\n")
 			case "exit":
+				// OpenSSH ends the output before it reports the status.
+				c.CloseWrite()
+				time.Sleep(20 * time.Millisecond)
 				c.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, uint32(num)))
 				return
 			default:

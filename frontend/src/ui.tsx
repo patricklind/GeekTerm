@@ -24,6 +24,8 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
     const before = document.activeElement as HTMLElement | null;
     const d = ref.current!;
     if (!d.open) d.showModal();
+    // React applies autoFocus while the dialog is still closed, where it has no effect.
+    d.querySelector<HTMLElement>("[data-first]")?.focus();
     return () => { d.close(); before?.focus?.(); };
   }, []);
   const go = async (e: FormEvent) => {

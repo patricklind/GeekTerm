@@ -1,0 +1,9 @@
+# Contributing
+
+1. Run `make deps`, then `make test` before and after your change.
+2. A feature is finished when it has acceptance criteria, tests, and an updated line in the parity matrix. Mark a line "Done" only when a test or a described manual check supports it.
+3. No placeholder buttons, no invented data in the product, and no assets loaded from the network.
+4. Never copy code, icons or text from SecureCRT or other proprietary products.
+5. Text in the interface goes through `t()` and needs a Danish translation in `frontend/src/i18n.ts`.
+
+Security rules that a change must not break are listed in [docs/SECURITY-ARCHITECTURE.md](docs/SECURITY-ARCHITECTURE.md). Contributions are licensed under Apache 2.0.

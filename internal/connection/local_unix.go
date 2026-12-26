@@ -1,3 +1,5 @@
+//go:build !windows
+
 package connection
 
 import (
@@ -5,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -20,9 +21,6 @@ type localConn struct {
 
 // Local starts the user's login shell on a pseudo terminal.
 func Local(term string, cols, rows int) (Conn, error) {
-	if runtime.GOOS == "windows" {
-		return nil, fmt.Errorf("local shell is not implemented on Windows yet")
-	}
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"

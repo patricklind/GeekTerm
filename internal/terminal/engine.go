@@ -37,6 +37,8 @@ const (
 	readSize = 32 << 10
 	// maxInput bounds pasted input waiting for a slow remote.
 	maxInput = 8 << 20
+	// exitWait is how long to wait for an exit status after output has ended.
+	exitWait = 2 * time.Second
 )
 
 // Stream is the transport to the frontend (Wails' StreamConn).
@@ -155,9 +157,13 @@ func (e *Engine) Serve(s Stream) {
 	t.state("connected", "", false)
 	go t.write(conn)
 	t.pump(conn, log)
-	conn.Close()
 	if ctx.Err() == nil {
-		t.state("closed", conn.Wait(), false)
+		// The exit status arrives after the end of output, so closing at once
+		// would lose it. A remote that never sends one gets closed.
+		late := time.AfterFunc(exitWait, func() { conn.Close() })
+		text := conn.Wait()
+		late.Stop()
+		t.state("closed", text, false)
 	}
 }
 

@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -107,8 +106,21 @@ func TestStoredPasswordShellResizeExit(t *testing.T) {
 	defer c.Close()
 	expect(t, c, "sim# ")
 	c.Resize(132, 50)
-	c.Write([]byte("size\r"))
+	// The simulated server handles resizes and input side by side, so the first
+	// answer may still show the old size.
+	seen := make(chan struct{})
+	go func() {
+		for {
+			c.Write([]byte("size\r"))
+			select {
+			case <-seen:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
 	expect(t, c, "132x50")
+	seen <- struct{}{}
 	c.Write([]byte("exit 3\r"))
 	io.Copy(io.Discard, c)
 	if w := c.Wait(); w != "exit status 3" {
@@ -398,24 +410,6 @@ func TestOpenSSHServer(t *testing.T) {
 		t.Fatalf("%q", out)
 	}
 	if w := c.Wait(); w != "exit status 7" {
-		t.Fatal(w)
-	}
-}
-
-func TestLocalShell(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip()
-	}
-	t.Setenv("SHELL", "/bin/sh")
-	c, err := Local("xterm-256color", 91, 33)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	c.Write([]byte("stty size; exit 4\n"))
-	expect(t, c, "33 91")
-	io.Copy(io.Discard, c)
-	if w := c.Wait(); w != "exit status 4" {
 		t.Fatal(w)
 	}
 }

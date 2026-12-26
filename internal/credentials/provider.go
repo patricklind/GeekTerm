@@ -140,6 +140,9 @@ func (o OnePassword) Binary() (string, error) {
 	return "", errors.New("the 1Password CLI (op) is not installed")
 }
 
+// ErrOPNotConnected is matched by text in the user interface (i18n.ts).
+var ErrOPNotConnected = errors.New("The 1Password CLI is not connected to the 1Password app. In 1Password, open Settings > Developer and turn on “Integrate with 1Password CLI”.")
+
 func (o OnePassword) run(ctx context.Context, args ...string) ([]byte, error) {
 	bin, err := o.Binary()
 	if err != nil {
@@ -158,6 +161,9 @@ func (o OnePassword) run(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
+		if strings.Contains(msg, "No accounts configured") || strings.Contains(msg, "not currently signed in") {
+			return nil, ErrOPNotConnected
+		}
 		if len(msg) > 500 {
 			msg = msg[:500]
 		}

@@ -339,7 +339,7 @@ type auth struct {
 	err     error // first provider failure, more useful than "unable to authenticate"
 	pwUsed  bool
 	otpUsed bool
-	agent   net.Conn
+	agent   io.ReadWriteCloser
 }
 
 func (a *auth) close() {

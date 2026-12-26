@@ -27,6 +27,7 @@ case "$*" in
 "read --no-newline op://Net/Cisco/empty") ;;
 "vault list --format json") echo '[{"id":"vaultvault01","name":"Network"}]';;
 "item get itemitem0001 --vault vaultvault01 --format json") echo '{"fields":[{"id":"username","label":"username","purpose":"USERNAME","type":"STRING","value":"admin"},{"id":"password","label":"password","purpose":"PASSWORD","type":"CONCEALED","value":"hunter2"},{"id":"TOTP_1","label":"code","type":"OTP","value":"otpauth://x","totp":"123456"}]}';;
+"read --no-newline op://No/Account/password") echo "[ERROR] 2026/12/26 No accounts configured for use with 1Password CLI." >&2; exit 1;;
 *) echo "[ERROR] authorization denied" >&2; exit 1;;
 esac`
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
@@ -46,6 +47,9 @@ func TestOnePassword(t *testing.T) {
 		t.Fatal("empty value accepted")
 	}
 	if _, err := reg.Resolve(ctx, "op://Net/Other/password"); err == nil || !strings.Contains(err.Error(), "authorization denied") {
+		t.Fatal(err)
+	}
+	if _, err := reg.Resolve(ctx, "op://No/Account/password"); err != ErrOPNotConnected {
 		t.Fatal(err)
 	}
 	f, err := op.Fields(ctx, "vaultvault01", "itemitem0001")

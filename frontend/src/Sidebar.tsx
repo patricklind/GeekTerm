@@ -172,9 +172,11 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
                 {r.kind === "folder" && <Icon name="folder" />}
                 {r.kind === "session" && <Icon name={it?.protocol === "local" ? "terminal" : "server"} />}
-                <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
-                {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
-                {r.kind === "folder" && r.folder.sessionCount > 0 && <span className="host">{r.folder.sessionCount}</span>}
+                <span className="label">
+                  <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
+                  {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
+                  {r.kind === "folder" && r.folder.sessionCount > 0 && <span className="host">{r.folder.sessionCount}</span>}
+                </span>
               </div>
             );
           })}

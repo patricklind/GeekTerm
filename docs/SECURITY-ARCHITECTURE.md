@@ -1,0 +1,30 @@
+# Security architecture
+
+## Rules
+
+| Rule | How it is enforced |
+|---|---|
+| A changed host key is never accepted silently | The user must type the host address. Covered by tests |
+| No secret is fetched before the host key is accepted | Secrets are resolved inside the authentication callbacks. Covered by tests |
+| Legacy algorithms need permission per session | Off by default, never inherited |
+| Passwords are stored outside the database | Profiles hold references: `op://…` or `keychain://<id>` |
+| Secrets do not reach the interface or the logs | `Secret` prints as redacted; a test checks the frames sent to the interface |
+| Private keys stay in the agent | Only signing requests are sent to it |
+| Remote output is never run as application code | It goes to the terminal emulator only; control characters are removed from server text shown elsewhere |
+| Links and multi-line pastes are confirmed | Only `http` and `https` links open |
+| Nothing listens on the network | Except forwards that the user configures |
+| No assets from the network | Content security policy with `default-src 'none'` |
+
+Passwords the user types for a prompt do pass from the interface to the core. Stored and provider secrets never travel the other way.
+
+## Data at rest
+
+The database has file mode 0600 and holds host names, user names, references and audit events. It is not encrypted; use disk encryption. Session logs contain whatever the device printed. If a device echoes a password, it ends up in the log.
+
+## Limits
+
+- Go strings cannot be wiped, and the SSH library takes passwords as strings. Copies may stay in memory until the garbage collector reuses it.
+- Software running as the same user can read process memory and may be able to use an unlocked `op` CLI or agent.
+- Agent forwarding lets the remote administrator use your agent while you are connected. It is off by default.
+- `~/.ssh/known_hosts` is trusted for reading, and never written.
+- No external security review has been made.
