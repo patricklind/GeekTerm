@@ -14,6 +14,7 @@ export interface Settings {
   logEnabled?: boolean;
   agentForwarding?: boolean;
   legacyAlgorithms?: boolean;
+  allowPlaintext?: boolean;
   forwards?: string[];
 }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
@@ -27,7 +28,10 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean }
+export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[] }
+export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
+export interface Highlight { pattern: string; color: Colour; case: boolean }
+export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
 export interface HostKey { host: string; type: string; fingerprint: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string }
 
@@ -62,6 +66,8 @@ export const api = {
   info: () => y<Info>("Info"),
   preferences: () => y<Preferences>("Preferences"),
   savePreferences: (p: Preferences) => y<void>("SavePreferences", p),
+  commands: () => y<Command[]>("Commands"),
+  saveCommands: (c: Command[]) => y<void>("SaveCommands", c),
   hostKeys: () => y<HostKey[]>("HostKeys"),
   forgetHostKey: (h: string) => y<void>("ForgetHostKey", h),
   openURL: (u: string) => y<void>("OpenURL", u),

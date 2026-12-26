@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/geekterm/geekterm/internal/sessions"
@@ -39,7 +40,7 @@ func TestCoreServices(t *testing.T) {
 	if err := sys.SavePreferences(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if q, _ := sys.Preferences(ctx); q != p {
+	if q, _ := sys.Preferences(ctx); !reflect.DeepEqual(q, p) {
 		t.Fatalf("%+v", q)
 	}
 }

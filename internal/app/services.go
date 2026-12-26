@@ -249,11 +249,20 @@ type Preferences struct {
 	Scrollback int    `json:"scrollback"`
 	CopySelect bool   `json:"copySelect"`
 	// ScreenReader lets assistive technology read terminal output.
-	ScreenReader bool `json:"screenReader"`
+	ScreenReader bool        `json:"screenReader"`
+	CommandBar   bool        `json:"commandBar"`
+	Highlight    bool        `json:"highlight"` // use the rules below
+	Highlights   []Highlight `json:"highlights"`
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000}
+	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Highlights: []Highlight{
+		{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
+		{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
+		{Pattern: `\b(up|ok|connected|established|success(ful)?|enabled)\b`, Color: "green"},
+		{Pattern: `\b(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?\b`, Color: "cyan"},
+		{Pattern: `\b(GigabitEthernet|TenGigabitEthernet|TenGigE|FastEthernet|HundredGigE|Ethernet|Port-channel|Loopback|Vlan|Gi|Te|Fa|Eth|Po|Lo|Vl|[gx]e-|ae)\d+([/.:]\d+)*\b`, Color: "blue"},
+	}}
 }
 
 var fontName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{0,64}$`)
@@ -271,7 +280,7 @@ func (p Preferences) validate() error {
 	case p.Scrollback < 0 || p.Scrollback > 1_000_000:
 		return errors.New("scrollback must be between 0 and 1,000,000 lines")
 	}
-	return nil
+	return validHighlights(p.Highlights)
 }
 
 func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {

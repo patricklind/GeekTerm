@@ -14,12 +14,12 @@
 
 ## Next: phase 2
 
-- [ ] Telnet and raw TCP, off until allowed for a session
+- [x] Telnet and raw TCP, off until allowed for a session
 - [ ] Serial, with real hardware
 - [ ] SOCKS, HTTP and command proxies
-- [ ] Keyword highlighting
+- [x] Keyword highlighting
 - [ ] Log file names with substitutions, rotation, pause
-- [ ] Button bar and command manager, with confirmation for risky commands
+- [x] Button bar and command manager, with confirmation for risky commands
 - [ ] vttest run
 
 ## Phase 3

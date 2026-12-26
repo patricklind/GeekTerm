@@ -4,18 +4,18 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 17 done, 22 partly, 68 not started, of 107.
+Status: 23 done, 22 partly, 62 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-|  | Local shell | Partly | macOS checked; Windows (PowerShell) written, never run; Linux untested | 1–2 |
+|  | Local shell | Partly | macOS checked; Windows (PowerShell): the program has not been started yet; Linux untested | 1–2 |
 |  | Run a command instead of a shell on connect | No |  | 2 |
-|  | Telnet, including window size (NAWS) | No |  | 2 |
+|  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | No |  | 7 |
 |  | Serial ports | No |  | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
-|  | Raw TCP | No |  | 2 |
+|  | Raw TCP | Done | Off until allowed for each session | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
 |  | TN3270 | No |  | 7 |
 |  | RDP | No |  | 7 |
@@ -64,7 +64,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Line and character send delay, wait for prompt | No |  | 2 |
 |  | Anti-idle text | No | SSH keepalive exists | 2 |
 |  | Open links | Done | Always shows the real address first | 1 |
-|  | Keyword highlighting: words, regular expressions, colours | No |  | 2 |
+|  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting from the toolbar | No |  | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
 |  | Graphical keymap editor | No |  | 2 |
@@ -94,9 +94,9 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Split panes | Done |  | 1 |
 |  | Several windows | Partly | A tab cannot be moved between windows | 2 |
 |  | Tab groups, tile and cascade | No |  | 2 |
-|  | Command window: history, send to active, all or visible | No |  | 2 |
-|  | Button bar | No |  | 2 |
-|  | Command Manager | No |  | 2 |
+|  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
+|  | Button bar | Done | Text commands only | 2 |
+|  | Command Manager | Partly | Create, edit, order; no folders or variables | 2 |
 |  | Scratchpad | No |  | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
@@ -111,7 +111,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | TFTP server | No |  | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
-| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer written, never run; nothing for Linux | 8 |
+| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer written, not built yet; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | No | Must be opt-in | 8 |

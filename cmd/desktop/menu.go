@@ -35,7 +35,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search":
+	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search", "commands", "highlight":
 		d.newWindow(action)
 	}
 }
@@ -97,6 +97,11 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Søg i terminal…", "Find in Terminal…", shortcut("Cmd+F", "Ctrl+Shift+F"), send("find"))
 	item(t, "Ryd skærm og historik", "Clear Screen and Scrollback", shortcut("Cmd+Shift+K", "Ctrl+Shift+L"), send("clear"))
 	item(t, "Forbind igen", "Reconnect", shortcut("Cmd+R", "Ctrl+Shift+R"), send("reconnect"))
+	item(t, "Send Break", "Send Break", "", send("break"))
+	t.AddSeparator()
+	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
+	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
+	item(t, "Fremhævning…", "Highlighting…", "", send("highlight"))
 	t.AddSeparator()
 	item(t, "Del til højre", "Split Right", shortcut("Cmd+D", "Ctrl+Shift+D"), send("split-right"))
 	item(t, "Del nedad", "Split Down", shortcut("Cmd+Shift+D", "Ctrl+Shift+E"), send("split-down"))

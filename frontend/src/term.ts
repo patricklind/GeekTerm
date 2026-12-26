@@ -8,7 +8,8 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Preferences } from "./api";
 import { t, terr } from "./i18n";
-import { cleanPaste, runsOnPaste, type Quick } from "./logic";
+import { Highlighter } from "./highlight";
+import { asksSecret, cleanPaste, keystrokes, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
@@ -54,6 +55,7 @@ export class Term {
   private opened = false;
   private unacked = 0;
   private finding = false;
+  private marks: Highlighter;
   private gone = false;
   private ackTimer = 0;
   private observer: ResizeObserver;
@@ -65,6 +67,8 @@ export class Term {
       // OSC 8 links can show one address and open another, so the real one is confirmed.
       linkHandler: { activate: (_e, uri) => hooks.link(uri) },
     });
+    this.marks = new Highlighter(this.xterm, () => { this.note(t("Highlighting was turned off here: a rule is too slow."), 33); });
+    this.marks.set(prefs, isDark ? dark : light);
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
     this.xterm.loadAddon(new Unicode11Addon());
@@ -97,6 +101,7 @@ export class Term {
   apply(p: Preferences, isDark: boolean) {
     this.prefs = p;
     Object.assign(this.xterm.options, this.look(p, isDark));
+    this.marks.set(p, isDark ? dark : light);
     this.fit();
   }
 
@@ -221,6 +226,17 @@ export class Term {
   }
   reply(id: number, ok: boolean, values: string[] = []) { this.control({ type: "reply", id, ok, values }); }
 
+  /** Whether the program is asking for a password, judged by the cursor's line. */
+  get secretPrompt() {
+    const b = this.xterm.buffer.active;
+    return asksSecret(b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "");
+  }
+  /** Sends a command as if it was typed. */
+  command(text: string, enter: boolean) {
+    if (this.state === "connected") this.frame(DATA, enc.encode(keystrokes(text, enter)));
+  }
+  sendBreak() { this.control({ type: "break" }); }
+
   async paste(raw: string) {
     const text = cleanPaste(raw);
     if (!text) return;
@@ -250,6 +266,7 @@ export class Term {
     this.observer.disconnect();
     clearTimeout(this.ackTimer);
     this.dropGL();
+    this.marks.dispose();
     this.xterm.dispose();
     this.el.remove();
   }

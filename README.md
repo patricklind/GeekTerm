@@ -2,14 +2,16 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. Windows programs are built but have not been run yet. Telnet, serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. The core tests pass on Windows, but the Windows program has not been started yet. Serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
 - SSH2 with password, key, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
+- Telnet and raw TCP, off until you allow them for a session
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
 - Tabs, split panes, several windows, find in terminal, session logs
+- Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
 - Danish and English, dark and light
 
@@ -28,6 +30,10 @@ make test
 ```
 
 The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. It is not signed either.
+
+## Release
+
+Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with the packages and their SHA-256 checksums. The draft stays private until someone publishes it.
 
 ## 1Password
 

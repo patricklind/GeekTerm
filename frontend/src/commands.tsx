@@ -1,0 +1,90 @@
+// The command line, saved commands and highlighting rules.
+import { useEffect, useRef, useState } from "react";
+import { api, message, type Colour, type Command, type Highlight, type Preferences } from "./api";
+import { t } from "./i18n";
+import { Icon, Modal, Row } from "./ui";
+
+export type Scope = "pane" | "tab" | "all";
+
+export function CommandBar({ commands, off, send, edit, onClose }: { commands: Command[]; off: boolean; send: (text: string, enter: boolean, confirm: boolean, scope: Scope) => void; edit: () => void; onClose: () => void }) {
+  const [text, setText] = useState(""), [scope, setScope] = useState<Scope>("pane");
+  // Kept in memory only: a password typed here by mistake must not be saved.
+  const history = useRef<string[]>([]), at = useRef(0), input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current!.focus(), []);
+  const go = () => {
+    if (off) return;
+    if (text && history.current.at(-1) !== text) history.current.push(text);
+    at.current = history.current.length;
+    send(text, true, false, scope);
+    setText("");
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+    if (e.key === "Escape") onClose();
+    if (!step) return;
+    e.preventDefault();
+    at.current = Math.min(history.current.length, Math.max(0, at.current + step));
+    setText(history.current[at.current] ?? "");
+  };
+  return (
+    <div className="cmdbar" role="region" aria-label={t("Command line")}>
+      <select aria-label={t("Send to")} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+        <option value="pane">{t("This terminal")}</option><option value="tab">{t("All in this tab")}</option><option value="all">{t("All open terminals")}</option>
+      </select>
+      <input ref={input} className="mono" value={text} aria-label={t("Command")} placeholder={t("Command")} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => setText(e.target.value)} onKeyDown={key} />
+      <button disabled={off} onClick={go}>{t("Send")}</button>
+      <div className="buttons">{commands.map((c, i) => <button key={i} disabled={off} title={c.text} onClick={() => send(c.text, c.enter, c.confirm, scope)}>{c.name}</button>)}</div>
+      <button onClick={edit}>{t("Edit…")}</button>
+      <button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
+    </div>
+  );
+}
+
+function Move({ list, i, set }: { list: unknown[]; i: number; set: (l: never[]) => void }) {
+  const swap = (k: number) => { const l = [...list]; [l[i], l[k]] = [l[k], l[i]]; set(l as never[]); };
+  return <><button type="button" aria-label={t("Move up")} disabled={i === 0} onClick={() => swap(i - 1)}>↑</button><button type="button" aria-label={t("Move down")} disabled={i === list.length - 1} onClick={() => swap(i + 1)}>↓</button></>;
+}
+
+export function CommandsDialog({ initial, onClose }: { initial: Command[]; onClose: () => void }) {
+  const [list, setList] = useState(initial), [at, setAt] = useState(-1), [c, setC] = useState<Command | null>(null), [err, setErr] = useState("");
+  const store = async (l: Command[]) => { await api.saveCommands(l); setList(l); setErr(""); };
+  const quick = (l: Command[]) => store(l).catch((e) => setErr(message(e)));
+  if (c) return (
+    <Modal key="edit" title={at < 0 ? t("New command") : t("Edit command")} wide onClose={() => setC(null)} onSubmit={async () => { await store(at < 0 ? [...list, c] : list.map((x, i) => (i === at ? c : x))); setC(null); }}>
+      <Row label={t("Name")}><input data-first="" required maxLength={64} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></Row>
+      <Row label={t("Command")} hint={t("One command per line. Do not write passwords here; they would be stored unprotected.")}><textarea required rows={5} className="mono" value={c.text} spellCheck={false} onChange={(e) => setC({ ...c, text: e.target.value })} /></Row>
+      <Row label={t("Press Enter afterwards")}><input type="checkbox" checked={c.enter} onChange={(e) => setC({ ...c, enter: e.target.checked })} /></Row>
+      <Row label={t("Always ask first")} hint={t("GeekTerm also asks before common commands that restart or delete, and before sending to several terminals.")}><input type="checkbox" checked={c.confirm} onChange={(e) => setC({ ...c, confirm: e.target.checked })} /></Row>
+    </Modal>
+  );
+  return (
+    <Modal key="list" title={t("Saved commands")} wide onClose={onClose}>
+      {err && <p className="error" role="alert">{err}</p>}
+      {!list.length && <p className="note">{t("Saved commands are shown as buttons in the command line.")}</p>}
+      <ul className="list">{list.map((x, i) => <li key={i}><span><b>{x.name}</b><small className="mono clip">{x.text}</small></span><Move list={list} i={i} set={quick} />
+        <button type="button" onClick={() => { setAt(i); setC(x); }}>{t("Edit…")}</button><button type="button" onClick={() => quick(list.filter((_, k) => k !== i))}>{t("Delete")}</button></li>)}</ul>
+      <button type="button" onClick={() => { setAt(-1); setC({ name: "", text: "", enter: true, confirm: false }); }}>{t("New command")}</button>
+    </Modal>
+  );
+}
+
+const COLOURS: [Colour, string][] = [["red", "Red"], ["yellow", "Yellow"], ["green", "Green"], ["cyan", "Cyan"], ["blue", "Blue"], ["magenta", "Magenta"]];
+const broken = (p: string) => { try { new RegExp(p); return ""; } catch { return t("Not a valid regular expression"); } };
+
+export function HighlightDialog({ prefs, onClose }: { prefs: Preferences; onClose: () => void }) {
+  const [on, setOn] = useState(prefs.highlight), [list, setList] = useState(prefs.highlights);
+  const up = (i: number, p: Partial<Highlight>) => setList(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  return (
+    <Modal title={t("Highlighting")} wide onClose={onClose} onSubmit={async () => { await api.savePreferences({ ...prefs, highlight: on, highlights: list }); onClose(); }}>
+      <Row label={t("Colour words in terminals")}><input data-first="" type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /></Row>
+      <p className="note">{t("Rules are regular expressions. The first rule that matches decides the colour.")}</p>
+      <ul className="list rules">{list.map((h, i) => <li key={i}>
+        <input className="mono" required aria-label={t("Pattern")} value={h.pattern} spellCheck={false} ref={(el) => el?.setCustomValidity(broken(h.pattern))} onChange={(e) => up(i, { pattern: e.target.value })} />
+        <select aria-label={t("Colour")} value={h.color} onChange={(e) => up(i, { color: e.target.value as Colour })}>{COLOURS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
+        <button type="button" aria-pressed={h.case} title={t("Match case")} aria-label={t("Match case")} onClick={() => up(i, { case: !h.case })}>Aa</button>
+        <Move list={list} i={i} set={setList} /><button type="button" aria-label={t("Delete")} onClick={() => setList(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
+      <button type="button" onClick={() => setList([...list, { pattern: "", color: "yellow", case: false }])}>{t("New rule")}</button>
+    </Modal>
+  );
+}

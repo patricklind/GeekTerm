@@ -1,17 +1,18 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Folder, type Item, type Preferences, type Session, type Tree } from "./api";
+import { api, message, type Command, type Folder, type Item, type Preferences, type Session, type Tree } from "./api";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog } from "./dialogs";
+import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
 import { setLanguage, t } from "./i18n";
-import { lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
+import { isRisky, lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
 import { Sidebar } from "./Sidebar";
 import { Term, type Question, type Spec, type State } from "./term";
 import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "credentials" | "hostkeys" | "settings" | "quick" } | null;
+type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -38,6 +39,7 @@ export function App({ initial }: { initial: Preferences }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
+  const [commands, setCommands] = useState<Command[]>([]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [side, setSide] = useState(() => ({ open: true, width: 260 }));
   const [find, setFind] = useState(0); // counts requests; 0 is closed
@@ -56,9 +58,12 @@ export function App({ initial }: { initial: Preferences }) {
 
   const reload = useCallback(() => api.tree().then((x) => { setTree(x); setVersion((v) => v + 1); }, fail), [fail]);
   useEffect(() => {
+    const load = () => api.commands().then(setCommands, fail);
     void reload();
+    void load();
     const off = Events.On("changed", (e) => {
       if (e.data === "sessions") void reload();
+      if (e.data === "commands") void load();
       if (e.data === "preferences") api.preferences().then(setPrefs, fail);
     });
     const os = () => setOsDark(systemDark.matches);
@@ -71,7 +76,7 @@ export function App({ initial }: { initial: Preferences }) {
   }, [prefs, isDark]);
 
   // ---- panes and tabs ----
-  const create = (spec: Spec, title: string, detail: string): Pane => {
+  const create = (spec: Spec, title: string, detail: string, plain = false): Pane => {
     const id = uid();
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
@@ -94,7 +99,7 @@ export function App({ initial }: { initial: Preferences }) {
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
     });
-    return { id, title, detail, state: "connecting", term };
+    return { id, title, detail, state: "connecting", term, plain };
   };
   const addTab = (p: Pane) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -102,7 +107,7 @@ export function App({ initial }: { initial: Preferences }) {
     setCurrent(p.id);
   };
   const openItems = (items: Item[]) => {
-    for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host));
+    for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, i.protocol === "telnet" || i.protocol === "tcp"));
   };
   const openLocal = () => addTab(create({ local: true }, t("Local terminal"), ""));
   const active = () => {
@@ -112,7 +117,7 @@ export function App({ initial }: { initial: Preferences }) {
   const splitPane = (dir: "row" | "col") => {
     const { tab, pane } = active();
     if (!tab || !pane) return openLocal();
-    const p = create(pane.term.spec, pane.title, pane.detail);
+    const p = create(pane.term.spec, pane.title, pane.detail, pane.plain);
     setPanes((all) => ({ ...all, [p.id]: p }));
     setTabs((all) => all.map((x) => (x.id === tab.id ? { ...x, layout: split(x.layout, pane.id, p.id, dir), focus: p.id } : x)));
   };
@@ -143,6 +148,23 @@ export function App({ initial }: { initial: Preferences }) {
     else p.term.reconnect();
   };
 
+  const sendCommand = (text: string, enter: boolean, ask: boolean, scope: Scope) => {
+    const l = live.current, { tab, pane } = active();
+    if (!tab || !pane) return;
+    const ids = scope === "pane" ? [pane.id] : (scope === "tab" ? [tab] : l.tabs).flatMap((x) => leaves(x.layout));
+    const many = scope !== "pane", up = ids.map((id) => l.panes[id]).filter((p) => p?.state === "connected");
+    const run = () => {
+      // Looked at when sending: a prompt may have appeared during the question.
+      const now = up.filter((p) => p.term.state === "connected"), skip = many ? now.filter((p) => p.term.secretPrompt) : [];
+      for (const p of now) if (!skip.includes(p)) p.term.command(text, enter);
+      if (skip.length) say(t("Not sent to terminals that ask for a password: {names}", { names: skip.map((p) => p.title).join(", ") }), true);
+    };
+    if (!up.length) return say(t("No connected terminals"), true);
+    if (!many && !ask && !isRisky(text)) return run();
+    setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: isRisky(text), run,
+      body: <>{isRisky(text) && <p className="error">{t("The command may restart equipment or delete something.")}</p>}<pre>{showHidden(text)}</pre>{many && <p className="note">{up.map((p) => p.title).join(", ")}</p>}</> });
+  };
+
   // Keyboard focus follows the active pane.
   const tab = tabs.find((x) => x.id === current);
   // A question is only shown for the pane in use. One that popped up while the
@@ -167,6 +189,9 @@ export function App({ initial }: { initial: Preferences }) {
     switch (a) {
       case "new-session": return setDialog({ k: "session", v: newSession("") });
       case "quick": case "credentials": case "hostkeys": case "settings": return setDialog({ k: a });
+      case "commands": case "highlight": return setDialog({ k: a });
+      case "break": return pane?.term.sendBreak();
+      case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.savePreferences({ ...p, commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
       case "backup": return void api.backup().then((p) => p && say(`${t("Backup saved")}: ${p}`), fail);
       case "close": return tab ? close(tab.focus) : void Window.Close();
@@ -256,7 +281,7 @@ export function App({ initial }: { initial: Preferences }) {
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: t("Copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Clear"), run: () => p.term.xterm.clear() }, null,
+      { label: t("Copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Clear"), run: () => p.term.xterm.clear() }, { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
       { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Close terminal"), run: () => close(p.id) }] });
   };
 
@@ -308,9 +333,10 @@ export function App({ initial }: { initial: Preferences }) {
               <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div></div>}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
+          {prefs.commandBar && <CommandBar commands={commands} off={pane?.state !== "connected"} send={sendCommand} edit={() => run("commands")} onClose={() => run("command-bar")} />}
         </section>
       </main>
-      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
+      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
       {toast && <div className={`toast${toast.error ? " bad" : ""}`} role={toast.error ? "alert" : "status"}><span>{toast.text}</span><button aria-label={t("Close")} onClick={() => setToast(null)}><Icon name="close" /></button></div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {dialog?.k === "session" && <SessionDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
@@ -318,6 +344,8 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={prefs} onClose={() => setDialog(null)} />}
+      {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
+      {dialog?.k === "highlight" && <HighlightDialog prefs={prefs} onClose={() => setDialog(null)} />}
       {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={(q) => addTab(create({ quick: q }, q.host, q.user ? `${q.user}@${q.host}` : ""))} />}
       {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v) => { panes[ask.pane]?.term.reply(ask.id, ok, v); setAsks((a) => a.filter((x) => x !== ask)); }} />}
       {confirm && <Modal key={confirm.title} title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}

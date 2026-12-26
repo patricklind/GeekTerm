@@ -55,6 +55,15 @@ export const lineCount = (s: string) => s.replace(/\r\n?/g, "\n").replace(/\n$/,
 /** A trailing newline runs the command too, so one line with a newline counts. */
 export const runsOnPaste = (s: string) => /[\r\n]/.test(s);
 
+// ---- sending commands ----
+/** What the keyboard would send for a text of one or more lines. */
+export const keystrokes = (text: string, enter: boolean) => cleanPaste(text).replace(/\r\n?|\n/g, "\r").replace(/\r$/, "") + (enter ? "\r" : "");
+/** Commands that restart, wipe or delete. A safety net, not a complete list. */
+export const isRisky = (text: string) => text.split(/[\r\n;]|&&/).some((l) =>
+  /^\s*(sudo\s+|do\s+)*(reload|reboot|shutdown|halt|poweroff|init\s+[06]|erase|format|delete|del|rm|mkfs\S*|dd|wr(ite)?\s+er(ase)?|factory-?reset|configure\s+replace|request\s+system\s+(reboot|halt|power-off|zeroize)|execute\s+(reboot|shutdown|factoryreset|formatlogdisk)|\/system\s+(reboot|reset\S*|shutdown)|systemctl\s+(reboot|poweroff|halt))(\s|$)/i.test(l));
+/** A line that asks for a secret must never receive a command meant for many. */
+export const asksSecret = (line: string) => /(pass(word|phrase|code)|adgangskode|kodeord|\bpin\b|secret|token|verification code|\botp\b)[^:>]*[:>]\s*$/i.test(line);
+
 // ---- session tree ----
 export type Row =
   | { kind: "section"; id: string; name: string; open: boolean }

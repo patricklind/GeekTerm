@@ -27,7 +27,7 @@ function inheritedText(e: Effective | null, key: keyof Settings, shown?: string)
 }
 const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
 
-function BasicSettings({ s, set, inh, profiles, jumpName }: { s: Settings; set: Set; inh: Effective | null; profiles: Profile[]; jumpName: string }) {
+function BasicSettings({ s, set, inh, profiles, jumpName, login = true }: { login?: boolean; s: Settings; set: Set; inh: Effective | null; profiles: Profile[]; jumpName: string }) {
   const [jump, setJump] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; host: string }[]>([]);
   const [label, setLabel] = useState(jumpName);
@@ -35,13 +35,13 @@ function BasicSettings({ s, set, inh, profiles, jumpName }: { s: Settings; set: 
   useEffect(() => { if (jump) api.search(jump).then((r) => setHits(r.filter((x) => x.protocol === "ssh").slice(0, 8)), () => {}); else setHits([]); }, [jump]);
   const prof = profiles.find((p) => p.id === inh?.credentialId)?.name;
   return <>
-    <Row label={t("User name")}><input value={s.username ?? ""} placeholder={inheritedText(inh, "username", inh?.username || t("ask when connecting"))} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+    {login && <><Row label={t("User name")}><input value={s.username ?? ""} placeholder={inheritedText(inh, "username", inh?.username || t("ask when connecting"))} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
     <Row label={t("Credential profile")}>
       <select value={s.credentialId ?? "$inherit"} onChange={(e) => set({ credentialId: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "credentialId", prof ?? "")}</option><option value="">{t("None")}</option>
         {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
-    </Row>
+    </Row></>}
     <Row label={t("Jump host")}>
       <select value={s.jumpHostId === undefined ? "$inherit" : s.jumpHostId === "" ? "" : "$set"} onChange={(e) => { const v = e.target.value; setJump(""); if (v === "$inherit") set({ jumpHostId: undefined }); else if (v === "") set({ jumpHostId: "" }); else setLabel(""), set({ jumpHostId: "?" }); }}>
         <option value="$inherit">{inh?.jumpHostId ? inheritedText(inh, "jumpHostId", "…") : t("Inherited: {v}", { v: t("none") })}</option><option value="">{t("None")}</option><option value="$set">{label || t("Select…")}</option>
@@ -60,15 +60,15 @@ function Tri({ label, k, s, set, inh }: { label: string; k: "logEnabled" | "agen
     <option value="">{inheritedText(inh, k, inh?.[k] ? t("On") : t("Off"))}</option><option value="true">{t("On")}</option><option value="false">{t("Off")}</option></select></Row>;
 }
 
-function AdvancedSettings({ s, set, inh, port }: { s: Settings; set: Set; inh: Effective | null; port?: boolean }) {
+function AdvancedSettings({ s, set, inh, port, ssh = true }: { ssh?: boolean; s: Settings; set: Set; inh: Effective | null; port?: boolean }) {
   return <>
     {port && <Row label={t("Port")}><input type="number" min={1} max={65535} value={s.port ?? ""} placeholder={inheritedText(inh, "port")} onChange={(e) => set({ port: num(e.target.value) })} /></Row>}
-    <Row label={t("Keepalive (seconds)")}><input type="number" min={0} max={3600} value={s.keepaliveSec ?? ""} placeholder={inheritedText(inh, "keepaliveSec")} onChange={(e) => set({ keepaliveSec: num(e.target.value) })} /></Row>
+    {ssh && <Row label={t("Keepalive (seconds)")}><input type="number" min={0} max={3600} value={s.keepaliveSec ?? ""} placeholder={inheritedText(inh, "keepaliveSec")} onChange={(e) => set({ keepaliveSec: num(e.target.value) })} /></Row>}
     <Row label={t("Connect timeout (seconds)")}><input type="number" min={1} max={600} value={s.connectTimeoutSec ?? ""} placeholder={inheritedText(inh, "connectTimeoutSec")} onChange={(e) => set({ connectTimeoutSec: num(e.target.value) })} /></Row>
     <Row label={t("Terminal type")}><input list="termtypes" value={s.termType ?? ""} placeholder={inheritedText(inh, "termType")} onChange={(e) => set({ termType: e.target.value || undefined })} spellCheck={false} />
       <datalist id="termtypes">{["xterm-256color", "xterm", "vt100", "vt220", "linux"].map((x) => <option key={x} value={x} />)}</datalist></Row>
     <Tri label={t("Log session to file")} k="logEnabled" s={s} set={set} inh={inh} />
-    <Tri label={t("Forward SSH agent")} k="agentForwarding" s={s} set={set} inh={inh} />
+    {ssh && <Tri label={t("Forward SSH agent")} k="agentForwarding" s={s} set={set} inh={inh} />}
   </>;
 }
 
@@ -90,31 +90,33 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
   const inh = useInherited(x.folderId, fail), profiles = useProfiles(fail), jump = useJumpName(x.settings.jumpHostId);
   const up = (p: Partial<Session>) => setX({ ...x, ...p });
   const set: Set = (p) => up({ settings: { ...x.settings, ...p } });
-  const ssh = x.protocol === "ssh";
+  const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain;
   const save = async () => {
     checkJump(x.settings);
     await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...x.settings, forwards: x.settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
   };
-  const tabs = [t("Connection"), t("Details"), ...(ssh ? [t("Advanced")] : [])];
+  const tabs = [t("Connection"), t("Details"), ...(net ? [t("Advanced")] : [])];
   return (
     <Modal title={x.id ? t("Edit session") : t("New session")} onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
       <div className="tabs" role="tablist">{tabs.map((n, i) => <button type="button" role="tab" aria-selected={tab === i} key={n} onClick={() => setTab(i)}>{n}</button>)}</div>
       {tab === 0 && <>
-        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => up({ protocol: e.target.value })}><option value="ssh">SSH2</option><option value="local">{t("Local terminal")}</option></select></Row>
-        {ssh && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
-          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} placeholder={String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
-        <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!ssh} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
+        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => up({ protocol: e.target.value })}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="local">{t("Local terminal")}</option></select></Row>
+        {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
+        {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
+          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
+        <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
-        {ssh && <BasicSettings s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} />}
+        {net && <BasicSettings login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} />}
       </>}
       {tab === 1 && <>
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
       </>}
+      {tab === 2 && plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
       {tab === 2 && ssh && <>
         <AdvancedSettings s={x.settings} set={set} inh={inh} />
         <Row label={t("Port forwards")} hint={t("One per line: L port:host:port, R port:host:port or D port")}><textarea rows={3} className="mono" value={(x.settings.forwards ?? []).join("\n")} onChange={(e) => set({ forwards: e.target.value ? e.target.value.split("\n") : undefined })} spellCheck={false} /></Row>

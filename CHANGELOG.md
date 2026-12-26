@@ -1,8 +1,14 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 First working version: SSH2, local shell, session manager, credential profiles (1Password, keychain, agent, key file), host key verification, jump hosts, port forwarding, tabs, split panes, session logs, Danish and English.
+
+Also:
+
+- Telnet (terminal type, window size, break) and raw TCP, directly or through jump hosts. Both are off until allowed for each session.
+- Highlighting of words, addresses and interfaces with your own regular expressions.
+- A command line with history that sends to one terminal, a tab or all, and saved commands as buttons.
 
 Security review:
 
