@@ -157,7 +157,7 @@ export class Term {
         return;
       }
       const m = JSON.parse(dec.decode(b.subarray(1)));
-      if (m.type === "notice") this.note(m.text);
+      if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error);

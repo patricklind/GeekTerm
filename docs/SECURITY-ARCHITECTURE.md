@@ -8,7 +8,7 @@
 | No secret is fetched before the host key is accepted | Secrets are resolved inside the authentication callbacks. Covered by tests |
 | Legacy algorithms need permission per session | Off by default, never inherited |
 | Unencrypted protocols need permission per session | Telnet and raw TCP are refused until allowed, never inherited, and marked “Not encrypted”. Stored credentials are not used with them. Covered by tests |
-| Commands to several terminals are confirmed | The exact text and the terminals are shown. Terminals that ask for a password are left out |
+| Commands to several terminals are confirmed | The exact text and the terminals are shown. If one of them asks for a password, nothing is sent to any of them, and the text is not kept in the history. In a command of several lines, the rest is dropped when a password is asked for |
 | Passwords are stored outside the database | Profiles hold references: `op://…` or `keychain://<id>` |
 | Secrets do not reach the interface or the logs | `Secret` prints as redacted; a test checks the frames sent to the interface |
 | Private keys stay in the agent | Only signing requests are sent to it |

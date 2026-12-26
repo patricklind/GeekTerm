@@ -35,11 +35,16 @@ app: frontend
 	codesign --force --options runtime --sign - $(STAGE)/GeekTerm.app
 	ditto --noextattr --noqtn $(STAGE)/GeekTerm.app $(APP)
 
+# Put together outside the project: a synchronised folder adds Finder data,
+# which breaks the signature.
 dmg: app
-	mkdir -p build/dmg
-	ditto $(STAGE)/GeekTerm.app build/dmg/GeekTerm.app
-	ln -sfn /Applications build/dmg/Applications
-	hdiutil create -quiet -ov -volname GeekTerm -srcfolder build/dmg -format UDZO build/GeekTerm-$(VERSION).dmg
+	mkdir -p build
+	rm -rf $(STAGE)-dmg
+	mkdir -p $(STAGE)-dmg
+	ditto $(STAGE)/GeekTerm.app $(STAGE)-dmg/GeekTerm.app
+	codesign --verify --deep --strict $(STAGE)-dmg/GeekTerm.app
+	ln -sfn /Applications $(STAGE)-dmg/Applications
+	hdiutil create -quiet -ov -volname GeekTerm -srcfolder $(STAGE)-dmg -format UDZO build/GeekTerm-$(VERSION).dmg
 
 # Windows programs for both architectures; they can be built on any system.
 windows: frontend windows-resources

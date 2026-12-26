@@ -2,7 +2,7 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. The core tests pass on Windows, but the Windows program has not been started yet. Serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. Serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 

@@ -20,6 +20,11 @@ Security review:
 - Questions from a terminal in the background wait until you open it.
 - Hidden characters in pasted text are shown before you confirm.
 
+- Cancelling and time limits also work when a jump host has stopped answering.
+- A device that stops reading no longer blocks its own output.
+- Highlighting rules run apart from the window, so a slow one is stopped instead of freezing it.
+- Nothing is sent to several terminals while one of them asks for a password.
+
 Found and fixed while trying the application:
 
 - Closing a window or quitting with live terminals asks first.
@@ -31,4 +36,5 @@ Found and fixed while trying the application:
 - The disconnect message was written over earlier output.
 - The first field of a dialog did not get keyboard focus.
 - 1Password's "no accounts configured" error now says which setting to turn on.
+- The application in the disk image carries a signature that passes a strict check.
 - The bundle is signed outside the project folder, because Finder metadata made `codesign` refuse it.

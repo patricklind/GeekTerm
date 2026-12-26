@@ -9,7 +9,7 @@ Status: 23 done, 22 partly, 62 not started, of 107.
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-|  | Local shell | Partly | macOS checked; Windows (PowerShell): the program has not been started yet; Linux untested | 1–2 |
+|  | Local shell | Partly | macOS checked; Windows (PowerShell) written, not tried in the window; Linux untested | 1–2 |
 |  | Run a command instead of a shell on connect | No |  | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | No |  | 7 |
@@ -111,7 +111,7 @@ Status: 23 done, 22 partly, 62 not started, of 107.
 |  | TFTP server | No |  | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
-| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer written, not built yet; nothing for Linux | 8 |
+| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | No | Must be opt-in | 8 |

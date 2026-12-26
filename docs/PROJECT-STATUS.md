@@ -5,7 +5,7 @@ Updated 2026-12-26, version 0.1.0.
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Research, feature list, technology check, security design | Done |
-| 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS; Windows builds and passes the core tests, but the program has never been started; remaining items in the tracker |
+| 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS; on Windows it starts, but only the build server has run it; remaining items in the tracker |
 | 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, highlighting and commands built; the rest not started |
 | 3 | Credential providers | 1Password, keychain and agent built; the rest not started |
 | 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
@@ -20,7 +20,7 @@ Updated 2026-12-26, version 0.1.0.
 |---|---|
 | macOS arm64 | Built and tried |
 | macOS amd64 | Built into the same application; starts under Rosetta, not tried on an Intel Mac |
-| Windows amd64, arm64 | The core tests pass on Windows x64 and ARM64 (GitHub Actions, 2026-12-26). The steps that start the program and build the installer have not completed a run |
+| Windows amd64, arm64 | Core tests pass and the window opens on x64 and ARM64; the installer installs and uninstalls on x64 (GitHub Actions, 2026-12-26). Nobody has used it on a Windows computer yet |
 | Linux | Core passes `go vet` for Linux; the desktop part has not been built |
 
 ## Measurements (MacBook with M2 Pro)

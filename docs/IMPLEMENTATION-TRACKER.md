@@ -7,7 +7,7 @@
 - [ ] Try in the real window: find, paste confirmation, copy, context menus (tried with a simulated core only), drag and drop, changed host key, 32 visible terminals
 - [ ] Measure cold start
 - [x] Test remote forwarding end to end
-- [ ] Run the Windows build: local shell (ConPTY), SSH agent, installer
+- [ ] Try the Windows program by hand: local shell (ConPTY), SSH agent, dialogs
 - [ ] Try on a real Intel Mac; build and try on Linux
 - [x] Translate the core error messages
 - [ ] Refuse keychain passwords that Windows cannot store (over 2,560 bytes) with a clear message
