@@ -82,6 +82,9 @@ func (d *Dialer) command(t *Target) (net.Conn, error) {
 		return nil, err
 	}
 	bin, err := credentials.FindProgram(args[0])
+	if errors.Is(err, exec.ErrNotFound) {
+		err = errors.New("the program was not found")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("proxy command: %w", err)
 	}

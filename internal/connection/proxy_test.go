@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +48,10 @@ func proxyServer(t *testing.T, kind, user, pass, to string) (addr string, asked 
 			ok = []byte("HTTP/1.1 200 OK\r\nX: y\r\n\r\n")
 		case "socks4":
 			b := take(8)
-			r.ReadString(0)
+			if id, _ := r.ReadString(0); id != user+"\x00" {
+				c.Write([]byte{0, 93, 0, 0, 0, 0, 0, 0})
+				return
+			}
 			name, _ := r.ReadString(0)
 			asked <- strings.TrimSuffix(name, "\x00") + ":" + strconv.Itoa(int(b[2])<<8|int(b[3]))
 			ok = []byte{0, 90, 0, 0, 0, 0, 0, 0}
@@ -101,10 +103,12 @@ func proxied(t *testing.T, kind, user string) (*Dialer, *ui, Target, chan string
 }
 
 func TestSSHThroughProxies(t *testing.T) {
-	for _, c := range []struct{ kind, user string }{{"http", ""}, {"http", "bob"}, {"socks5", ""}, {"socks5", "bob"}, {"socks4", ""}} {
+	for _, c := range []struct{ kind, user string }{{"http", ""}, {"http", "bob"}, {"socks5", ""}, {"socks5", "bob"}, {"socks4", ""}, {"socks4", "bob"}} {
 		t.Run(c.kind+c.user, func(t *testing.T) {
 			d, u, tg, asked := proxied(t, c.kind, c.user)
-			tg.ProxyProfile = &credentials.Profile{Username: c.user, PasswordRef: "op://a/b/pw"}
+			if c.user != "" {
+				tg.ProxyProfile = &credentials.Profile{Username: c.user, PasswordRef: "op://a/b/pw"}
+			}
 			conn, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24)
 			if err != nil {
 				t.Fatal(err)
@@ -114,7 +118,7 @@ func TestSSHThroughProxies(t *testing.T) {
 				t.Fatal(got)
 			}
 			said := strings.Join(u.notices, "\n")
-			if strings.Contains(said, "login to the proxy is not encrypted") != (c.user != "") || strings.Contains(said, "s3cret") {
+			if strings.Contains(said, "login to the proxy is not encrypted") != (c.user != "" && c.kind != "socks4") || strings.Contains(said, "s3cret") {
 				t.Fatal(said)
 			}
 		})
@@ -237,7 +241,7 @@ func TestSSHThroughCommand(t *testing.T) {
 		t.Fatal(audit)
 	}
 	tg.ProxyCommand = "geekterm-no-such-program"
-	if _, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24); !errors.Is(err, exec.ErrNotFound) {
+	if _, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24); err == nil || !strings.Contains(err.Error(), "the program was not found") {
 		t.Fatal(err)
 	}
 }

@@ -105,6 +105,8 @@ func (d *Dialer) Serial(port string, s Serial) (Conn, error) {
 				err = errors.New("the port was not found; is the cable connected?")
 			case serial.PermissionDenied:
 				err = errors.New("you do not have permission to use the port")
+			case serial.InvalidSpeed, serial.InvalidDataBits, serial.InvalidParity, serial.InvalidStopBits:
+				err = errors.New("this computer does not support these line settings")
 			}
 		}
 		return nil, fmt.Errorf("connect to %s: %w", port, err)

@@ -422,7 +422,7 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 	for i, h := range route {
 		e := h.Effective
 		// Only the first server is reached from this computer.
-		if i > 0 && (e.ProxyCommand != "" || (e.Proxy != "" && e.Origin["proxy"] == "session")) {
+		if i > 0 && (e.ProxyCommand != "" || (e.Proxy != "" && h.Session.Settings.Proxy != nil)) {
 			return nil, nil, fmt.Errorf("%s has both a jump host and a proxy; set the proxy on the first jump host", h.Session.Name)
 		}
 		tg := connection.Target{Name: h.Session.Name, Host: h.Session.Host, Port: e.Port, Username: e.Username,

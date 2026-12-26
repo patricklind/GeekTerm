@@ -73,14 +73,14 @@ function AdvancedSettings({ s, set, inh, port, ssh = true }: { ssh?: boolean; s:
 }
 
 const PROXY = String.raw`(socks5|socks4|https?)://[^\s\/@?#]+/?`;
-function ProxySettings({ s, set, inh, profiles }: { s: Settings; set: Set; inh: Effective | null; profiles: Profile[] }) {
+function ProxySettings({ s, set, inh, profiles, note }: { note?: string; s: Settings; set: Set; inh: Effective | null; profiles: Profile[] }) {
   const mode = s.proxy === undefined ? "$inherit" : s.proxy === "" ? "" : "$set";
   return <>
-    <Row label={t("Proxy")}>
+    <Row label={t("Proxy")} hint={mode === "$set" ? note : undefined}>
       <select value={mode} onChange={(e) => { const v = e.target.value; set(v === "$inherit" ? { proxy: undefined, proxyCredentialId: undefined } : v === "" ? { proxy: "", proxyCredentialId: undefined } : { proxy: "socks5://" }); }}>
         <option value="$inherit">{inheritedText(inh, "proxy")}</option><option value="">{t("None")}</option><option value="$set">{t("Use a proxy")}</option>
       </select>
-      {mode === "$set" && <input className="mono" required pattern={PROXY} title="socks5://, socks4://, http://, https://" aria-label={t("Proxy address")} value={s.proxy} placeholder="socks5://proxy.example:1080" onChange={(e) => set({ proxy: e.target.value || "socks5://" })} spellCheck={false} autoCapitalize="off" />}
+      {mode === "$set" && <input className="mono" required pattern={PROXY} title="socks5://, socks4://, http://, https://" aria-label={t("Proxy address")} value={s.proxy} placeholder="socks5://proxy.example:1080" onChange={(e) => set({ proxy: e.target.value.trim().replace(/^\w+:/, (x) => x.toLowerCase()) || "socks5://" })} spellCheck={false} autoCapitalize="off" />}
     </Row>
     {mode === "$set" && <Row label={t("Login to the proxy")} hint={/^https:/.test(s.proxy!) ? undefined : t("Only an https:// proxy encrypts the login.")}>
       <select value={s.proxyCredentialId ?? ""} onChange={(e) => set({ proxyCredentialId: e.target.value || undefined })}><option value="">{t("Ask if needed")}</option>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -90,15 +90,15 @@ function ProxySettings({ s, set, inh, profiles }: { s: Settings; set: Set; inh: 
 
 const BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 function SerialSettings({ x, up, set }: { x: Session; up: (p: Partial<Session>) => void; set: Set }) {
-  const [ports, setPorts] = useState<string[]>([]), [err, setErr] = useState("");
+  const [ports, setPorts] = useState<string[] | null>(null), [err, setErr] = useState("");
   const look = () => api.serialPorts().then((p) => { setErr(""); setPorts(p); }, (e) => setErr(message(e)));
   useEffect(() => { void look(); }, []);
   const v = x.settings.serial ?? {}, line = (p: Partial<Serial>) => set({ serial: { ...v, ...p } });
   return <>
     <div className="field"><span>{t("Serial port")}</span><div>
-      <div className="split wideleft"><input data-first="" required aria-label={t("Serial port")} list="serialports" value={x.host} placeholder={ports[0] ?? "COM3, /dev/cu.usbserial-1"} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" /><button type="button" onClick={look}>{t("Search again")}</button></div>
-      <datalist id="serialports">{ports.map((p) => <option key={p} value={p} />)}</datalist>
-      {err ? <small className="error" role="alert">{err}</small> : <small>{ports.length ? t("Found: {v}", { v: ports.join(", ") }) : t("No serial ports found")}</small>}
+      <div className="split wideleft"><input data-first="" required aria-label={t("Serial port")} list="serialports" value={x.host} placeholder={ports?.[0] ?? "COM3, /dev/cu.usbserial-1"} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" /><button type="button" onClick={look}>{t("Search again")}</button></div>
+      <datalist id="serialports">{ports?.map((p) => <option key={p} value={p} />)}</datalist>
+      {err ? <small className="error" role="alert">{err}</small> : <small role="status">{!ports ? "" : ports.length ? t("Found: {v}", { v: ports.join(", ") }) : t("No serial ports found")}</small>}
     </div></div>
     <Row label={t("Speed (baud)")}><input type="number" min={50} max={4000000} list="bauds" value={v.baud ?? ""} placeholder="9600" onChange={(e) => line({ baud: num(e.target.value) })} /><datalist id="bauds">{BAUDS.map((b) => <option key={b} value={b} />)}</datalist></Row>
     <Row label={t("Data bits")}><select value={v.dataBits ?? 8} onChange={(e) => line({ dataBits: Number(e.target.value) })}>{[8, 7, 6, 5].map((n) => <option key={n}>{n}</option>)}</select></Row>
@@ -127,8 +127,16 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
   const up = (p: Partial<Session>) => setX({ ...x, ...p });
   const set: Set = (p) => up({ settings: { ...x.settings, ...p } });
   const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
+  // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
+  const otherHost = useRef("");
+  const setProtocol = (protocol: string) => {
+    if ((protocol === "serial") === serial) return up({ protocol });
+    up({ protocol, host: otherHost.current });
+    otherHost.current = x.host;
+  };
+  const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
   const save = async () => {
-    checkJump(x.settings);
+    if (net) checkJump(x.settings);
     await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...x.settings, forwards: x.settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
@@ -139,7 +147,7 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
       {err && <p className="error" role="alert">{err}</p>}
       <div className="tabs" role="tablist">{tabs.map((n, i) => <button type="button" role="tab" aria-selected={tab === i} key={n} onClick={() => setTab(i)}>{n}</button>)}</div>
       {tab === 0 && <>
-        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => up({ protocol: e.target.value, ...((e.target.value === "serial") !== serial && { host: "" }) })}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
+        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
         {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
           <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
@@ -155,8 +163,8 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
       </>}
       {tab === 2 && serial && <Tri label={t("Log session to file")} k="logEnabled" s={x.settings} set={set} inh={inh} />}
       {tab === 2 && net && <>
-        {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} />}
-        {!x.settings.proxy && <Row label={t("Proxy command")} hint={t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
+        {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
+        {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
       </>}
       {tab === 2 && plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
       {tab === 2 && ssh && <>

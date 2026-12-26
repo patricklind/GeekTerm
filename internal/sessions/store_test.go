@@ -294,3 +294,29 @@ func TestSerialSession(t *testing.T) {
 		t.Fatal("accepted a file")
 	}
 }
+
+func TestUnusedSettingsAreDropped(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	on := true
+	full := func() Settings {
+		return Settings{AllowPlaintext: true, LegacyAlgorithms: true, Proxy: p("socks5://"), ProxyCredentialID: p("c"), JumpHostID: p("?"),
+			CredentialID: p("c"), ProxyCommand: "x %z", Forwards: []string{"bad"}, LogEnabled: &on, Serial: &connection.Serial{Baud: 1200}}
+	}
+	for _, s := range []*Session{{Protocol: ProtocolSerial, Host: "COM3"}, {Protocol: ProtocolLocal, Name: "l"}} {
+		s.Settings = full()
+		if err := st.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		g := s.Settings
+		if g.AllowPlaintext || g.LegacyAlgorithms || g.Proxy != nil || g.ProxyCredentialID != nil || g.JumpHostID != nil || g.CredentialID != nil || g.ProxyCommand != "" || g.Forwards != nil || g.LogEnabled == nil {
+			t.Errorf("%+v", g)
+		}
+		if (g.Serial != nil) != (s.Protocol == ProtocolSerial) {
+			t.Error("serial settings", g.Serial)
+		}
+	}
+	s := &Session{Protocol: ProtocolTelnet, Host: "h", Settings: Settings{LegacyAlgorithms: true, AllowPlaintext: true, Forwards: []string{"bad"}}}
+	if err := st.Save(ctx, s); err != nil || s.Settings.LegacyAlgorithms || !s.Settings.AllowPlaintext {
+		t.Fatal(s.Settings, err)
+	}
+}

@@ -254,14 +254,19 @@ func (s *Session) validate() error {
 		if s.Protocol == ProtocolTCP && s.Settings.Port == nil {
 			return errors.New("port is required for raw TCP")
 		}
-		if !Plaintext(s.Protocol) {
+		// What a protocol does not use is dropped. It could not be seen, and an
+		// old permission would come back with the next change of protocol.
+		if Plaintext(s.Protocol) {
+			s.Settings.LegacyAlgorithms, s.Settings.Forwards = false, nil
+		} else {
 			s.Settings.AllowPlaintext = false
 		}
 		s.Settings.Serial = nil
 	case ProtocolLocal:
-		s.Host, s.Settings.Serial, s.Settings.ProxyCommand = "", nil, ""
+		s.Host, s.Settings = "", Settings{LogEnabled: s.Settings.LogEnabled}
 	case ProtocolSerial:
-		s.Host, s.Settings.ProxyCommand = strings.TrimSpace(s.Host), ""
+		s.Host = strings.TrimSpace(s.Host)
+		s.Settings = Settings{LogEnabled: s.Settings.LogEnabled, Serial: s.Settings.Serial}
 		if s.Settings.Serial == nil {
 			s.Settings.Serial = &connection.Serial{}
 		}

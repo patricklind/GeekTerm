@@ -100,8 +100,8 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	login := func() (string, string, error) {
 		a := &auth{d: d, ctx: ctx, t: pt, w: w}
 		user, err := d.username(ctx, pt, w)
-		if err != nil {
-			return "", "", err
+		if err != nil || u.Scheme == "socks4" { // it has no password
+			return user, "", err
 		}
 		pass, err := a.password()
 		if err == nil && u.Scheme != "https" {
@@ -149,7 +149,9 @@ func (d *Dialer) throughProxy(ctx context.Context, u *url.URL, t *Target, login 
 	case "socks4":
 		id := ""
 		if t.ProxyProfile != nil {
-			id = t.ProxyProfile.Username
+			if id, _, err = login(); err != nil {
+				return nil, err
+			}
 		}
 		err = viaSOCKS4(nc, t.Host, t.Port, id)
 	default:
@@ -259,6 +261,9 @@ func viaSOCKS5(c io.ReadWriter, host string, port int, login func() (string, str
 
 // viaSOCKS4 also sends names (SOCKS4a). It has no password.
 func viaSOCKS4(c io.ReadWriter, host string, port int, id string) error {
+	if strings.ContainsRune(id, 0) { // it ends the name
+		return errors.New("the user name or password is empty or too long for the proxy")
+	}
 	ip := net.ParseIP(host)
 	addr := ip.To4()
 	if ip != nil && addr == nil {
