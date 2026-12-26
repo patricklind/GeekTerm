@@ -1,0 +1,13 @@
+{
+  "fixed": { "file_version": "@VERSION@", "product_version": "@VERSION@" },
+  "info": {
+    "0409": {
+      "FileVersion": "@VERSION@",
+      "ProductVersion": "@VERSION@",
+      "CompanyName": "GeekTerm contributors",
+      "FileDescription": "GeekTerm",
+      "LegalCopyright": "Licensed under the Apache License 2.0",
+      "ProductName": "GeekTerm"
+    }
+  }
+}

@@ -18,6 +18,28 @@ func shortcut(mac, other string) string {
 	return other
 }
 
+// send passes a menu choice to the window in use. No window is current while
+// another application is in front, so then the newest one gets it. macOS keeps
+// running without windows; a choice that makes sense there opens one.
+func (d *desktop) send(action string) {
+	w := d.app.Window.Current()
+	if w == nil {
+		for _, x := range d.app.Window.GetAll() {
+			if w == nil || x.ID() > w.ID() {
+				w = x
+			}
+		}
+	}
+	if w != nil {
+		w.EmitEvent("menu", action)
+		return
+	}
+	switch action {
+	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search":
+		d.newWindow(action)
+	}
+}
+
 func (d *desktop) menu() *application.Menu {
 	mac := runtime.GOOS == "darwin"
 	m := d.app.NewMenu()
@@ -30,21 +52,13 @@ func (d *desktop) menu() *application.Menu {
 			it.SetAccelerator(key)
 		}
 	}
-	send := func(action string) func() {
-		return func() {
-			if w := d.app.Window.Current(); w != nil {
-				w.EmitEvent("menu", action)
-			} else {
-				d.newWindow() // macOS keeps running without windows
-			}
-		}
-	}
+	send := func(action string) func() { return func() { d.send(action) } }
 
 	f := m.AddSubmenu(d.tr("Arkiv", "File"))
 	item(f, "Ny session…", "New Session…", shortcut("Cmd+N", "Ctrl+Shift+N"), send("new-session"))
 	item(f, "Hurtig forbindelse…", "Quick Connect…", shortcut("Cmd+K", "Ctrl+Shift+K"), send("quick"))
 	item(f, "Ny lokal terminal", "New Local Terminal", shortcut("Cmd+T", "Ctrl+Shift+T"), send("local"))
-	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow() })
+	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow("") })
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))

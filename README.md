@@ -1,8 +1,8 @@
 # GeekTerm
 
-An open source, fully local terminal and session manager for network engineers. The long-term goal is to cover what SecureCRT does, and improve on it. GeekTerm is not affiliated with VanDyke Software.
+An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS (Apple Silicon). Telnet, serial, SFTP, scripting and much more do not exist yet. See [the parity matrix](docs/FEATURE-PARITY-MATRIX.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS (Apple Silicon). Telnet, serial, SFTP, scripting and much more do not exist yet. See [the parity matrix](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 

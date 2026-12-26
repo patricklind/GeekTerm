@@ -4,14 +4,14 @@ Updated 2026-12-26, version 0.1.0.
 
 | Phase | Content | Status |
 |---|---|---|
-| 0 | Research, parity matrix, technology check, security design | Done |
+| 0 | Research, feature list, technology check, security design | Done |
 | 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS arm64; remaining items in the tracker |
 | 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Not started |
 | 3 | Credential providers | 1Password, keychain and agent built; the rest not started |
 | 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
 | 5 | Scripting, automation, file transfer, configuration management | Not started |
 | 6 | Plugins, themes, migration, optional AI | Not started |
-| 7 | Remaining parity, performance, security testing | Not started |
+| 7 | Remaining features, performance, security testing | Not started |
 | 8 | Signed installers, releases | Not started |
 
 ## Platforms

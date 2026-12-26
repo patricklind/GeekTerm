@@ -80,12 +80,12 @@ func main() {
 	})
 	d.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		if len(d.app.Window.GetAll()) == 0 {
-			d.newWindow()
+			d.newWindow("")
 		}
 	})
 	d.updateMenu()
 	d.ready.Store(true)
-	d.newWindow()
+	d.newWindow("")
 	if err := d.app.Run(); err != nil {
 		fatal(err)
 	}
@@ -108,14 +108,20 @@ type desktop struct {
 
 func (d *desktop) openWindow() {
 	if d.ready.Load() {
-		d.newWindow()
+		d.newWindow("")
 	}
 }
 
-func (d *desktop) newWindow() *application.WebviewWindow {
+// newWindow opens a window. The page carries out the menu action, if any, when
+// it has loaded.
+func (d *desktop) newWindow(action string) *application.WebviewWindow {
+	url := "/"
+	if action != "" {
+		url += "#" + action
+	}
 	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
-		URL: "/", BackgroundColour: application.NewRGB(20, 27, 37),
+		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
 		DefaultContextMenuDisabled: true, UseApplicationMenu: true,
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

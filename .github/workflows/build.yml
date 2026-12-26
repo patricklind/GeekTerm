@@ -1,0 +1,114 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - name: Interface
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run build
+      - run: go vet ./...
+      - run: go test ./internal/...
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - run: make deps dmg
+      - uses: actions/upload-artifact@v7
+        with: { name: GeekTerm-macos, path: build/*.dmg, if-no-files-found: error }
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - run: make deps windows
+      - name: Start the program
+        shell: pwsh
+        run: packaging/windows/smoke.ps1 build/windows/amd64/GeekTerm.exe
+      - name: Installer
+        shell: pwsh
+        run: |
+          go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0 generate webview2bootstrapper -dir build/windows
+          if ($LASTEXITCODE) { exit 1 }
+          $version = (Select-String -Path internal/app/services.go -Pattern '^const Version = "(.*)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          & $iscc "/DAppVersion=$version" packaging\windows\geekterm.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, start and uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'GeekTerm'
+          $setup = (Get-Item build\GeekTerm-*-setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode) { throw "setup ended with code $($p.ExitCode)" }
+          packaging/windows/smoke.ps1 "$dir\GeekTerm.exe"
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GeekTerm-windows
+          if-no-files-found: error
+          path: |
+            build/GeekTerm-*-setup.exe
+            build/windows/*/GeekTerm.exe
+
+  start-on-arm:
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: GeekTerm-windows, path: build }
+      - shell: pwsh
+        run: packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows, start-on-arm]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: out }
+      - name: Draft release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes out/GeekTerm-macos/*.dmg out/GeekTerm-windows/*-setup.exe

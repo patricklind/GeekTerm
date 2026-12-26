@@ -213,6 +213,13 @@ export function App({ initial }: { initial: Preferences }) {
     const me = Window.Name();
     return Events.On("menu", (e) => { void me.then((n) => { if (!e.sender || e.sender === n) runRef.current(e.data as string); }); });
   }, []);
+  // A menu choice that opened this window comes with its address.
+  useEffect(() => {
+    const action = location.hash.slice(1);
+    if (!action) return;
+    history.replaceState(null, "", "/");
+    runRef.current(action);
+  }, []);
 
   const act = useMemo(() => ({
     open: (i: Item[]) => openItems(i),
@@ -299,7 +306,7 @@ export function App({ initial }: { initial: Preferences }) {
             {layouts.find((l) => l.id === current)?.dividers.map((d) => <div key={d.path || "root"} className={`divider ${d.dir}`} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
             {!tabs.length && <div className="empty"><Logo /><p>{t("Create a session or connect directly to a host.")}</p>
               <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div></div>}
-            {find && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
+            {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
         </section>
       </main>

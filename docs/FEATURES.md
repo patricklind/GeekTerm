@@ -1,6 +1,6 @@
-# Feature parity with SecureCRT 9.7.4
+# Features
 
-The list is built from VanDyke's public pages (features, new in 9.7 and release history), read on 26 December 2026. They do not describe what changed in 9.0 to 9.6, so features only mentioned there may be missing. SecureCRT itself has not been run, and its licence (section 2) forbids decompiling and disassembling it, so nothing here comes from its code. "Done" means that GeekTerm has the function, not that it behaves the same.
+What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
@@ -13,13 +13,13 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Run a command instead of a shell on connect | No |  | 2 |
 |  | Telnet, including window size (NAWS) | No |  | 2 |
 |  | Telnet over TLS | No |  | 7 |
-|  | Serial ports | No | In SecureCRT: Windows | 2 |
-|  | Named pipes to virtual machines | No | In SecureCRT: Windows | 7 |
+|  | Serial ports | No | Windows only | 2 |
+|  | Named pipes to virtual machines | No | Windows only | 7 |
 |  | Raw TCP | No |  | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
 |  | TN3270 | No |  | 7 |
-|  | RDP | No | In SecureCRT: Windows | 7 |
-|  | TAPI modem | No | In SecureCRT: Windows | 7 |
+|  | RDP | No | Windows only | 7 |
+|  | TAPI modem | No | Windows only | 7 |
 |  | IPv6 addresses | Done |  | 1 |
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
 |  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
@@ -48,12 +48,12 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 | Terminal | Xterm, VT100/102/220, Linux | Partly | Provided by xterm.js; no vttest run yet | 2 |
 |  | VT320, ANSI, SCO ANSI, TVI 910/925, Wyse 50/60 | No |  | 2, 7 |
 |  | 256 and 24-bit colour, attributes, mouse | Partly | Provided by xterm.js | 1 |
-|  | Double width and height characters | No | In SecureCRT: Windows | 7 |
+|  | Double width and height characters | No | Windows only | 7 |
 |  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
 |  | Right-to-left text | No |  | 7 |
 |  | Other character sets, national replacement sets | No |  | 2 |
 |  | 80/132 column switching, fixed column count | No |  | 2 |
-|  | Scrollback | Done | Up to 1,000,000 lines (SecureCRT: 128,000) | 1 |
+|  | Scrollback | Done | Up to 1,000,000 lines | 1 |
 |  | Alt as Meta (Emacs mode) | No |  | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
@@ -67,7 +67,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Keyword highlighting: words, regular expressions, colours | No |  | 2 |
 |  | Ad hoc highlighting from the toolbar | No |  | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
-|  | Graphical keymap editor | No | In SecureCRT: Windows | 2 |
+|  | Graphical keymap editor | No | Windows only | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
 | Logging | Session log to file, start on connect | Partly | No menu toggle | 2 |
 |  | Name substitution, daily rotation, pause and resume | No |  | 2 |
@@ -84,11 +84,11 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Session lock | No |  | 2 |
 |  | Automated logon (expect and send) | No |  | 2 |
 |  | Import and export, CSV import, conflict choices | No |  | 6 |
-|  | Import from SecureCRT | No |  | 6 |
+|  | Import from other terminal programs | No |  | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
-|  | 1Password | Partly | Tested with a simulated CLI only; not in SecureCRT | 3 |
-|  | Bitwarden, KeePassXC and others | No | Not in SecureCRT | 3 |
+|  | 1Password | Partly | Tested with a simulated CLI only | 3 |
+|  | Bitwarden, KeePassXC and others | No |  | 3 |
 |  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
 | Interface | Tabs with status | Done |  | 1 |
 |  | Split panes | Done |  | 1 |
@@ -97,25 +97,25 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Command window: history, send to active, all or visible | No |  | 2 |
 |  | Button bar | No |  | 2 |
 |  | Command Manager | No |  | 2 |
-|  | Scratchpad | No | In SecureCRT: Windows | 2 |
+|  | Scratchpad | No | Windows only | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
-|  | Customise toolbar and menus, window transparency | No | In SecureCRT: Windows | 7 |
-|  | Danish and English interface | Done | Not in SecureCRT | 1 |
+|  | Customise toolbar and menus, window transparency | No | Windows only | 7 |
+|  | Danish and English interface | Done |  | 1 |
 | Automation | Python scripting | No |  | 5 |
-|  | VBScript, JScript, PerlScript, COM | No | In SecureCRT: Windows | 7 |
+|  | VBScript, JScript, PerlScript, COM | No | Windows only | 7 |
 |  | Script recorder and editor | No |  | 5 |
 |  | Command line: open a session or address | No |  | 2 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | No |  | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |
 |  | TFTP server | No |  | 5 |
-|  | SCP; FTP, FTPS, WebDAV, S3 (SecureFX) | No |  | 5, 7 |
+|  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image; Windows in progress | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | No | Must be opt-in | 8 |
 
-## Beyond SecureCRT (planned)
+## Also planned
 
 NetBox and LibreNMS inventory (read-only), vendor profiles, configuration comparison and optional AI that is off by default. None of it is started.

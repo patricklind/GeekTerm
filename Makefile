@@ -9,7 +9,9 @@ export MACOSX_DEPLOYMENT_TARGET := 13.0
 export CGO_CFLAGS  := -O2 -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
 
-.PHONY: all deps frontend app dmg icon test test-go test-frontend bench vet
+WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+
+.PHONY: all deps frontend app dmg windows windows-resources icon test test-go test-frontend bench vet
 all: app
 
 deps:
@@ -19,11 +21,12 @@ frontend:
 	cd frontend && npm run build
 	@touch frontend/dist/.gitkeep
 
-# macOS application bundle for the current architecture. Ad-hoc signed only;
+# macOS application bundle for Apple silicon and Intel. Ad-hoc signed only;
 # distribution needs a Developer ID certificate and notarization.
 app: frontend
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	go build -trimpath -tags $(TAGS) -ldflags "$(LDFLAGS)" -o $(APP)/Contents/MacOS/GeekTerm ./cmd/desktop
+	for a in arm64 amd64; do CGO_ENABLED=1 GOARCH=$$a go build -trimpath -tags $(TAGS) -ldflags "$(LDFLAGS)" -o build/GeekTerm-$$a ./cmd/desktop || exit 1; done
+	lipo -create build/GeekTerm-arm64 build/GeekTerm-amd64 -output $(APP)/Contents/MacOS/GeekTerm
 	sed 's/@VERSION@/$(VERSION)/' packaging/macos/Info.plist > $(APP)/Contents/Info.plist
 	cp packaging/macos/GeekTerm.icns $(APP)/Contents/Resources/
 	mkdir -p $(STAGE)
@@ -38,6 +41,16 @@ dmg: app
 	ln -sfn /Applications build/dmg/Applications
 	hdiutil create -quiet -ov -volname GeekTerm -srcfolder build/dmg -format UDZO build/GeekTerm-$(VERSION).dmg
 
+# Windows programs for both architectures; they can be built on any system.
+windows: frontend windows-resources
+	for a in amd64 arm64; do CGO_ENABLED=0 GOOS=windows GOARCH=$$a go build -trimpath -tags $(TAGS) -ldflags "$(LDFLAGS) -H windowsgui" -o build/windows/$$a/GeekTerm.exe ./cmd/desktop || exit 1; done
+
+# Icon, version and manifest. The Go linker picks up *_windows_<arch>.syso.
+windows-resources:
+	mkdir -p build/windows
+	for f in info.json app.manifest; do sed 's/@VERSION@/$(VERSION)/g' packaging/windows/$$f > build/windows/$$f || exit 1; done
+	for a in amd64 arm64; do $(WAILS) generate syso -arch $$a -icon packaging/windows/GeekTerm.ico -manifest build/windows/app.manifest -info build/windows/info.json -out cmd/desktop/geekterm_windows_$$a.syso || exit 1; done
+
 icon:
 	mkdir -p build/GeekTerm.iconset
 	sips -s format png assets/icon.svg --out build/icon.png >/dev/null
@@ -45,6 +58,7 @@ icon:
 	  sips -z $$s $$s build/icon.png --out build/GeekTerm.iconset/icon_$${s}x$${s}.png >/dev/null; \
 	  d=$$((s*2)); sips -z $$d $$d build/icon.png --out build/GeekTerm.iconset/icon_$${s}x$${s}@2x.png >/dev/null; done
 	iconutil -c icns build/GeekTerm.iconset -o packaging/macos/GeekTerm.icns
+	$(WAILS) generate icons -input build/icon.png -windowsfilename packaging/windows/GeekTerm.ico -macfilename build/unused.icns
 
 vet:
 	go vet ./...
