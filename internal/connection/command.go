@@ -90,7 +90,7 @@ func (d *Dialer) command(t *Target) (net.Conn, error) {
 	}
 	d.UI.Notice("Using proxy command " + args[0]) // arguments may be private
 	d.audit("proxy.command", args[0])
-	c := &commandConn{cmd: exec.Command(bin, args[1:]...), addr: commandAddr(args[0])}
+	c := &commandConn{cmd: exec.Command(bin, args[1:]...), addr: commandAddr(args[0]), done: make(chan struct{})}
 	ownGroup(c.cmd)
 	c.cmd.WaitDelay = 2 * time.Second
 	c.cmd.Stderr = &c.errs
@@ -115,21 +115,51 @@ type commandConn struct {
 	addr commandAddr
 	errs lines
 	once sync.Once
+	done chan struct{} // closed when the program has ended
+	// The protocol has no login, so the first data means that it is up.
+	upOnData bool
 }
 
-func (c *commandConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
+func (c *commandConn) Read(p []byte) (int, error) {
+	n, err := c.out.Read(p)
+	if n > 0 && c.upOnData {
+		c.errs.quiet.Store(true)
+	}
+	if err != nil {
+		c.stop()
+	}
+	return n, err
+}
+
 func (c *commandConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 
 func (c *commandConn) Close() error {
+	c.out.Close()
+	c.stop()
+	return nil
+}
+
+// stop ends the program. If the connection never came up, it first lets the
+// program's own explanation through.
+func (c *commandConn) stop() {
 	c.once.Do(func() {
-		c.errs.quiet.Store(true)
 		// The process is not waited for until here, so its id is still its own.
 		killGroup(c.cmd)
 		c.in.Close()
-		c.out.Close()
-		go c.cmd.Wait()
+		go func() {
+			c.cmd.Wait()
+			c.errs.flush()
+			close(c.done)
+		}()
 	})
-	return nil
+	if c.errs.quiet.Load() {
+		return
+	}
+	select {
+	case <-c.done:
+	case <-time.After(500 * time.Millisecond):
+	}
+	c.errs.quiet.Store(true)
 }
 
 type commandAddr string
@@ -173,6 +203,13 @@ func (l *lines) Write(p []byte) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// flush shows a last line that has no line break.
+func (l *lines) flush() {
+	if s := strings.TrimSpace(string(l.buf)); s != "" && !l.quiet.Load() {
+		l.show(s)
+	}
 }
 
 // settle is called when the protocol on top is up.

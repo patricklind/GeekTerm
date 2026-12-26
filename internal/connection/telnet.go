@@ -32,7 +32,9 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet boo
 	if err != nil {
 		return nil, err
 	}
-	settle(nc)
+	if c, ok := nc.(*commandConn); ok {
+		c.upOnData = true
+	}
 	d.UI.Notice("This connection is not encrypted")
 	if via != nil {
 		hops.down = make(chan error, 1)

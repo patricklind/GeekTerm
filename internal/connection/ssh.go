@@ -37,6 +37,8 @@ type Target struct {
 	Proxy        string // see ParseProxy
 	ProxyProfile *credentials.Profile
 	ProxyCommand string // see ParseCommand
+
+	proxyLogin *proxyLogin // set while one connection is made in two steps
 }
 
 // addr is in lower case because known_hosts is compared exactly. Otherwise a
@@ -250,6 +252,9 @@ func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target, kill fu
 	// from a provider is therefore fetched only after a separate handshake
 	// that ends once the key has been accepted.
 	if t.secretUser() {
+		// Both handshakes go through the proxy; its login is asked for once.
+		t.proxyLogin = &proxyLogin{}
+		defer func() { t.proxyLogin = nil }()
 		if _, err := d.handshake(ctx, via, t, kill, true); !errors.Is(err, errVerified) {
 			return nil, err
 		}

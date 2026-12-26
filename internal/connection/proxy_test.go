@@ -118,7 +118,7 @@ func TestSSHThroughProxies(t *testing.T) {
 				t.Fatal(got)
 			}
 			said := strings.Join(u.notices, "\n")
-			if strings.Contains(said, "login to the proxy is not encrypted") != (c.user != "" && c.kind != "socks4") || strings.Contains(said, "s3cret") {
+			if strings.Contains(said, "login to the proxy is not encrypted") != (c.user != "") || strings.Contains(said, "s3cret") {
 				t.Fatal(said)
 			}
 		})
@@ -243,5 +243,54 @@ func TestSSHThroughCommand(t *testing.T) {
 	tg.ProxyCommand = "geekterm-no-such-program"
 	if _, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24); err == nil || !strings.Contains(err.Error(), "the program was not found") {
 		t.Fatal(err)
+	}
+}
+
+func TestProxyLoginIsAskedForOnce(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		d, u, tg, _ := proxied(t, kind, "bob")
+		d.Secrets = vault{"op://a/b/pw": "s3cret", "op://a/b/user": "admin"}
+		tg.Username, tg.Profile = "", &credentials.Profile{UsernameRef: "op://a/b/user", PasswordRef: "op://a/b/pw", AgentSocket: "none"}
+		u.reply = func(q Question) Answer {
+			switch {
+			case strings.HasPrefix(q.Kind, "hostkey"):
+				return Answer{OK: true}
+			case q.Fields[0].Echo:
+				return Answer{OK: true, Values: []string{"bob"}}
+			}
+			return Answer{OK: true, Values: []string{"s3cret"}}
+		}
+		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		c.Close()
+		logins := 0
+		for _, q := range u.asked {
+			if q.Kind == "auth" {
+				logins++
+			}
+		}
+		if logins != 2 { // user name and password
+			t.Error(kind, logins, "questions")
+		}
+	}
+}
+
+func TestPasswordOnlyForBasicProxies(t *testing.T) {
+	for header, want := range map[string]bool{
+		`Basic realm="x"`: true, `basic`: true, `Digest realm="a", Basic realm="b"`: true,
+		`Digest realm="Basic office"`: false, `Digest realm="a, basic b"`: false, `Digest realm="a\", basic "`: false, `NTLM`: false,
+	} {
+		near, far := net.Pipe()
+		go func() {
+			http.ReadRequest(bufio.NewReader(far))
+			io.WriteString(far, "HTTP/1.1 407 Login\r\nProxy-Authenticate: "+header+"\r\n\r\n")
+			far.Close()
+		}()
+		if err := viaHTTP(near, "h:1", ""); errors.Is(err, errProxyLogin) != want {
+			t.Error(header, err)
+		}
+		near.Close()
 	}
 }

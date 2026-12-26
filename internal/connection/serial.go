@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.bug.st/serial"
@@ -116,47 +117,63 @@ func (d *Dialer) Serial(port string, s Serial) (Conn, error) {
 }
 
 type serialConn struct {
-	p      serial.Port
-	mu     sync.Mutex // keeps Break from touching a closed port
-	closed bool
+	p serial.Port
+	// The library uses the number of the open file without checking that it is
+	// still open, so mu keeps Close away while something is written.
+	mu     sync.Mutex
+	closed atomic.Bool
 }
+
+var errSerialClosed = errors.New("the serial port was disconnected")
 
 func (c *serialConn) Read(p []byte) (int, error) { return c.p.Read(p) }
 
+// Write sends small pieces, so that closing stops a long paste. A slow line
+// would otherwise go on receiving it for minutes.
 func (c *serialConn) Write(p []byte) (int, error) {
 	for sent := 0; sent < len(p); {
-		n, err := c.p.Write(p[sent:])
+		n, err := c.piece(p[sent:min(sent+256, len(p))])
+		sent += n
 		if err != nil {
-			return sent + n, err
+			return sent, err
 		}
 		if n == 0 {
 			return sent, io.ErrShortWrite
 		}
-		sent += n
 	}
 	return len(p), nil
+}
+
+func (c *serialConn) piece(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed.Load() {
+		return 0, errSerialClosed
+	}
+	return c.p.Write(p)
 }
 
 func (c *serialConn) Resize(int, int) error { return nil } // a serial line has no size
 
 // Wait is reached only when reading failed: a serial line never ends by itself.
-func (c *serialConn) Wait() string { return "the serial port was disconnected" }
+func (c *serialConn) Wait() string { return errSerialClosed.Error() }
 
 func (c *serialConn) Break() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return errors.New("the serial port was disconnected")
+	if c.closed.Load() {
+		return errSerialClosed
 	}
 	return c.p.Break(500 * time.Millisecond)
 }
 
 func (c *serialConn) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+	if c.closed.Swap(true) {
 		return nil
 	}
-	c.closed = true
+	c.p.ResetOutputBuffer() // ends a write that waits for the line
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.p.ResetOutputBuffer() // closing waits for what is left
 	return c.p.Close()
 }

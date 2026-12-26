@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,12 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 	return nc, nil
 }
 
+// proxyLogin remembers a login between two connections made right after each other.
+type proxyLogin struct {
+	known      bool
+	user, pass string
+}
+
 var errProxyLogin = errors.New("the proxy asks for a login")
 
 // proxy asks a proxy for a connection to t. The proxy looks up the name, so
@@ -98,16 +105,27 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	port, _ := strconv.Atoi(u.Port())
 	pt := &Target{Host: u.Hostname(), Port: port, Profile: t.ProxyProfile}
 	login := func() (string, string, error) {
+		if l := t.proxyLogin; l != nil && l.known {
+			return l.user, l.pass, nil
+		}
 		a := &auth{d: d, ctx: ctx, t: pt, w: w}
 		user, err := d.username(ctx, pt, w)
-		if err != nil || u.Scheme == "socks4" { // it has no password
-			return user, "", err
+		if err != nil {
+			return "", "", err
 		}
-		pass, err := a.password()
-		if err == nil && u.Scheme != "https" {
+		pass := ""
+		if u.Scheme != "socks4" { // it has no password
+			if pass, err = a.password(); err != nil {
+				return "", "", err
+			}
+		}
+		if u.Scheme != "https" {
 			d.UI.Notice("The login to the proxy is not encrypted")
 		}
-		return user, pass, err
+		if t.proxyLogin != nil {
+			*t.proxyLogin = proxyLogin{known: true, user: user, pass: pass}
+		}
+		return user, pass, nil
 	}
 	user, pass := "", ""
 	for try := 0; ; try++ {
@@ -293,6 +311,12 @@ func viaSOCKS4(c io.ReadWriter, host string, port int, id string) error {
 	return nil
 }
 
+// A header can list several schemes, and the realm is free text.
+var (
+	quoted    = regexp.MustCompile(`"(\\.|[^"\\])*"`)
+	basicAuth = regexp.MustCompile(`(?i)(^|,)\s*basic(\s|,|$)`)
+)
+
 const maxProxyHeader = 32 << 10
 
 // viaHTTP uses the CONNECT method (RFC 9110). auth is the header value.
@@ -326,7 +350,7 @@ func viaHTTP(c io.ReadWriter, addr, auth string) error {
 		return errors.New("the proxy rejected the login")
 	case r.StatusCode == http.StatusProxyAuthRequired:
 		for _, v := range r.Header.Values("Proxy-Authenticate") {
-			if strings.Contains(strings.ToLower(v), "basic") {
+			if basicAuth.MatchString(quoted.ReplaceAllString(v, "")) {
 				return errProxyLogin
 			}
 		}
