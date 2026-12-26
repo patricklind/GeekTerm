@@ -1,7 +1,7 @@
 // Typed access to the Go services. Calls travel over the web view's own
 // scheme handler; no port is opened.
 import { Call } from "@wailsio/runtime";
-import { t } from "./i18n";
+import { terr } from "./i18n";
 
 export interface Settings {
   username?: string;
@@ -27,7 +27,7 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean }
+export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean }
 export interface HostKey { host: string; type: string; fingerprint: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string }
 
@@ -74,7 +74,7 @@ export function message(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
   try {
     const j = JSON.parse(m);
-    if (typeof j?.message === "string") return t(j.message);
+    if (typeof j?.message === "string") return terr(j.message);
   } catch { /* plain text */ }
-  return t(m);
+  return terr(m);
 }

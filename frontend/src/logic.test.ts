@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { cleanPaste, flatten, folderPaths, lineCount, measure, panes, parseQuick, remove, runsOnPaste, setRatio, split, type Layout } from "./logic";
+import { cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, remove, runsOnPaste, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -43,4 +43,22 @@ test("tree flattening", () => {
   expect(flatten(tree, new Set(["$all", "a", "b"]), n)).toHaveLength(100_006);
   expect(performance.now() - t0).toBeLessThan(200);
   expect(folderPaths(tree.folders)[1].path).toBe("a / b");
+});
+
+test("the cursor stays on its session when the list changes", () => {
+  const n = { fav: "F", recent: "R", all: "S" }, open = new Set(["$recent", "$all"]);
+  const item = (id: string) => ({ id, folderId: "", name: id, host: "", protocol: "ssh", favorite: false });
+  const root = ["a", "b", "c"], idOf = (list: string[]) => (r: { list?: string; index?: number }) => (r.list === "" ? list[r.index!] : undefined);
+  const before = flatten({ folders: [], rootCount: 3, favorites: [], recent: [] }, open, n);
+  const cur = { at: 3, key: ":2", list: "", id: "c" };
+  expect(findRow(before, cur, idOf(root) as never)).toBe(3);
+  const after = flatten({ folders: [], rootCount: 3, favorites: [], recent: [item("c")] }, open, n);
+  expect(findRow(after, cur, idOf(root) as never)).toBe(5);
+  const moved = flatten({ folders: [], rootCount: 4, favorites: [], recent: [] }, open, n);
+  expect(findRow(moved, cur, idOf(["0", ...root]) as never)).toBe(4);
+  expect(findRow(moved.slice(0, 2), cur, () => undefined)).toBe(1);
+});
+
+test("hidden characters are shown", () => {
+  expect(showHidden("a\u202eb\u200bæ")).toBe("a‹U+202E›b‹U+200B›æ");
 });

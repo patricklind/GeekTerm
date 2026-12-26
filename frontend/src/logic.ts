@@ -49,6 +49,8 @@ export function parseQuick(s: string): Quick | null {
 // ---- paste ----
 /** Drops control characters that could act as keystrokes when pasted. */
 export const cleanPaste = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+/** Makes characters visible that could hide or reorder text in a confirmation. */
+export const showHidden = (s: string) => s.replace(/[\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g, (c) => `‹U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
 export const lineCount = (s: string) => s.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length;
 /** A trailing newline runs the command too, so one line with a newline counts. */
 export const runsOnPaste = (s: string) => /[\r\n]/.test(s);
@@ -58,6 +60,17 @@ export type Row =
   | { kind: "section"; id: string; name: string; open: boolean }
   | { kind: "folder"; id: string; depth: number; folder: Folder; open: boolean }
   | { kind: "session"; key: string; list: string; index: number; depth: number };
+
+export const rowKey = (r: Row) => (r.kind === "session" ? r.key : r.id);
+export interface Cursor { at: number; key: string; list?: string; id?: string }
+/** Finds the row the cursor was put on after the list has changed. */
+export function findRow(rows: Row[], c: Cursor, idOf: (r: Row) => string | undefined): number {
+  const same = (r: Row) => (c.id ? r.kind === "session" && r.list === c.list && idOf(r) === c.id : rowKey(r) === c.key);
+  if (rows[c.at] && same(rows[c.at])) return c.at;
+  let i = rows.findIndex(same);
+  if (i < 0) i = rows.findIndex((r) => rowKey(r) === c.key); // not loaded yet, or gone
+  return i >= 0 ? i : Math.max(0, Math.min(c.at, rows.length - 1));
+}
 
 /** Flattens the visible part of the tree. Sessions are addressed by position and loaded on demand. */
 export function flatten(tree: Tree, open: Set<string>, names: { fav: string; recent: string; all: string }): Row[] {

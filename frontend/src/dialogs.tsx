@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, message, type Effective, type Folder, type HostKey, type Info, type OPEntry, type OPField, type Preferences, type Profile, type Session, type Settings } from "./api";
 import { t } from "./i18n";
 import { folderPaths, parseQuick, type Quick } from "./logic";
@@ -8,14 +8,14 @@ import { Modal, Row } from "./ui";
 // ---- inheritable settings ----
 type Set = (p: Partial<Settings>) => void;
 
-function useInherited(folderId: string) {
+function useInherited(folderId: string, fail: (e: unknown) => void) {
   const [e, set] = useState<Effective | null>(null);
-  useEffect(() => { let live = true; api.inherited(folderId).then((x) => live && set(x), () => {}); return () => { live = false; }; }, [folderId]);
+  useEffect(() => { let live = true; api.inherited(folderId).then((x) => live && set(x), fail); return () => { live = false; }; }, [folderId]);
   return e;
 }
-function useProfiles() {
+function useProfiles(fail: (e: unknown) => void) {
   const [p, set] = useState<Profile[]>([]);
-  useEffect(() => { api.profiles().then(set, () => {}); }, []);
+  useEffect(() => { api.profiles().then(set, fail); }, []);
   return p;
 }
 
@@ -86,7 +86,8 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
   const [x, setX] = useState(initial);
   const [tab, setTab] = useState(0);
   const [tags, setTags] = useState(initial.tags.join(", "));
-  const inh = useInherited(x.folderId), profiles = useProfiles(), jump = useJumpName(x.settings.jumpHostId);
+  const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
+  const inh = useInherited(x.folderId, fail), profiles = useProfiles(fail), jump = useJumpName(x.settings.jumpHostId);
   const up = (p: Partial<Session>) => setX({ ...x, ...p });
   const set: Set = (p) => up({ settings: { ...x.settings, ...p } });
   const ssh = x.protocol === "ssh";
@@ -99,6 +100,7 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
   const tabs = [t("Connection"), t("Details"), ...(ssh ? [t("Advanced")] : [])];
   return (
     <Modal title={x.id ? t("Edit session") : t("New session")} onClose={onClose} onSubmit={save} wide>
+      {err && <p className="error" role="alert">{err}</p>}
       <div className="tabs" role="tablist">{tabs.map((n, i) => <button type="button" role="tab" aria-selected={tab === i} key={n} onClick={() => setTab(i)}>{n}</button>)}</div>
       {tab === 0 && <>
         <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => up({ protocol: e.target.value })}><option value="ssh">SSH2</option><option value="local">{t("Local terminal")}</option></select></Row>
@@ -124,10 +126,12 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
 
 export function FolderDialog({ initial, folders, onClose }: { initial: Folder; folders: Folder[]; onClose: () => void }) {
   const [f, setF] = useState(initial);
-  const inh = useInherited(f.parentId), profiles = useProfiles(), jump = useJumpName(f.settings.jumpHostId);
+  const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
+  const inh = useInherited(f.parentId, fail), profiles = useProfiles(fail), jump = useJumpName(f.settings.jumpHostId);
   const set: Set = (p) => setF({ ...f, settings: { ...f.settings, ...p } });
   return (
     <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkJump(f.settings); await api.saveFolder(f); onClose(); }} wide>
+      {err && <p className="error" role="alert">{err}</p>}
       <Row label={t("Name")}><input data-first="" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
       <Row label={t("Folder")}><select value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).filter((x) => x.id !== f.id).map((x) => <option key={x.id} value={x.id}>{x.path}</option>)}</select></Row>
       <p className="note">{t("Sessions in this folder inherit these settings.")}</p>
@@ -141,25 +145,35 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
 function OPPicker({ onPick }: { onPick: (ref: string, label: string) => void }) {
   const [vaults, setVaults] = useState<OPEntry[] | null>(null), [items, setItems] = useState<OPEntry[] | null>(null), [fields, setFields] = useState<OPField[] | null>(null);
   const [vault, setVault] = useState(""), [item, setItem] = useState(""), [err, setErr] = useState("");
-  const fail = (e: unknown) => setErr(message(e));
-  useEffect(() => { api.opInstalled().then((ok) => (ok ? api.opVaults().then(setVaults) : setErr(t("The 1Password CLI (op) is not installed."))), fail).catch(fail); }, []);
-  if (err) return <small className="error" role="alert">{err}</small>;
+  // Answers can arrive late. Only the one to the latest choice counts, or the
+  // fields of one item could be shown, and saved, under the name of another.
+  const latest = useRef(0);
+  const ask = <T,>(p: Promise<T>, done: (v: T) => void) => {
+    const n = ++latest.current;
+    p.then((v) => { if (n === latest.current) done(v); }, (e) => { if (n === latest.current) setErr(message(e)); });
+  };
+  const start = () => {
+    setErr(""); setVaults(null); setItems(null); setFields(null); setVault(""); setItem("");
+    ask(api.opInstalled().then((ok) => { if (!ok) throw new Error("the 1Password CLI (op) is not installed"); return api.opVaults(); }), setVaults);
+  };
+  useEffect(() => { start(); return () => { latest.current++; }; }, []);
+  if (err) return <small className="error" role="alert">{err} <button type="button" onClick={start}>{t("Try again")}</button></small>;
   if (!vaults) return <small>{t("Loading…")}</small>;
   const opt = (l: OPEntry[]) => [...l].sort((a, b) => a.label.localeCompare(b.label)).map((x) => <option key={x.id} value={x.id}>{x.label}</option>);
   return <>
-    <select aria-label={t("Vault")} value={vault} onChange={(e) => { setVault(e.target.value); setItem(""); setFields(null); setItems(null); if (e.target.value) api.opItems(e.target.value).then(setItems, fail); }}><option value="">{t("Vault")}…</option>{opt(vaults)}</select>
-    {vault && <select aria-label={t("Item")} value={item} disabled={!items} onChange={(e) => { setItem(e.target.value); setFields(null); if (e.target.value) api.opFields(vault, e.target.value).then(setFields, fail); }}><option value="">{items ? `${t("Item")}…` : t("Loading…")}</option>{items && opt(items)}</select>}
+    <select aria-label={t("Vault")} value={vault} onChange={(e) => { setVault(e.target.value); setItem(""); setFields(null); setItems(null); latest.current++; if (e.target.value) ask(api.opItems(e.target.value), setItems); }}><option value="">{t("Vault")}…</option>{opt(vaults)}</select>
+    {vault && <select aria-label={t("Item")} value={item} disabled={!items} onChange={(e) => { setItem(e.target.value); setFields(null); latest.current++; if (e.target.value) ask(api.opFields(vault, e.target.value), setFields); }}><option value="">{items ? `${t("Item")}…` : t("Loading…")}</option>{items && opt(items)}</select>}
     {item && <select aria-label={t("Field")} value="" disabled={!fields} onChange={(e) => { const f = fields![Number(e.target.value)]; onPick(f.ref, `${items?.find((x) => x.id === item)?.label} › ${f.label}`); }}><option value="">{fields ? `${t("Field")}…` : t("Loading…")}</option>{fields?.map((f, i) => <option key={f.ref} value={i}>{f.label}</option>)}</select>}
   </>;
 }
 
 /** Edits a reference. A typed secret goes straight to the keychain and is never kept here. */
-function RefField({ label, value, onChange, keychain, none }: { label: string; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
+function RefField({ label, quiet, value, onChange, keychain, none }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
   const [mode, setMode] = useState(value.startsWith("op://") ? "op" : value.startsWith("keychain://") ? "kc" : "");
   const [pick, setPick] = useState(false), [secret, setSecret] = useState(""), [shown, setShown] = useState(""), [err, setErr] = useState("");
   const store = () => api.storeInKeychain(secret).then((ref) => { setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));
   return (
-    <div className="field"><span>{label}</span><div>
+    <div className="field"><span>{!quiet && label}</span><div>
       <select aria-label={label} value={mode} onChange={(e) => { setMode(e.target.value); onChange(""); setPick(e.target.value === "op"); setShown(""); }}>
         <option value="">{none}</option><option value="op">{t("From 1Password")}</option>{keychain && <option value="kc">{t("In the system keychain")}</option>}
       </select>
@@ -169,7 +183,10 @@ function RefField({ label, value, onChange, keychain, none }: { label: string; v
         <input className="mono" aria-label={`${label}: op://`} placeholder="op://vault/item/field" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
       </>}
       {mode === "kc" && (value ? <small>{t("Saved in the keychain")} <button type="button" onClick={() => onChange("")}>{t("Change")}</button></small>
-        : <div className="split wideleft"><input type="password" aria-label={label} value={secret} onChange={(e) => setSecret(e.target.value)} /><button type="button" disabled={!secret} onClick={store}>{t("Save in keychain")}</button></div>)}
+        : <div className="split wideleft"><input type="password" aria-label={label} autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)}
+          // The profile cannot be saved while this shows, or the password typed here would be lost.
+          ref={(el) => el?.setCustomValidity(t("Choose “Save in keychain” first."))}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (secret) void store(); } }} /><button type="button" disabled={!secret} onClick={store}>{t("Save in keychain")}</button></div>)}
       {err && <small className="error" role="alert">{err}</small>}
     </div></div>
   );
@@ -184,14 +201,15 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
   if (p) {
     const up = (x: Partial<Profile>) => setP({ ...p, ...x });
     return (
-      <Modal key="edit" title={p.id ? t("Edit profile") : t("New profile")} wide onClose={() => setP(null)} onSubmit={async () => { await api.saveProfile(p); setP(null); await load(); }}>
+      <Modal key="edit" title={p.id ? t("Edit profile") : t("New profile")} wide onClose={() => { setErr(""); setP(null); }} onSubmit={async () => { await api.saveProfile(p); setP(null); await load(); }}>
+        {err && <p className="error" role="alert">{err}</p>}
         <Row label={t("Name")}><input data-first="" required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
         <Row label={t("User name")}><input value={p.username} disabled={!!p.usernameRef} onChange={(e) => up({ username: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
-        {!p.username && <RefField label="" none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
+        {!p.username && <RefField label={t("User name")} quiet none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
         <RefField label={t("Password")} none={t("Ask when connecting")} keychain value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
         <RefField label={t("One-time code")} none={t("Ask when connecting")} value={p.otpRef} onChange={(otpRef) => up({ otpRef })} />
         <Row label={t("SSH agent")}><select value={p.agentSocket} onChange={(e) => up({ agentSocket: e.target.value })}><option value="system">{t("System agent")}</option><option value="1password">{t("1Password agent")}</option><option value="none">{t("Do not use an agent")}</option>{!["system", "1password", "none"].includes(p.agentSocket) && <option>{p.agentSocket}</option>}</select></Row>
-        <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => f && up({ keyPath: f }), (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
+        <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) up({ keyPath: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
         {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
         <p className="note">{t("Only references are stored. The password is fetched when you connect.")}</p>
       </Modal>
@@ -230,11 +248,12 @@ export function SettingsDialog({ prefs, onClose }: { prefs: Preferences; onClose
   return (
     <Modal title={t("Settings")} onClose={onClose} onSubmit={async () => { await api.savePreferences(p); onClose(); }}>
       <Row label={t("Theme")}><select value={p.theme} onChange={(e) => up({ theme: e.target.value as Preferences["theme"] })}><option value="system">{t("Follow the system")}</option><option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option></select></Row>
-      <Row label={t("Language")} hint={p.language !== prefs.language ? t("Menus change language after a restart.") : undefined}><select value={p.language} onChange={(e) => up({ language: e.target.value as Preferences["language"] })}><option value="da">Dansk</option><option value="en">English</option></select></Row>
+      <Row label={t("Language")}><select value={p.language} onChange={(e) => up({ language: e.target.value as Preferences["language"] })}><option value="da">Dansk</option><option value="en">English</option></select></Row>
       <Row label={t("Terminal font")}><input value={p.fontFamily} placeholder="SF Mono / Menlo / Consolas" onChange={(e) => up({ fontFamily: e.target.value })} spellCheck={false} /></Row>
       <Row label={t("Font size")}><input type="number" min={6} max={72} value={p.fontSize} onChange={(e) => up({ fontSize: Number(e.target.value) })} /></Row>
       <Row label={t("Scrollback lines")}><input type="number" min={0} max={1000000} value={p.scrollback} onChange={(e) => up({ scrollback: Number(e.target.value) })} /></Row>
       <Row label={t("Copy when text is selected")}><input type="checkbox" checked={p.copySelect} onChange={(e) => up({ copySelect: e.target.checked })} /></Row>
+      <Row label={t("Support screen readers")} hint={t("Lets a screen reader read the terminal. Uses more power.")}><input type="checkbox" checked={p.screenReader} onChange={(e) => up({ screenReader: e.target.checked })} /></Row>
       {info && <p className="note">GeekTerm {info.version} · {info.os}/{info.arch}<br />{t("Data folder")}: <span className="mono">{info.dataDir}</span></p>}
     </Modal>
   );

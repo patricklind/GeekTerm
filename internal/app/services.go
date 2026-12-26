@@ -245,6 +245,8 @@ type Preferences struct {
 	FontSize   int    `json:"fontSize"`
 	Scrollback int    `json:"scrollback"`
 	CopySelect bool   `json:"copySelect"`
+	// ScreenReader lets assistive technology read terminal output.
+	ScreenReader bool `json:"screenReader"`
 }
 
 func defaults() Preferences {

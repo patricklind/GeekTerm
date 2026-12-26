@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Folder, type Item, type Tree } from "./api";
 import { t } from "./i18n";
-import { flatten, type Row } from "./logic";
+import { findRow, flatten, rowKey, type Cursor, type Row } from "./logic";
 import { Icon, type MenuAt } from "./ui";
 
 const H = 26, PAGE = 500;
+interface Page { items?: Item[]; wait: Promise<Item[]> }
 
 export interface SidebarActions {
   open(ids: Item[]): void;
   editSession(id: string | null, folderId: string): void;
   editFolder(f: Folder | null, parentId: string): void;
-  deleteSessions(items: Item[]): void;
-  deleteFolder(f: Folder): void;
+  deleteSessions(items: Item[], done: () => void): void;
+  deleteFolder(f: Folder, done: () => void): void;
   menu(m: MenuAt): void;
   error(e: unknown): void;
 }
@@ -19,13 +20,16 @@ export interface SidebarActions {
 export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
   const [open, setOpen] = useState(() => new Set(["$fav", "$recent", "$all"]));
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Item[] | null>(null);
-  const [cursor, setCursor] = useState(0);
+  const [found, setFound] = useState<{ query: string; items: Item[] } | null>(null);
+  const hits = found?.items ?? null;
+  const [cur, setCur] = useState<Cursor>({ at: 0, key: "" });
+  const shown = useRef("");
+  const enter = useRef(""); // the query Enter was pressed for, before its results were in
   const [picked, setPicked] = useState<Map<string, Item>>(new Map());
   const [view, setView] = useState({ top: 0, height: 600 });
   const [drop, setDrop] = useState<string | null>(null);
   const [, redraw] = useState(0);
-  const pages = useRef(new Map<string, Item[] | "loading">());
+  const pages = useRef(new Map<string, Page>());
   const box = useRef<HTMLDivElement>(null);
   const dragged = useRef<{ items: Item[]; folder?: Folder } | null>(null);
 
@@ -34,9 +38,17 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
   if (seen.current !== version) { seen.current = version; pages.current = new Map(); }
 
   useEffect(() => {
-    if (!query.trim()) { setHits(null); return; }
+    if (enter.current !== query) enter.current = "";
+    if (!query.trim()) { shown.current = ""; setFound(null); return; }
     let live = true;
-    api.search(query).then((r) => { if (live) { setHits(r); setCursor(0); } }, act.error);
+    api.search(query).then((items) => {
+      if (!live) return;
+      if (shown.current !== query) setCur({ at: 0, key: "" }); // a refresh keeps the cursor
+      shown.current = query;
+      setFound({ query, items });
+      if (enter.current === query && items[0]) act.open([items[0]]);
+      enter.current = "";
+    }, act.error);
     return () => { live = false; };
   }, [query, version]);
 
@@ -49,15 +61,22 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     if (r.list === "$hits") return hits?.[r.index];
     if (r.list === "$fav") return tree.favorites[r.index];
     if (r.list === "$recent") return tree.recent[r.index];
-    const page = Math.floor(r.index / PAGE), key = `${r.list}/${page}`, got = pages.current.get(key);
-    if (!got) {
-      const store = pages.current;
-      store.set(key, "loading");
-      api.children(r.list, page * PAGE, PAGE).then((x) => { store.set(key, x); redraw((n) => n + 1); }, act.error);
-      return;
-    }
-    return got === "loading" ? undefined : got[r.index % PAGE];
+    return page(r).items?.[r.index % PAGE];
   }, [hits, tree]);
+  const pageKey = (r: Row & { kind: "session" }) => `${r.list}/${Math.floor(r.index / PAGE)}`;
+  const page = (r: Row & { kind: "session" }): Page => {
+    const store = pages.current, key = pageKey(r), got = store.get(key);
+    if (got) return got;
+    const p: Page = { wait: api.children(r.list, Math.floor(r.index / PAGE) * PAGE, PAGE) };
+    store.set(key, p);
+    p.wait.then((x) => { p.items = x; redraw((n) => n + 1); }, (e) => { store.delete(key); act.error(e); });
+    return p;
+  };
+  /** The id of a row that is already loaded. */
+  const idOf = (r: Row) => (r.kind !== "session" ? undefined : r.list.startsWith("$") ? item(r)?.id : pages.current.get(pageKey(r))?.items?.[r.index % PAGE]?.id);
+  // The cursor belongs to a session, not to a line: the list may shift.
+  const cursor = findRow(rows, cur, idOf);
+  const setCursor = (at: number) => { const r = rows[at]; if (r) setCur({ at, key: rowKey(r), ...(r.kind === "session" ? { list: r.list, id: idOf(r) } : {}) }); };
 
   useEffect(() => {
     const el = box.current!;
@@ -87,7 +106,14 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     if (!it) return;
     const next = new Map(e.metaKey || e.ctrlKey || e.shiftKey ? picked : []);
     if (e.shiftKey) {
-      for (let k = Math.min(cursor, i); k <= Math.max(cursor, i); k++) { const x = item(rows[k]); if (x) next.set(x.id, x); }
+      // All of the range is fetched first, so nothing is left out unseen.
+      const range = rows.slice(Math.min(cursor, i), Math.max(cursor, i) + 1).filter((x) => x.kind === "session"), store = pages.current;
+      Promise.all([...new Set(range.filter((x) => !x.list.startsWith("$")).map((x) => page(x).wait))]).then(() => {
+        if (store !== pages.current) return;
+        for (const x of range) { const one = item(x); if (one) next.set(one.id, one); }
+        setPicked(next);
+      }, () => {});
+      return;
     } else if ((e.metaKey || e.ctrlKey) && next.has(it.id)) next.delete(it.id);
     else next.set(it.id, it);
     setPicked(next);
@@ -97,13 +123,14 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     if (r.kind !== "session") toggle(r.id);
     else { const it = item(r); if (it) act.open(chosen(it)); }
   };
-  const menu = (e: React.MouseEvent, r: Row, i: number) => {
-    e.preventDefault();
+  const remove = (items: Item[]) => act.deleteSessions(items, () => setPicked(new Map()));
+  const removeFolder = (f: Folder) => act.deleteFolder(f, () => setPicked(new Map()));
+  const menu = (e: { clientX: number; clientY: number }, r: Row, i: number) => {
     setCursor(i);
     if (r.kind === "folder") {
       act.menu({ x: e.clientX, y: e.clientY, items: [
         { label: t("New session here…"), run: () => act.editSession(null, r.id) }, { label: t("New subfolder…"), run: () => act.editFolder(null, r.id) }, null,
-        { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Delete…"), danger: true, run: () => act.deleteFolder(r.folder) }] });
+        { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Delete…"), danger: true, run: () => removeFolder(r.folder) }] });
     } else if (r.kind === "session") {
       const it = item(r);
       if (!it) return;
@@ -111,11 +138,11 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
       if (all.length === 1) setPicked(new Map([[it.id, it]]));
       const flip = async () => { const s = await api.session(it.id); await api.saveSession({ ...s, favorite: !s.favorite }); };
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
-        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Delete…"), danger: true, run: () => act.deleteSessions(all) }]
+        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Delete…"), danger: true, run: () => remove(all) }]
         : [{ label: t("Connect"), run: () => act.open([it]) }, null, { label: t("Edit…"), run: () => act.editSession(it.id, it.folderId) },
           { label: t("Duplicate"), run: () => api.cloneSession(it.id).catch(act.error) },
           { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, null,
-          { label: t("Delete…"), danger: true, run: () => act.deleteSessions([it]) }] });
+          { label: t("Delete…"), danger: true, run: () => remove([it]) }] });
     } else if (r.id === "$all") {
       act.menu({ x: e.clientX, y: e.clientY, items: [{ label: t("New session here…"), run: () => act.editSession(null, "") }, { label: t("New folder"), run: () => act.editFolder(null, "") }] });
     }
@@ -125,17 +152,25 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     const inSearch = e.target === searchRef.current;
     if (e.key === "ArrowDown") go(cursor + 1);
     else if (e.key === "ArrowUp") go(cursor - 1);
+    else if (e.key === "Enter" && inSearch && query.trim() && found?.query !== query) enter.current = query;
     else if (e.key === "Enter") activate(r);
     else if (e.key === "Escape" && query) setQuery("");
     else if (inSearch) return;
+    else if (r && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+      const at = document.getElementById(`row${cursor}`)?.getBoundingClientRect();
+      if (at) menu({ clientX: at.left + 24, clientY: at.bottom }, r, cursor);
+    } else if (e.key === "F2" && r) {
+      if (r.kind === "folder") act.editFolder(r.folder, r.folder.parentId);
+      else { const it = item(r); if (it) act.editSession(it.id, it.folderId); }
+    }
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(rows.length - 1);
     else if (e.key === "ArrowRight" && r && r.kind !== "session") r.open ? go(cursor + 1) : toggle(r.id, true);
     else if (e.key === "ArrowLeft" && r && r.kind !== "session" && r.open) toggle(r.id, false);
     else if (e.key === "ArrowLeft" && r && r.kind !== "section") { let k = cursor; while (k > 0 && (rows[k].kind === "session" || (rows[k].kind === "folder" && (rows[k] as { depth: number }).depth >= r.depth))) k--; go(k); }
     else if ((e.key === "Delete" || e.key === "Backspace") && r) {
-      if (r.kind === "folder") act.deleteFolder(r.folder);
-      else { const it = item(r); if (it) act.deleteSessions(chosen(it)); }
+      if (r.kind === "folder") removeFolder(r.folder);
+      else { const it = item(r); if (it) remove(chosen(it)); }
     } else return;
     e.preventDefault();
   };
@@ -155,9 +190,10 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
   return (
     <nav className="sidebar" aria-label={t("Sessions")} onKeyDown={key}>
       <div className="search"><Icon name="search" />
-        <input ref={searchRef} type="search" value={query} placeholder={t("Search sessions")} aria-label={t("Search sessions")} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchRef} type="search" value={query} placeholder={t("Search sessions")} aria-label={t("Search sessions")} spellCheck={false}
+          aria-controls="tree" aria-activedescendant={hits && rows[cursor] ? `row${cursor}` : undefined} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      <div className="tree" role="tree" tabIndex={0} aria-multiselectable="true" aria-activedescendant={rows[cursor] ? `row${cursor}` : undefined} ref={box} onScroll={(e) => { const top = e.currentTarget.scrollTop; setView((v) => ({ ...v, top })); }}>
+      <div className="tree" id="tree" role="tree" tabIndex={0} aria-multiselectable="true" aria-activedescendant={rows[cursor] ? `row${cursor}` : undefined} ref={box} onScroll={(e) => { const top = e.currentTarget.scrollTop; setView((v) => ({ ...v, top })); }}>
         <div style={{ height: rows.length * H }} className="rows">
           {rows.slice(first, last).map((r, k) => {
             const i = first + k, it = item(r), sel = it && picked.has(it.id), to = target(r);
@@ -168,7 +204,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
                 title={it ? [it.name, it.host].filter(Boolean).join(" · ") : undefined}
                 draggable={r.kind !== "section"} onDragStart={(e) => { e.dataTransfer.setData("text/plain", ""); e.dataTransfer.effectAllowed = "move"; dragged.current = r.kind === "folder" ? { items: [], folder: r.folder } : it ? { items: chosen(it) } : null; }}
                 onDragOver={(e) => { if (to !== null && dragged.current) { e.preventDefault(); if (drop !== to) setDrop(to); } }} onDragLeave={() => setDrop(null)} onDrop={(e) => { e.preventDefault(); if (to !== null) void dropOn(to); }}
-                onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => menu(e, r, i)}>
+                onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => { e.preventDefault(); menu(e, r, i); }}>
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
                 {r.kind === "folder" && <Icon name="folder" />}
                 {r.kind === "session" && <Icon name={it?.protocol === "local" ? "terminal" : "server"} />}

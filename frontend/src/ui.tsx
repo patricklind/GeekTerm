@@ -63,12 +63,17 @@ export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }
     const r = el.getBoundingClientRect();
     el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - r.width - 4))}px`;
     el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - r.height - 4))}px`;
-    el.querySelector("button")?.focus();
     const away = (e: Event) => { if (!el.contains(e.target as Node)) onClose(); };
     addEventListener("pointerdown", away, true);
     addEventListener("blur", onClose);
     return () => { removeEventListener("pointerdown", away, true); removeEventListener("blur", onClose); };
   }, [at, onClose]);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current!.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    // A command may have moved the focus on purpose; only a lost one is restored.
+    return () => { if (!document.activeElement || document.activeElement === document.body) before?.focus?.(); };
+  }, []);
   const key = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); }
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;

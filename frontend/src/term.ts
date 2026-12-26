@@ -7,7 +7,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Preferences } from "./api";
-import { t } from "./i18n";
+import { t, terr } from "./i18n";
 import { cleanPaste, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
@@ -53,6 +53,8 @@ export class Term {
   private gl: WebglAddon | null = null;
   private opened = false;
   private unacked = 0;
+  private finding = false;
+  private gone = false;
   private ackTimer = 0;
   private observer: ResizeObserver;
 
@@ -72,7 +74,7 @@ export class Term {
     this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
     this.xterm.onSelectionChange(() => {
-      if (this.prefs.copySelect && this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection());
+      if (this.prefs.copySelect && !this.finding && this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection());
     });
     this.el.addEventListener("focusin", () => hooks.focus());
     // Capture, so nothing reaches xterm.js before it has been checked.
@@ -88,7 +90,7 @@ export class Term {
   private look(p: Preferences, isDark: boolean) {
     return {
       fontFamily: `${p.fontFamily ? `"${p.fontFamily}", ` : ""}ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`,
-      fontSize: p.fontSize, scrollback: p.scrollback, theme: isDark ? dark : light, minimumContrastRatio: 3,
+      fontSize: p.fontSize, scrollback: p.scrollback, theme: isDark ? dark : light, minimumContrastRatio: 3, screenReaderMode: p.screenReader,
     };
   }
 
@@ -163,14 +165,26 @@ export class Term {
     this.stream = null;
     st?.close();
     this.set("closed");
-    // Runs once all earlier output is parsed. Leaving the alternate screen also
-    // restores a saved cursor, so it is only done when a program left it on.
+    // Runs once all earlier output is parsed.
     this.xterm.write("", () => {
-      const alt = this.xterm.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
-      this.xterm.write(`${alt}\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?2004l\x1b[?25h\x1b[0m\r\n`);
-      this.note(`${t("Disconnected")}${text ? `: ${t(text)}` : ""}`, error ? 31 : 33);
+      this.resetModes();
+      this.note(`${t("Disconnected")}${text ? `: ${terr(text)}` : ""}`, error ? 31 : 33);
       this.note(t("Press Enter to reconnect"));
     });
+  }
+
+  /** Undoes what a program that was cut off left switched on. */
+  private resetModes() {
+    // Leaving the alternate screen also restores a saved cursor, so it is only
+    // done when a program left it on.
+    const alt = this.xterm.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
+    this.xterm.write(`${alt}\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[0m\r\n`);
+  }
+
+  /** The search selects what it finds, which must not reach the clipboard. */
+  find(text: string, back: boolean, regex: boolean): boolean {
+    this.finding = true;
+    try { return back ? this.search.findPrevious(text, { regex }) : this.search.findNext(text, { regex }); } finally { this.finding = false; }
   }
 
   private set(s: State) { this.state = s; this.hooks.state(s); }
@@ -221,9 +235,15 @@ export class Term {
     const st = this.stream;
     this.stream = null;
     st?.close();
-    this.connect();
+    this.set("connecting");
+    this.xterm.write("", () => {
+      if (this.gone || this.stream) return;
+      this.resetModes();
+      this.connect();
+    });
   }
   dispose() {
+    this.gone = true;
     const st = this.stream;
     this.stream = null;
     st?.close();

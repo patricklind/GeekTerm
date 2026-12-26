@@ -1,9 +1,9 @@
-import { Events, Window } from "@wailsio/runtime";
+import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, message, type Folder, type Item, type Preferences, type Session, type Tree } from "./api";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog } from "./dialogs";
 import { setLanguage, t } from "./i18n";
-import { lineCount, measure, panes as leaves, remove, setRatio, split, type Layout } from "./logic";
+import { lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
 import { Sidebar } from "./Sidebar";
 import { Term, type Question, type Spec, type State } from "./term";
 import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
@@ -16,6 +16,7 @@ type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
 let serial = 0;
+const mac = navigator.platform.startsWith("Mac");
 const uid = () => `p${++serial}`;
 
 /** Puts a terminal's own element into React's tree without re-creating it. */
@@ -39,15 +40,15 @@ export function App({ initial }: { initial: Preferences }) {
   const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [side, setSide] = useState(() => ({ open: true, width: 260 }));
-  const [find, setFind] = useState(false);
+  const [find, setFind] = useState(0); // counts requests; 0 is closed
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const work = useRef<HTMLDivElement>(null);
 
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && osDark);
   setLanguage(prefs.language);
-  const live = useRef({ panes, tabs, current, prefs, isDark });
-  live.current = { panes, tabs, current, prefs, isDark };
+  const live = useRef({ panes, tabs, current, prefs, isDark, tree });
+  live.current = { panes, tabs, current, prefs, isDark, tree };
 
   const say = useCallback((text: string, error = false) => setToast({ text, error }), []);
   const fail = useCallback((e: unknown) => say(message(e), true), [say]);
@@ -83,9 +84,14 @@ export function App({ initial }: { initial: Preferences }) {
       confirmPaste: (text) => new Promise((ok) => {
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
-          body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{text.length > 4000 ? `${text.slice(0, 4000)}…` : text}</pre></> });
+          body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text)}</pre></> });
       }),
-      link: (url) => setConfirm({ title: t("Open link?"), submit: t("Open"), body: <p className="mono finger">{url}</p>, run: () => api.openURL(url) }),
+      link: (raw) => {
+        // The parsed form shows look-alike letters in the host name as xn--.
+        let url: string;
+        try { url = new URL(raw).href; } catch { return; }
+        setConfirm({ title: t("Open link?"), submit: t("Open"), body: <p className="mono finger">{showHidden(url)}</p>, run: () => api.openURL(url) });
+      },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
     });
     return { id, title, detail, state: "connecting", term };
@@ -132,14 +138,28 @@ export function App({ initial }: { initial: Preferences }) {
     if (p.state === "connected") setConfirm({ title: t("Close terminal"), submit: t("Close"), body: <p>{t("Close “{name}”? The connection will be dropped.", { name: p.title })}</p>, run: () => drop(id) });
     else drop(id);
   };
+  const reconnect = (p: Pane) => {
+    if (p.state === "connected") setConfirm({ title: t("Reconnect"), submit: t("Reconnect"), body: <p>{t("Reconnect “{name}”? The connection will be dropped.", { name: p.title })}</p>, run: () => p.term.reconnect() });
+    else p.term.reconnect();
+  };
 
   // Keyboard focus follows the active pane.
   const tab = tabs.find((x) => x.id === current);
-  const busy = !!dialog || !!confirm || asks.length > 0;
-  useEffect(() => { if (tab && !busy && !find) live.current.panes[tab.focus]?.term.focus(); }, [current, tab?.focus, busy, find]);
+  // A question is only shown for the pane in use. One that popped up while the
+  // user typed elsewhere could receive a password meant for another server.
+  const ask = tab && asks.find((a) => a.pane === tab.focus);
+  const waits = (id: string) => asks.some((a) => a.pane === id);
+  const busy = !!dialog || !!confirm || !!ask;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const focusTerm = () => { const { pane } = active(); if (!busyRef.current) pane?.term.focus(); };
+  useEffect(() => { if (!find) focusTerm(); }, [current, tab?.focus, find]);
+  // Dialogs give the focus back themselves, unless its owner is gone.
+  useEffect(() => { if (!busy && document.activeElement === document.body) focusTerm(); }, [busy]);
 
   // ---- menu commands ----
   const run = (a: string) => {
+    if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
     if (document.querySelector("dialog[open]")) return;
     const { tab, pane } = active();
     const step = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
@@ -150,9 +170,9 @@ export function App({ initial }: { initial: Preferences }) {
       case "local": return openLocal();
       case "backup": return void api.backup().then((p) => p && say(`${t("Backup saved")}: ${p}`), fail);
       case "close": return tab ? close(tab.focus) : void Window.Close();
-      case "find": return setFind(!!pane);
+      case "find": return setFind((n) => (pane ? n + 1 : 0));
       case "clear": return pane?.term.xterm.clear();
-      case "reconnect": return pane?.term.reconnect();
+      case "reconnect": return pane && reconnect(pane);
       case "split-right": return splitPane("row");
       case "split-down": return splitPane("col");
       case "next-pane": if (tab) { const l = leaves(tab.layout); pane?.term && live.current.panes[l[(l.indexOf(tab.focus) + 1) % l.length]]?.term.focus(); } return;
@@ -164,6 +184,28 @@ export function App({ initial }: { initial: Preferences }) {
       case "zoom-out": return zoom(-1);
     }
   };
+  // Copy and Paste in the menu outside macOS: a text field or the terminal.
+  const clipboard = async (a: "copy" | "paste") => {
+    const el = document.activeElement;
+    if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.closest(".xt")) {
+      if (a === "copy") document.execCommand("copy");
+      else document.execCommand("insertText", false, await Clipboard.Text());
+    } else if (!document.querySelector("dialog[open]")) {
+      const { pane } = active();
+      if (a === "copy") pane?.term.copy(); else await pane?.term.pasteClipboard();
+    }
+  };
+  useEffect(() => {
+    if (mac) return;
+    // Menus on Windows cannot have shortcuts with punctuation.
+    const keys: Record<string, string> = { "+": "zoom-in", "=": "zoom-in", "-": "zoom-out", ",": "settings" };
+    const key = (e: KeyboardEvent) => {
+      const a = e.ctrlKey && !e.altKey && !e.metaKey && keys[e.key];
+      if (a) { e.preventDefault(); e.stopPropagation(); runRef.current(a); }
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, []);
   const runRef = useRef(run);
   runRef.current = run;
   useEffect(() => {
@@ -176,13 +218,13 @@ export function App({ initial }: { initial: Preferences }) {
     open: (i: Item[]) => openItems(i),
     editSession: (id: string | null, folderId: string) => { if (id) api.session(id).then((v) => setDialog({ k: "session", v }), fail); else setDialog({ k: "session", v: newSession(folderId) }); },
     editFolder: (f: Folder | null, parentId: string) => setDialog({ k: "folder", v: f ?? { id: "", parentId, name: "", settings: {}, sessionCount: 0 } }),
-    deleteSessions: (i: Item[]) => setConfirm({ title: i.length === 1 ? t("Delete the session “{name}”?", { name: i[0].name }) : t("Delete {n} sessions?", { n: i.length }), submit: t("Delete"), danger: true, body: <p>{t("This cannot be undone.")}</p>, run: () => api.deleteSessions(i.map((x) => x.id)) }),
-    deleteFolder: (f: Folder) => setTree((tr) => {
+    deleteSessions: (i: Item[], done: () => void) => setConfirm({ title: i.length === 1 ? t("Delete the session “{name}”?", { name: i[0].name }) : t("Delete {n} sessions?", { n: i.length }), submit: t("Delete"), danger: true, body: <p>{t("This cannot be undone.")}</p>, run: () => api.deleteSessions(i.map((x) => x.id)).then(done) }),
+    deleteFolder: (f: Folder, done: () => void) => {
+      const tr = live.current.tree;
       const inside = (id: string): number => tr.folders.filter((x) => x.parentId === id).reduce((n, x) => n + inside(x.id), tr.folders.find((x) => x.id === id)?.sessionCount ?? 0);
       const n = inside(f.id);
-      queueMicrotask(() => setConfirm({ title: t("Delete the folder “{name}” with everything in it?", { name: f.name }), submit: t("Delete"), danger: true, body: <p>{t("{n} sessions will be deleted.", { n })} {t("This cannot be undone.")}</p>, run: () => api.deleteFolder(f.id) }));
-      return tr;
-    }),
+      setConfirm({ title: t("Delete the folder “{name}” with everything in it?", { name: f.name }), submit: t("Delete"), danger: true, body: <p>{t("{n} sessions will be deleted.", { n })} {t("This cannot be undone.")}</p>, run: () => api.deleteFolder(f.id).then(done) });
+    },
     menu: setMenu, error: fail,
   }), [fail]);
 
@@ -211,11 +253,12 @@ export function App({ initial }: { initial: Preferences }) {
       { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Close terminal"), run: () => close(p.id) }] });
   };
 
+  const closeMenu = useCallback(() => setMenu(null), []);
+
   const layouts = useMemo(() => tabs.map((x) => ({ id: x.id, ...measure(x.layout) })), [tabs]);
   const pane = tab && panes[tab.focus];
   const pct = (n: number) => `${n * 100}%`;
   const stateText = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
-  const ask = asks[0];
   return (
     <div className="app">
       <header className="toolbar">
@@ -229,31 +272,40 @@ export function App({ initial }: { initial: Preferences }) {
         <button disabled={!pane} title={t("Split down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
       </header>
       <main>
-        {side.open && <><div className="side" style={{ width: side.width }}><Sidebar tree={tree} version={version} act={act} searchRef={search} /></div><div className="grip" onPointerDown={resizeSide} /></>}
+        <div className="side" hidden={!side.open} style={{ width: side.width }}><Sidebar tree={tree} version={version} act={act} searchRef={search} /></div><div className="grip" hidden={!side.open} onPointerDown={resizeSide} />
         <section className="work">
           {tabs.length > 0 && <div className="tabbar" role="tablist">{tabs.map((x) => {
-            const p = panes[x.focus], n = leaves(x.layout).length;
-            return p && <div key={x.id} role="tab" tabIndex={0} aria-selected={x.id === current} className={`tab${x.id === current ? " on" : ""}`} title={p.detail || p.title}
-              onClick={() => setCurrent(x.id)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setCurrent(x.id)} onAuxClick={(e) => e.button === 1 && close(x.focus)}>
-              <i className={`dot ${p.state}`} aria-label={stateText[p.state]} /><span>{p.title}</span>{n > 1 && <small>{n}</small>}
-              <button aria-label={t("Close terminal")} onClick={(e) => { e.stopPropagation(); close(x.focus); }}><Icon name="close" /></button></div>;
+            const p = panes[x.focus], all = leaves(x.layout), on = x.id === current, wait = all.some(waits);
+            const pick = () => { setCurrent(x.id); if (on) focusTerm(); };
+            const key = (e: React.KeyboardEvent) => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return pick(); }
+              const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+              if (!step) return;
+              const list = [...e.currentTarget.closest(".tabbar")!.querySelectorAll<HTMLElement>("[role=tab]")];
+              list[(list.indexOf(e.currentTarget as HTMLElement) + step + list.length) % list.length].focus();
+            };
+            return p && <div key={x.id} role="none" className={`tab${on ? " on" : ""}`} title={p.detail || p.title} onAuxClick={(e) => e.button === 1 && close(x.focus)}>
+              <div role="tab" tabIndex={on ? 0 : -1} aria-selected={on} aria-controls="panes" className="name" onClick={pick} onKeyDown={key}>
+                <i className={`dot ${wait ? "wait" : p.state}`} role="img" aria-label={wait ? t("Waiting for you") : stateText[p.state]} /><span>{p.title}</span>{all.length > 1 && <small>{all.length}</small>}</div>
+              <button aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(x.focus)}><Icon name="close" /></button></div>;
           })}</div>}
-          <div className="panes" ref={work}>
+          <div className="panes" id="panes" role="tabpanel" ref={work}>
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, r]) => {
               const p = panes[id], on = l.id === current, many = Object.keys(l.rects).length > 1;
               return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)}
-                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}><Host term={p.term} visible={on} /></div>;
+                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}><Host term={p.term} visible={on} />
+                {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}</div>;
             }))}
             {layouts.find((l) => l.id === current)?.dividers.map((d) => <div key={d.path || "root"} className={`divider ${d.dir}`} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
             {!tabs.length && <div className="empty"><Logo /><p>{t("Create a session or connect directly to a host.")}</p>
               <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div></div>}
-            {find && pane && <FindBar key={pane.id} term={pane.term} onClose={() => setFind(false)} />}
+            {find && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
         </section>
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
       {toast && <div className={`toast${toast.error ? " bad" : ""}`} role={toast.error ? "alert" : "status"}><span>{toast.text}</span><button aria-label={t("Close")} onClick={() => setToast(null)}><Icon name="close" /></button></div>}
-      {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {dialog?.k === "session" && <SessionDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
@@ -266,17 +318,18 @@ export function App({ initial }: { initial: Preferences }) {
   );
 }
 
-function FindBar({ term, onClose }: { term: Term; onClose: () => void }) {
+function FindBar({ term, again, onClose }: { term: Term; again: number; onClose: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current!.select(), [again]);
   const [q, setQ] = useState(""), [regex, setRegex] = useState(false), [bad, setBad] = useState(false);
   const go = (back: boolean, text = q, re = regex) => {
     if (re) { try { new RegExp(text); } catch { return setBad(true); } }
-    const o = { regex: re };
-    setBad(!!text && !(back ? term.search.findPrevious(text, o) : term.search.findNext(text, o)));
+    setBad(!!text && !term.find(text, back, re));
   };
   useEffect(() => () => term.search.clearDecorations(), [term]);
   return (
-    <div className="find" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter") go(!e.shiftKey); }}>
-      <input autoFocus value={q} className={bad ? "bad" : ""} aria-invalid={bad} aria-label={t("Find")} placeholder={t("Find")} spellCheck={false} onChange={(e) => { setQ(e.target.value); go(true, e.target.value); }} />
+    <div className="find" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && e.target === input.current) go(!e.shiftKey); }}>
+      <input ref={input} value={q} className={bad ? "bad" : ""} aria-invalid={bad} aria-label={t("Find")} placeholder={t("Find")} spellCheck={false} onChange={(e) => { setQ(e.target.value); go(true, e.target.value); }} />
       <button aria-pressed={regex} title={t("Regular expression")} aria-label={t("Regular expression")} onClick={() => { setRegex(!regex); go(true, q, !regex); }}>.*</button>
       <button onClick={() => go(true)}>{t("Previous")}</button><button onClick={() => go(false)}>{t("Next")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>
