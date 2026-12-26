@@ -2,12 +2,12 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS (Apple Silicon). Telnet, serial, SFTP, scripting and much more do not exist yet. See [the parity matrix](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. Windows programs are built but have not been run yet. Telnet, serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
 - SSH2 with password, key, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
-- Local shell (macOS; Linux is written but untested)
+- Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
 - Tabs, split panes, several windows, find in terminal, session logs
 - Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
@@ -21,12 +21,13 @@ You need Go 1.27+, Node 26+ and, on macOS, the Xcode command line tools.
 
 ```bash
 make deps
-make app    # build/GeekTerm.app
-make dmg    # disk image
+make app      # build/GeekTerm.app for Apple silicon and Intel
+make dmg      # disk image
+make windows  # build/windows/<arch>/GeekTerm.exe, from any system
 make test
 ```
 
-The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac.
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. It is not signed either.
 
 ## 1Password
 

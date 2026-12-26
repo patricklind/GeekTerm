@@ -13,13 +13,13 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Run a command instead of a shell on connect | No |  | 2 |
 |  | Telnet, including window size (NAWS) | No |  | 2 |
 |  | Telnet over TLS | No |  | 7 |
-|  | Serial ports | No | Windows only | 2 |
-|  | Named pipes to virtual machines | No | Windows only | 7 |
+|  | Serial ports | No |  | 2 |
+|  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | No |  | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
 |  | TN3270 | No |  | 7 |
-|  | RDP | No | Windows only | 7 |
-|  | TAPI modem | No | Windows only | 7 |
+|  | RDP | No |  | 7 |
+|  | TAPI modem | No |  | 7 |
 |  | IPv6 addresses | Done |  | 1 |
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
 |  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
@@ -40,7 +40,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | View and remove host keys | Partly | No import or export | 1 |
 |  | Compression | No |  | 7 |
 |  | Local and dynamic (SOCKS) forwarding | Done |  | 1 |
-|  | Remote forwarding | Partly | Tried against OpenSSH; no test in the project | 1 |
+|  | Remote forwarding | Done | Tested against the simulated server and tried against OpenSSH | 1 |
 |  | X11 forwarding | No |  | 7 |
 |  | Jump hosts (dependent sessions) | Done | Up to 8, with loop detection | 1 |
 |  | Named firewall/proxy configurations | No |  | 2 |
@@ -48,7 +48,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 | Terminal | Xterm, VT100/102/220, Linux | Partly | Provided by xterm.js; no vttest run yet | 2 |
 |  | VT320, ANSI, SCO ANSI, TVI 910/925, Wyse 50/60 | No |  | 2, 7 |
 |  | 256 and 24-bit colour, attributes, mouse | Partly | Provided by xterm.js | 1 |
-|  | Double width and height characters | No | Windows only | 7 |
+|  | Double width and height characters | No |  | 7 |
 |  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
 |  | Right-to-left text | No |  | 7 |
 |  | Other character sets, national replacement sets | No |  | 2 |
@@ -57,17 +57,17 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Alt as Meta (Emacs mode) | No |  | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
-|  | Copy on select | Partly | Built, not yet tried | 1 |
+|  | Copy on select | Partly | Tried with a simulated core, not in the real window | 1 |
 |  | Paste with middle or right click | No |  | 2 |
 |  | Copy with colours | No |  | 2 |
-|  | Multi-line paste confirmation | Partly | Logic tested; dialog not yet tried | 1 |
+|  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
 |  | Line and character send delay, wait for prompt | No |  | 2 |
 |  | Anti-idle text | No | SSH keepalive exists | 2 |
 |  | Open links | Done | Always shows the real address first | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | No |  | 2 |
 |  | Ad hoc highlighting from the toolbar | No |  | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
-|  | Graphical keymap editor | No | Windows only | 2 |
+|  | Graphical keymap editor | No |  | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
 | Logging | Session log to file, start on connect | Partly | No menu toggle | 2 |
 |  | Name substitution, daily rotation, pause and resume | No |  | 2 |
@@ -97,12 +97,12 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | Command window: history, send to active, all or visible | No |  | 2 |
 |  | Button bar | No |  | 2 |
 |  | Command Manager | No |  | 2 |
-|  | Scratchpad | No | Windows only | 2 |
+|  | Scratchpad | No |  | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
-|  | Customise toolbar and menus, window transparency | No | Windows only | 7 |
+|  | Customise toolbar and menus, window transparency | No |  | 7 |
 |  | Danish and English interface | Done |  | 1 |
 | Automation | Python scripting | No |  | 5 |
-|  | VBScript, JScript, PerlScript, COM | No | Windows only | 7 |
+|  | VBScript, JScript, PerlScript, COM | No |  | 7 |
 |  | Script recorder and editor | No |  | 5 |
 |  | Command line: open a session or address | No |  | 2 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
@@ -111,7 +111,7 @@ Status: 17 done, 22 partly, 68 not started, of 107.
 |  | TFTP server | No |  | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
-| Deployment | Installer for each platform | Partly | macOS disk image; Windows in progress | 8 |
+| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer written, never run; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | No | Must be opt-in | 8 |

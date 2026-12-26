@@ -26,5 +26,9 @@ The database has file mode 0600 and holds host names, user names, references and
 - Go strings cannot be wiped, and the SSH library takes passwords as strings. Copies may stay in memory until the garbage collector reuses it.
 - Software running as the same user can read process memory and may be able to use an unlocked `op` CLI or agent.
 - Agent forwarding lets the remote administrator use your agent while you are connected. It is off by default.
+- The interface runs in the operating system's web view. Its files are bundled and it may load nothing else, but its security depends on the updates of the operating system (WebView2 on Windows).
+- File mode 0600 has no effect on Windows. There the database is protected by the permissions of your user folder.
+- Keychain items on macOS can be read by other software you run, for example through `/usr/bin/security`.
+- Default key files are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.
 - `~/.ssh/known_hosts` is trusted for reading, and never written.
 - No external security review has been made.

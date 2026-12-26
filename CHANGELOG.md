@@ -4,7 +4,22 @@
 
 First working version: SSH2, local shell, session manager, credential profiles (1Password, keychain, agent, key file), host key verification, jump hosts, port forwarding, tabs, split panes, session logs, Danish and English.
 
+Security review:
+
+- A revoked host key wins over a trusted one, and patterns are never written to the list of known hosts.
+- A user name stored by reference is fetched only after the host key is accepted.
+- RSA signatures with SHA-1 are never used.
+- Database backups are readable by the owner only, and cannot replace the live database.
+- Replaced and deleted keychain passwords are removed from the keychain.
+- Questions from a terminal in the background wait until you open it.
+- Hidden characters in pasted text are shown before you confirm.
+
 Found and fixed while trying the application:
+
+- Closing a window or quitting with live terminals asks first.
+- A menu choice while another application was in front opened a new window instead of acting on the one that was there.
+- Closing a terminal ends its shell and closes its forwarded connections.
+- Login has a time limit, and an unresponsive server is noticed.
 
 - An exit status that arrived after the end of output was reported as "connection lost".
 - The disconnect message was written over earlier output.
