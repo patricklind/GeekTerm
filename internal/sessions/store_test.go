@@ -1,0 +1,173 @@
+package sessions
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/geekterm/geekterm/internal/database"
+)
+
+func newStore(t testing.TB) *Store {
+	t.Helper()
+	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st, err := NewStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func p[T any](v T) *T { return &v }
+
+func must[T any](v T, err error) func(testing.TB) T {
+	return func(t testing.TB) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func TestInheritanceAndRoute(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	bastion := &Session{Name: "bastion", Protocol: "ssh", Host: "b.example"}
+	if err := st.Save(ctx, bastion); err != nil {
+		t.Fatal(err)
+	}
+	root := must(st.SaveFolder(ctx, Folder{Name: "Prod", Settings: Settings{Username: p("netops"), Port: p(2222), JumpHostID: &bastion.ID, LegacyAlgorithms: true}}))(t)
+	sub := must(st.SaveFolder(ctx, Folder{Name: "DC", ParentID: root.ID, Settings: Settings{Port: p(2022)}}))(t)
+	s := &Session{Name: "core", Protocol: "ssh", Host: "[2001:db8::1]", FolderID: sub.ID}
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Move(ctx, []string{bastion.ID}, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	bastion.FolderID = root.ID
+	e := must(st.Effective(ctx, s))(t)
+	if e.Username != "netops" || e.Port != 2022 || e.Origin["port"] != "DC" || e.Origin["username"] != "Prod" || e.Origin["termType"] != "default" {
+		t.Fatalf("%+v", e)
+	}
+	if e.LegacyAlgorithms {
+		t.Fatal("legacy algorithms were inherited")
+	}
+	hops := must(st.Route(ctx, s))(t)
+	if len(hops) != 2 || hops[0].Session.Name != "bastion" || hops[1].Session.Host != "2001:db8::1" {
+		t.Fatalf("%+v", hops)
+	}
+	// An explicit empty value overrides the inherited one.
+	s.Settings.JumpHostID = p("")
+	if hops = must(st.Route(ctx, s))(t); len(hops) != 1 {
+		t.Fatal("jump host override ignored")
+	}
+	// Loop: bastion -> core -> bastion.
+	s.Settings.JumpHostID = &bastion.ID
+	bastion.Settings.JumpHostID = &s.ID
+	if err := st.Save(ctx, s, bastion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Route(ctx, s); err == nil {
+		t.Fatal("loop not detected")
+	}
+}
+
+func TestFolderCycleAndCascade(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	a := must(st.SaveFolder(ctx, Folder{Name: "a"}))(t)
+	b := must(st.SaveFolder(ctx, Folder{Name: "b", ParentID: a.ID}))(t)
+	a.ParentID = b.ID
+	if _, err := st.SaveFolder(ctx, *a); err == nil {
+		t.Fatal("cycle accepted")
+	}
+	if err := st.Save(ctx, &Session{Name: "deep", Protocol: "ssh", Host: "h", FolderID: b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteFolder(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(st.Search("deep", 10)); n != 0 {
+		t.Fatal("deleted session is still searchable")
+	}
+}
+
+func TestValidation(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	for _, s := range []*Session{
+		{Protocol: "ssh", Host: ""},
+		{Protocol: "ssh", Host: "-oProxyCommand=x"},
+		{Protocol: "ssh", Host: "a b"},
+		{Protocol: "ssh", Host: "h", Name: "x\x1b]0;"},
+		{Protocol: "gopher", Host: "h"},
+		{Protocol: "ssh", Host: "h", Settings: Settings{Port: p(70000)}},
+		{Protocol: "ssh", Host: "h", Settings: Settings{Forwards: []string{"L nope"}}},
+		{Protocol: "ssh", Host: "h", ID: "../x"},
+	} {
+		if err := st.Save(ctx, s); err == nil {
+			t.Errorf("accepted %+v", s)
+		}
+	}
+}
+
+func TestSearchRanking(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	err := st.Save(ctx,
+		&Session{Name: "DK-CORE-01", Protocol: "ssh", Host: "10.0.0.1", Tags: []string{"xr"}},
+		&Session{Name: "SE-CORE-01", Protocol: "ssh", Host: "10.0.0.2", Meta: map[string]string{"site": "Malmö"}},
+		&Session{Name: "CORELAB", Protocol: "ssh", Host: "10.0.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"core": "CORELAB,DK-CORE-01,SE-CORE-01", "dk 01": "DK-CORE-01", "MALMÖ": "SE-CORE-01", "dc1": "DK-CORE-01", "xr": "DK-CORE-01", "zzz": ""} {
+		var got []string
+		for _, i := range st.Search(q, 10) {
+			got = append(got, i.Name)
+		}
+		if g := strings.Join(got, ","); g != want {
+			t.Errorf("%q: got %s want %s", q, g, want)
+		}
+	}
+}
+
+func fill(t testing.TB, st *Store, n int) {
+	list := make([]*Session, n)
+	for i := range list {
+		list[i] = &Session{Name: fmt.Sprintf("DK-SITE%03d-SW-%05d", i%500, i), Protocol: "ssh", Host: fmt.Sprintf("10.%d.%d.%d", i>>16, i>>8&255, i&255), Tags: []string{"access"}}
+	}
+	if err := st.Save(context.Background(), list...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkSearch100k(b *testing.B) {
+	st := newStore(b)
+	fill(b, st, 100_000)
+	for _, q := range []string{"dk", "site042 sw", "s42w9", "nomatch-at-all"} {
+		b.Run(q, func(b *testing.B) {
+			for b.Loop() {
+				st.Search(q, 200)
+			}
+		})
+	}
+	b.Run("reindex-at-startup", func(b *testing.B) {
+		for b.Loop() {
+			if err := st.reindex(context.Background()); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("page-deep", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := st.Children(context.Background(), "", 99_000, 200); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

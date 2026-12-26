@@ -1,0 +1,493 @@
+package sessions
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/database"
+	"github.com/google/uuid"
+)
+
+var ErrNotFound = errors.New("not found")
+
+const maxJumps = 8
+
+type entry struct {
+	Item
+	name string // lower case
+	hay  string // lower case: name, host, tags, description, metadata
+}
+
+// Store is the only writer of folders and sessions; the search index it keeps
+// in memory is therefore always current (the app is single-instance).
+type Store struct {
+	db    *database.DB
+	mu    sync.RWMutex
+	index map[string]*entry
+}
+
+func NewStore(ctx context.Context, db *database.DB) (*Store, error) {
+	s := &Store{db: db}
+	return s, s.reindex(ctx)
+}
+
+const sessionCols = "id, COALESCE(folder_id,''), name, protocol, host, description, tags, meta, settings, favorite"
+
+type scanner interface{ Scan(...any) error }
+
+func scanSession(r scanner) (*Session, error) {
+	var s Session
+	var tags, meta, set string
+	if err := r.Scan(&s.ID, &s.FolderID, &s.Name, &s.Protocol, &s.Host, &s.Description, &tags, &meta, &set, &s.Favorite); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrNotFound
+		}
+		return nil, err
+	}
+	if err := errors.Join(json.Unmarshal([]byte(tags), &s.Tags), json.Unmarshal([]byte(meta), &s.Meta), json.Unmarshal([]byte(set), &s.Settings)); err != nil {
+		return nil, fmt.Errorf("session %s: %w", s.ID, err)
+	}
+	return &s, nil
+}
+
+func (s *Session) item() Item {
+	return Item{ID: s.ID, FolderID: s.FolderID, Name: s.Name, Host: s.Host, Protocol: s.Protocol, Favorite: s.Favorite}
+}
+
+func newEntry(s *Session) *entry {
+	parts := append([]string{s.Name, s.Host, s.Description}, s.Tags...)
+	for _, v := range s.Meta {
+		parts = append(parts, v)
+	}
+	return &entry{Item: s.item(), name: strings.ToLower(s.Name), hay: strings.ToLower(strings.Join(parts, "\n"))}
+}
+
+func (st *Store) reindex(ctx context.Context) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	rows, err := st.db.QueryContext(ctx, "SELECT "+sessionCols+" FROM sessions")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	idx := map[string]*entry{}
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return err
+		}
+		idx[s.ID] = newEntry(s)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	st.index = idx
+	return nil
+}
+
+func null(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func js(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// ---- folders ----
+
+func (st *Store) Folders(ctx context.Context) ([]Folder, error) {
+	rows, err := st.db.QueryContext(ctx, `SELECT f.id, COALESCE(f.parent_id,''), f.name, f.settings,
+		(SELECT COUNT(*) FROM sessions s WHERE s.folder_id=f.id) FROM folders f ORDER BY f.name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Folder{}
+	for rows.Next() {
+		var f Folder
+		var set string
+		if err := rows.Scan(&f.ID, &f.ParentID, &f.Name, &set, &f.SessionCount); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(set), &f.Settings); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// RootCount is the number of sessions outside any folder.
+func (st *Store) RootCount(ctx context.Context) (n int, err error) {
+	err = st.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE folder_id IS NULL").Scan(&n)
+	return
+}
+
+func (st *Store) ancestors(ctx context.Context, id string) ([]Folder, error) {
+	var out []Folder
+	seen := map[string]bool{}
+	for id != "" {
+		if seen[id] {
+			return nil, errors.New("folder hierarchy contains a cycle")
+		}
+		seen[id] = true
+		f := Folder{ID: id}
+		var set string
+		err := st.db.QueryRowContext(ctx, "SELECT COALESCE(parent_id,''), name, settings FROM folders WHERE id=?", id).Scan(&f.ParentID, &f.Name, &set)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("folder: %w", ErrNotFound)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(set), &f.Settings); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+		id = f.ParentID
+	}
+	return out, nil
+}
+
+func (st *Store) SaveFolder(ctx context.Context, f Folder) (*Folder, error) {
+	f.Name = strings.TrimSpace(f.Name)
+	if f.Name == "" {
+		return nil, errors.New("name is required")
+	}
+	if err := cleanText("name", f.Name, 256); err != nil {
+		return nil, err
+	}
+	f.Settings.LegacyAlgorithms, f.Settings.Forwards = false, nil
+	if err := f.Settings.validate(); err != nil {
+		return nil, err
+	}
+	chain, err := st.ancestors(ctx, f.ParentID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range chain {
+		if f.ID != "" && a.ID == f.ID {
+			return nil, errors.New("a folder cannot be moved into itself")
+		}
+	}
+	now := time.Now().Unix()
+	if f.ID == "" {
+		f.ID = uuid.NewString()
+		_, err = st.db.ExecContext(ctx, "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)", f.ID, null(f.ParentID), f.Name, js(f.Settings), now, now)
+		return &f, err
+	}
+	res, err := st.db.ExecContext(ctx, "UPDATE folders SET parent_id=?,name=?,settings=?,updated_at=? WHERE id=?", null(f.ParentID), f.Name, js(f.Settings), now, f.ID)
+	return &f, affected(res, err)
+}
+
+func affected(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteFolder removes the folder and everything below it.
+func (st *Store) DeleteFolder(ctx context.Context, id string) error {
+	res, err := st.db.ExecContext(ctx, "DELETE FROM folders WHERE id=?", id)
+	if err := affected(res, err); err != nil {
+		return err
+	}
+	return st.reindex(ctx)
+}
+
+// ---- sessions ----
+
+func (st *Store) Children(ctx context.Context, folderID string, offset, limit int) ([]Item, error) {
+	if limit < 1 || limit > 1000 {
+		limit = 1000
+	}
+	return st.items(ctx, "WHERE folder_id IS ? ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?", null(folderID), limit, max(offset, 0))
+}
+
+func (st *Store) Favorites(ctx context.Context) ([]Item, error) {
+	return st.items(ctx, "WHERE favorite=1 ORDER BY name COLLATE NOCASE LIMIT 500")
+}
+
+func (st *Store) Recent(ctx context.Context) ([]Item, error) {
+	return st.items(ctx, "WHERE last_used_at>0 ORDER BY last_used_at DESC LIMIT 15")
+}
+
+func (st *Store) items(ctx context.Context, where string, args ...any) ([]Item, error) {
+	rows, err := st.db.QueryContext(ctx, "SELECT id, COALESCE(folder_id,''), name, host, protocol, favorite FROM sessions "+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Item{}
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(&i.ID, &i.FolderID, &i.Name, &i.Host, &i.Protocol, &i.Favorite); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+func (st *Store) Get(ctx context.Context, id string) (*Session, error) {
+	return scanSession(st.db.QueryRowContext(ctx, "SELECT "+sessionCols+" FROM sessions WHERE id=?", id))
+}
+
+const upsert = `INSERT INTO sessions(id,folder_id,name,protocol,host,description,tags,meta,settings,favorite,created_at,updated_at)
+	VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET folder_id=excluded.folder_id,name=excluded.name,protocol=excluded.protocol,
+	host=excluded.host,description=excluded.description,tags=excluded.tags,meta=excluded.meta,settings=excluded.settings,
+	favorite=excluded.favorite,updated_at=excluded.updated_at`
+
+// Save inserts (empty ID) or updates sessions in one transaction.
+func (st *Store) Save(ctx context.Context, list ...*Session) error {
+	for _, s := range list {
+		if err := s.validate(); err != nil {
+			return err
+		}
+	}
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, upsert)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	now := time.Now().Unix()
+	for _, s := range list {
+		if s.ID == "" {
+			s.ID = uuid.NewString()
+		} else if _, err := uuid.Parse(s.ID); err != nil {
+			return errors.New("invalid session id")
+		}
+		if s.Settings.JumpHostID != nil && *s.Settings.JumpHostID == s.ID {
+			return errors.New("a session cannot be its own jump host")
+		}
+		if _, err := stmt.ExecContext(ctx, s.ID, null(s.FolderID), s.Name, s.Protocol, s.Host, s.Description, js(s.Tags), js(s.Meta), js(s.Settings), s.Favorite, now, now); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, s := range list {
+		st.index[s.ID] = newEntry(s)
+	}
+	return nil
+}
+
+func (st *Store) each(ctx context.Context, ids []string, query string, args func(id string) []any) error {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, query, args(id)...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (st *Store) Delete(ctx context.Context, ids []string) error {
+	if err := st.each(ctx, ids, "DELETE FROM sessions WHERE id=?", func(id string) []any { return []any{id} }); err != nil {
+		return err
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, id := range ids {
+		delete(st.index, id)
+	}
+	return nil
+}
+
+func (st *Store) Move(ctx context.Context, ids []string, folderID string) error {
+	if err := st.each(ctx, ids, "UPDATE sessions SET folder_id=? WHERE id=?", func(id string) []any { return []any{null(folderID), id} }); err != nil {
+		return err
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, id := range ids {
+		if e := st.index[id]; e != nil {
+			c := *e
+			c.FolderID = folderID
+			st.index[id] = &c
+		}
+	}
+	return nil
+}
+
+func (st *Store) Clone(ctx context.Context, id string) (*Session, error) {
+	s, err := st.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.ID, s.Favorite = "", false
+	s.Name += " (copy)"
+	return s, st.Save(ctx, s)
+}
+
+func (st *Store) Touch(ctx context.Context, id string) error {
+	_, err := st.db.ExecContext(ctx, "UPDATE sessions SET last_used_at=? WHERE id=?", time.Now().UnixMilli(), id)
+	return err
+}
+
+// ---- inheritance ----
+
+func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
+	chain, err := st.ancestors(ctx, s.FolderID)
+	if err != nil {
+		return Effective{}, err
+	}
+	layers := []layer{{"session", s.Settings}}
+	for _, f := range chain {
+		layers = append(layers, layer{f.Name, f.Settings})
+	}
+	e := resolve(layers)
+	// A folder's jump host must not apply to the jump host itself.
+	if e.JumpHostID == s.ID && s.ID != "" {
+		e.JumpHostID = ""
+	}
+	e.LegacyAlgorithms, e.Forwards = s.Settings.LegacyAlgorithms, s.Settings.Forwards
+	return e, nil
+}
+
+// Hop is one SSH server on the way to, and including, the target.
+type Hop struct {
+	Session   *Session
+	Effective Effective
+}
+
+// Route returns the hops in connection order, target last.
+func (st *Store) Route(ctx context.Context, s *Session) ([]Hop, error) {
+	var out []Hop
+	seen := map[string]bool{}
+	for {
+		if s.ID != "" && seen[s.ID] {
+			return nil, errors.New("jump hosts form a loop")
+		}
+		if len(out) > maxJumps {
+			return nil, fmt.Errorf("more than %d jump hosts", maxJumps)
+		}
+		seen[s.ID] = true
+		e, err := st.Effective(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		out = append([]Hop{{s, e}}, out...)
+		if e.JumpHostID == "" {
+			return out, nil
+		}
+		next, err := st.Get(ctx, e.JumpHostID)
+		if err != nil {
+			return nil, fmt.Errorf("jump host for %s: %w", s.Name, err)
+		}
+		if next.Protocol != ProtocolSSH {
+			return nil, fmt.Errorf("jump host %s is not an SSH session", next.Name)
+		}
+		s = next
+	}
+}
+
+// ---- search ----
+
+// score returns 0 for no match. Every whitespace-separated token must match,
+// either as a substring anywhere or as a subsequence of the name.
+func (e *entry) score(tokens []string) int {
+	total := 0
+	for _, t := range tokens {
+		i := strings.Index(e.name, t)
+		switch {
+		case i == 0:
+			total += 100
+		case i > 0 && strings.IndexByte("-_. /", e.name[i-1]) >= 0:
+			total += 80
+		case i > 0:
+			total += 60
+		case strings.Contains(e.hay, t):
+			total += 40
+		case subsequence(e.name, t):
+			total += 10
+		default:
+			return 0
+		}
+	}
+	return total
+}
+
+func subsequence(s, sub string) bool {
+	for _, r := range sub {
+		i := strings.IndexRune(s, r)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(string(r)):]
+	}
+	return true
+}
+
+func (st *Store) Search(query string, limit int) []Item {
+	tokens := strings.Fields(strings.ToLower(query))
+	out := []Item{}
+	if len(tokens) == 0 {
+		return out
+	}
+	if limit < 1 || limit > 500 {
+		limit = 500
+	}
+	type hit struct {
+		e *entry
+		s int
+	}
+	better := func(a, b hit) int {
+		if a.s != b.s {
+			return b.s - a.s
+		}
+		if c := strings.Compare(a.e.name, b.e.name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.e.ID, b.e.ID)
+	}
+	// Keep only the best hits: a broad query matches everything, and sorting
+	// 100,000 rows to show 200 dominated the search time.
+	hits := make([]hit, 0, 2*limit)
+	full := false
+	st.mu.RLock()
+	for _, e := range st.index {
+		s := e.score(tokens)
+		if s == 0 {
+			continue
+		}
+		h := hit{e, s}
+		if full && better(h, hits[limit-1]) > 0 {
+			continue
+		}
+		if hits = append(hits, h); len(hits) == 2*limit {
+			slices.SortFunc(hits, better)
+			hits, full = hits[:limit], true
+		}
+	}
+	st.mu.RUnlock()
+	slices.SortFunc(hits, better)
+	for _, h := range hits[:min(limit, len(hits))] {
+		out = append(out, h.e.Item)
+	}
+	return out
+}

@@ -1,0 +1,101 @@
+// Pure functions, kept apart from React so they can be tested directly.
+import type { Folder, Tree } from "./api";
+
+// ---- split layout ----
+export type Layout = { pane: string } | { dir: "row" | "col"; ratio: number; a: Layout; b: Layout };
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Divider extends Rect { path: string; dir: "row" | "col"; span: number; start: number }
+
+export function split(l: Layout, at: string, pane: string, dir: "row" | "col"): Layout {
+  if ("pane" in l) return l.pane === at ? { dir, ratio: 0.5, a: l, b: { pane } } : l;
+  return { ...l, a: split(l.a, at, pane, dir), b: split(l.b, at, pane, dir) };
+}
+export function remove(l: Layout, pane: string): Layout | null {
+  if ("pane" in l) return l.pane === pane ? null : l;
+  const a = remove(l.a, pane), b = remove(l.b, pane);
+  return a && b ? { ...l, a, b } : a ?? b;
+}
+export const panes = (l: Layout): string[] => ("pane" in l ? [l.pane] : [...panes(l.a), ...panes(l.b)]);
+export function setRatio(l: Layout, path: string, ratio: number): Layout {
+  if ("pane" in l) return l;
+  if (path === "") return { ...l, ratio: Math.min(0.9, Math.max(0.1, ratio)) };
+  const k = path[0] as "a" | "b";
+  return { ...l, [k]: setRatio(l[k], path.slice(1), ratio) };
+}
+/** Positions in fractions of the workspace. */
+export function measure(l: Layout, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, path = ""): { rects: Record<string, Rect>; dividers: Divider[] } {
+  if ("pane" in l) return { rects: { [l.pane]: r }, dividers: [] };
+  const row = l.dir === "row";
+  const ra = row ? { ...r, w: r.w * l.ratio } : { ...r, h: r.h * l.ratio };
+  const rb = row ? { ...r, x: r.x + ra.w, w: r.w - ra.w } : { ...r, y: r.y + ra.h, h: r.h - ra.h };
+  const a = measure(l.a, ra, path + "a"), b = measure(l.b, rb, path + "b");
+  const d: Divider = { path, dir: l.dir, x: rb.x, y: rb.y, w: row ? 0 : r.w, h: row ? r.h : 0, span: row ? r.w : r.h, start: row ? r.x : r.y };
+  return { rects: { ...a.rects, ...b.rects }, dividers: [d, ...a.dividers, ...b.dividers] };
+}
+
+// ---- quick connect ----
+export interface Quick { user: string; host: string; port: number }
+export function parseQuick(s: string): Quick | null {
+  s = s.trim().replace(/^ssh:\/\//, "").replace(/\/$/, "");
+  const at = s.lastIndexOf("@");
+  const user = at >= 0 ? s.slice(0, at) : "";
+  const rest = s.slice(at + 1);
+  const m = /^\[([^\]]+)\](?::(\d+))?$/.exec(rest) ?? /^([^:\s]+)(?::(\d+))?$/.exec(rest) ?? (/^[0-9a-fA-F:.%\w]+$/.test(rest) && rest.split(":").length > 2 ? [rest, rest] : null);
+  if (!m || !m[1]) return null;
+  const port = m[2] ? Number(m[2]) : 0;
+  return port > 65535 || (m[2] && port < 1) ? null : { user, host: m[1], port };
+}
+
+// ---- paste ----
+/** Drops control characters that could act as keystrokes when pasted. */
+export const cleanPaste = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+export const lineCount = (s: string) => s.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").length;
+/** A trailing newline runs the command too, so one line with a newline counts. */
+export const runsOnPaste = (s: string) => /[\r\n]/.test(s);
+
+// ---- session tree ----
+export type Row =
+  | { kind: "section"; id: string; name: string; open: boolean }
+  | { kind: "folder"; id: string; depth: number; folder: Folder; open: boolean }
+  | { kind: "session"; key: string; list: string; index: number; depth: number };
+
+/** Flattens the visible part of the tree. Sessions are addressed by position and loaded on demand. */
+export function flatten(tree: Tree, open: Set<string>, names: { fav: string; recent: string; all: string }): Row[] {
+  const out: Row[] = [];
+  const kids = new Map<string, Folder[]>();
+  for (const f of tree.folders) (kids.get(f.parentId) ?? kids.set(f.parentId, []).get(f.parentId)!).push(f);
+  const list = (id: string, n: number, depth: number) => {
+    for (let index = 0; index < n; index++) out.push({ kind: "session", key: `${id}:${index}`, list: id, index, depth });
+  };
+  const walk = (parent: string, depth: number) => {
+    for (const folder of kids.get(parent) ?? []) {
+      const isOpen = open.has(folder.id);
+      out.push({ kind: "folder", id: folder.id, depth, folder, open: isOpen });
+      if (isOpen) {
+        walk(folder.id, depth + 1);
+        list(folder.id, folder.sessionCount, depth + 1);
+      }
+    }
+  };
+  for (const [id, name, items] of [["$fav", names.fav, tree.favorites], ["$recent", names.recent, tree.recent]] as const) {
+    if (!items.length) continue;
+    out.push({ kind: "section", id, name, open: open.has(id) });
+    if (open.has(id)) list(id, items.length, 0);
+  }
+  out.push({ kind: "section", id: "$all", name: names.all, open: open.has("$all") });
+  if (open.has("$all")) {
+    walk("", 0);
+    list("", tree.rootCount, 0);
+  }
+  return out;
+}
+
+/** "Parent / Child" labels for folder menus. */
+export function folderPaths(folders: Folder[]): { id: string; path: string }[] {
+  const by = new Map(folders.map((f) => [f.id, f]));
+  const path = (f: Folder, n = 0): string => {
+    const p = by.get(f.parentId);
+    return p && n < 64 ? `${path(p, n + 1)} / ${f.name}` : f.name;
+  };
+  return folders.map((f) => ({ id: f.id, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
+}

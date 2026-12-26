@@ -1,0 +1,135 @@
+package credentials
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/geekterm/geekterm/internal/database"
+	"github.com/google/uuid"
+)
+
+// Profile describes how to authenticate. Fields ending in Ref are references
+// such as op://vault/item/field or keychain://<id>, never values.
+type Profile struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Username      string `json:"username"`
+	UsernameRef   string `json:"usernameRef"`
+	PasswordRef   string `json:"passwordRef"`
+	OTPRef        string `json:"otpRef"`
+	KeyPath       string `json:"keyPath"`
+	PassphraseRef string `json:"passphraseRef"`
+	// AgentSocket is "none", "system", "1password" or a socket path.
+	AgentSocket string `json:"agentSocket"`
+}
+
+type Store struct {
+	db  *database.DB
+	reg *Registry
+}
+
+func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db, reg} }
+
+func (p *Profile) validate(reg *Registry) error {
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" {
+		return errors.New("name is required")
+	}
+	for _, v := range []string{p.Name, p.Username, p.UsernameRef, p.PasswordRef, p.OTPRef, p.KeyPath, p.PassphraseRef, p.AgentSocket} {
+		if len(v) > 1024 || strings.ContainsFunc(v, unicode.IsControl) {
+			return errors.New("a field is too long or contains control characters")
+		}
+	}
+	for label, ref := range map[string]string{"username": p.UsernameRef, "password": p.PasswordRef, "one-time code": p.OTPRef, "passphrase": p.PassphraseRef} {
+		if ref == "" {
+			continue
+		}
+		// Without echoing the value: the user may have pasted a password here.
+		if err := reg.Validate(ref); err != nil {
+			return fmt.Errorf("%s reference: %w", label, err)
+		}
+	}
+	if p.AgentSocket == "" {
+		p.AgentSocket = "system"
+	}
+	return nil
+}
+
+func (s *Store) List(ctx context.Context) ([]Profile, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT data FROM credential_profiles ORDER BY name COLLATE NOCASE")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Profile{}
+	for rows.Next() {
+		var d string
+		var p Profile
+		if err := errors.Join(rows.Scan(&d), json.Unmarshal([]byte(d), &p)); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Get(ctx context.Context, id string) (*Profile, error) {
+	var d string
+	var p Profile
+	err := s.db.QueryRowContext(ctx, "SELECT data FROM credential_profiles WHERE id=?", id).Scan(&d)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("the credential profile no longer exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, json.Unmarshal([]byte(d), &p)
+}
+
+func (s *Store) Save(ctx context.Context, p *Profile) error {
+	if err := p.validate(s.reg); err != nil {
+		return err
+	}
+	if p.ID == "" {
+		p.ID = uuid.NewString()
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	_, err = s.db.ExecContext(ctx, `INSERT INTO credential_profiles(id,name,data,created_at,updated_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,updated_at=excluded.updated_at`, p.ID, p.Name, string(b), now, now)
+	return err
+}
+
+// Delete refuses while a session or folder still points at the profile.
+func (s *Store) Delete(ctx context.Context, id string) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE json_extract(settings,'$.credentialId')=?1)
+		+ (SELECT COUNT(*) FROM folders WHERE json_extract(settings,'$.credentialId')=?1)`, id).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("the profile is used by %d sessions or folders", n)
+	}
+	p, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", id); err != nil {
+		return err
+	}
+	for _, ref := range []string{p.PasswordRef, p.PassphraseRef} {
+		if strings.HasPrefix(ref, keychainScheme+"://") {
+			_ = Keychain{}.Delete(ref) // already gone is fine
+		}
+	}
+	return nil
+}
