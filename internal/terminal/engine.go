@@ -60,7 +60,7 @@ type Engine struct {
 }
 
 type control struct {
-	Type      string `json:"type"` // open, resize, ack, reply
+	Type      string `json:"type"` // open, resize, ack, reply, break
 	SessionID string `json:"sessionId"`
 	Local     bool   `json:"local"`
 	Quick     *struct {
@@ -242,6 +242,11 @@ func (t *term) receive() {
 			t.inflight = max(0, t.inflight-max(0, c.Bytes))
 			t.cond.Broadcast()
 			t.mu.Unlock()
+		case "break":
+			t.mu.Lock()
+			conn := t.conn
+			t.mu.Unlock()
+			go t.sendBreak(conn)
 		case "reply":
 			t.mu.Lock()
 			if ch := t.replies[c.ID]; ch != nil {
@@ -250,6 +255,15 @@ func (t *term) receive() {
 			}
 			t.mu.Unlock()
 		}
+	}
+}
+
+func (t *term) sendBreak(conn connection.Conn) {
+	b, ok := conn.(connection.Breaker)
+	if !ok {
+		t.Notice("this connection has no break signal")
+	} else if err := b.Break(); err != nil {
+		t.Notice(err.Error())
 	}
 }
 
@@ -365,6 +379,9 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 		c, err := connection.Local("xterm-256color", t.cols, t.rows)
 		return c, nil, err
 	}
+	if sessions.Plaintext(s.Protocol) && !s.Settings.AllowPlaintext {
+		return nil, nil, errors.New("this protocol is not encrypted and must be allowed in the session's settings")
+	}
 	route, err := t.e.Sessions.Route(ctx, s)
 	if err != nil {
 		return nil, nil, err
@@ -389,7 +406,12 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 	last.Forwards, last.AgentForwarding = eff.Forwards, eff.AgentForwarding
 
 	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: t.e.Secrets, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
-	c, err := d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
+	var c connection.Conn
+	if sessions.Plaintext(s.Protocol) {
+		c, err = d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
+	} else {
+		c, err = d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

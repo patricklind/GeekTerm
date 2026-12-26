@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -240,4 +241,44 @@ func FuzzFrames(f *testing.F) {
 		time.AfterFunc(5*time.Millisecond, s.cancel)
 		e.Serve(s)
 	})
+}
+
+func TestTelnetMustBeAllowed(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var hits atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			hits.Add(1)
+			c.Write([]byte("login: "))
+			defer c.Close()
+		}
+	}()
+	e, _ := setup(t, 0)
+	port := l.Addr().(*net.TCPAddr).Port
+	s := &sessions.Session{Name: "t", Protocol: sessions.ProtocolTelnet, Host: "127.0.0.1", Settings: sessions.Settings{Port: &port}}
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	if ev := c.until(t, "refusal", func(ev event) bool { return ev.State == "closed" }); !ev.Error || !strings.Contains(ev.Text, "not encrypted") || hits.Load() != 0 {
+		t.Fatalf("%+v, %d connections", ev, hits.Load())
+	}
+	c.cancel()
+	<-done
+	s.Settings.AllowPlaintext = true
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done = e.start(s.ID)
+	c.until(t, "login", func(event) bool { return strings.Contains(c.screen.String(), "login: ") })
+	c.cancel()
+	<-done
 }

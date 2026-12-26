@@ -225,3 +225,27 @@ func TestCloserProfileBeatsFolderUserName(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaintextIsNeverInheritedOrImplied(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	port := 2222
+	f, err := st.SaveFolder(ctx, Folder{Name: "f", Settings: Settings{Port: &port, AllowPlaintext: true}})
+	if err != nil || f.Settings.AllowPlaintext {
+		t.Fatal("a folder can allow unencrypted protocols", err)
+	}
+	s := &Session{FolderID: f.ID, Name: "old", Protocol: ProtocolTelnet, Host: "10.0.0.1"}
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.Effective(ctx, s); err != nil || e.Port != 23 {
+		t.Fatal(e.Port, err)
+	}
+	if err := st.Save(ctx, &Session{Name: "raw", Protocol: ProtocolTCP, Host: "10.0.0.1"}); err == nil {
+		t.Fatal("raw TCP without a port")
+	}
+	x := &Session{Name: "ssh", Protocol: ProtocolSSH, Host: "10.0.0.1", Settings: Settings{AllowPlaintext: true}}
+	if err := st.Save(ctx, x); err != nil || x.Settings.AllowPlaintext {
+		t.Fatal("the permission survives a change of protocol", err)
+	}
+}

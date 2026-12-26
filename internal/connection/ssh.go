@@ -91,18 +91,12 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 			c.Close()
 		}
 	}()
-	var via *ssh.Client
-	for i := range hops {
-		cl, err := d.client(ctx, via, &hops[i])
-		if err != nil {
-			return nil, err
-		}
-		c.clients = append(c.clients, cl)
-		// Nothing below takes a context, so cancelling closes the connection.
-		defer context.AfterFunc(ctx, func() { cl.Close() })()
-		go keepalive(life, cl, hops[i].KeepaliveSec)
-		via = cl
+	via, err := d.hops(ctx, life, c, hops)
+	if err != nil {
+		return nil, err
 	}
+	// Nothing below takes a context, so cancelling closes the connection.
+	defer context.AfterFunc(ctx, func() { c.clients[0].Close() })()
 	c.down = make(chan error, 1)
 	go func() { c.down <- via.Wait() }()
 	t := &hops[len(hops)-1]

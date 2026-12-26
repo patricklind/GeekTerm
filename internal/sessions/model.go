@@ -16,7 +16,13 @@ import (
 const (
 	ProtocolSSH   = "ssh"
 	ProtocolLocal = "local"
+	// Telnet and raw TCP send everything, passwords included, in the clear.
+	ProtocolTelnet = "telnet"
+	ProtocolTCP    = "tcp"
 )
+
+// Plaintext reports whether a protocol has no encryption.
+func Plaintext(protocol string) bool { return protocol == ProtocolTelnet || protocol == ProtocolTCP }
 
 // Settings are the inheritable options. nil means "inherit".
 type Settings struct {
@@ -30,9 +36,10 @@ type Settings struct {
 	LogEnabled        *bool   `json:"logEnabled,omitempty"`
 	AgentForwarding   *bool   `json:"agentForwarding,omitempty"`
 
-	// The two below are deliberately not inherited: weakening the crypto or
-	// opening tunnels must be an explicit decision for each session.
+	// These are deliberately not inherited: weakening or giving up the
+	// encryption and opening tunnels must be decided for each session.
 	LegacyAlgorithms bool     `json:"legacyAlgorithms,omitempty"`
+	AllowPlaintext   bool     `json:"allowPlaintext,omitempty"`
 	Forwards         []string `json:"forwards,omitempty"`
 }
 
@@ -197,12 +204,18 @@ func NormalizeHost(h string) (string, error) {
 func (s *Session) validate() error {
 	s.Name = strings.TrimSpace(s.Name)
 	switch s.Protocol {
-	case ProtocolSSH:
+	case ProtocolSSH, ProtocolTelnet, ProtocolTCP:
 		h, err := NormalizeHost(s.Host)
 		if err != nil {
 			return err
 		}
 		s.Host = h
+		if s.Protocol == ProtocolTCP && s.Settings.Port == nil {
+			return errors.New("port is required for raw TCP")
+		}
+		if !Plaintext(s.Protocol) {
+			s.Settings.AllowPlaintext = false
+		}
 	case ProtocolLocal:
 		s.Host = ""
 	default:

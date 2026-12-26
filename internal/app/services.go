@@ -136,6 +136,9 @@ func (s *SessionService) Save(ctx context.Context, x sessions.Session) (*session
 			_ = s.c.DB.Audit(ctx, "session.legacy-algorithms", x.Name+" "+x.Host)
 		}
 	}
+	if x.Settings.AllowPlaintext && sessions.Plaintext(x.Protocol) {
+		_ = s.c.DB.Audit(ctx, "session.plaintext", x.Name+" "+x.Host)
+	}
 	if err := s.c.Sessions.Save(ctx, &x); err != nil {
 		return nil, err
 	}
