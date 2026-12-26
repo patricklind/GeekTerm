@@ -4,7 +4,8 @@ import { api, message, type Command, type Folder, type Item, type Preferences, t
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog } from "./dialogs";
 import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
 import { setLanguage, t } from "./i18n";
-import { isRisky, lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
+import { cleanPaste, isRisky, lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
+import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { Term, type Question, type Spec, type State } from "./term";
 import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
@@ -18,7 +19,13 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
 let serial = 0;
 const mac = navigator.platform.startsWith("Mac");
+const isPlain = (protocol: string) => protocol === "telnet" || protocol === "tcp";
 const uid = () => `p${++serial}`;
+
+function targets(tabs: Tab[], panes: Record<string, Pane>, tab: Tab, scope: Scope): Pane[] {
+  const ids = scope === "pane" ? [tab.focus] : (scope === "tab" ? [tab] : tabs).flatMap((x) => leaves(x.layout));
+  return ids.map((id) => panes[id]).filter((p) => p?.state === "connected");
+}
 
 /** Puts a terminal's own element into React's tree without re-creating it. */
 function Host({ term, visible }: { term: Term; visible: boolean }) {
@@ -71,9 +78,16 @@ export function App({ initial }: { initial: Preferences }) {
     return () => { off(); systemDark.removeEventListener("change", os); };
   }, [reload, fail]);
   useEffect(() => {
+    setRules(prefs);
     document.documentElement.dataset.theme = isDark ? "dark" : "light";
     for (const p of Object.values(live.current.panes)) p.term.apply(prefs, isDark);
   }, [prefs, isDark]);
+
+  // Saved as off, or the same rule would strike again at the next start.
+  useEffect(() => onSlowRule(() => {
+    say(t("Highlighting was turned off because a rule is too slow."), true);
+    api.savePreferences({ ...live.current.prefs, highlight: false }).catch(fail);
+  }), [say, fail]);
 
   // ---- panes and tabs ----
   const create = (spec: Spec, title: string, detail: string, plain = false): Pane => {
@@ -83,6 +97,8 @@ export function App({ initial }: { initial: Preferences }) {
       state: (state) => {
         patch({ state });
         if (state !== "connecting") setAsks((a) => a.filter((x) => x.pane !== id));
+        // The protocol may have been changed since the terminal was opened.
+        if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) void reload();
       },
       question: (qid, q) => setAsks((a) => [...a, { pane: id, id: qid, q }]),
@@ -107,7 +123,7 @@ export function App({ initial }: { initial: Preferences }) {
     setCurrent(p.id);
   };
   const openItems = (items: Item[]) => {
-    for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, i.protocol === "telnet" || i.protocol === "tcp"));
+    for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)));
   };
   const openLocal = () => addTab(create({ local: true }, t("Local terminal"), ""));
   const active = () => {
@@ -148,22 +164,31 @@ export function App({ initial }: { initial: Preferences }) {
     else p.term.reconnect();
   };
 
-  const sendCommand = (text: string, enter: boolean, ask: boolean, scope: Scope) => {
-    const l = live.current, { tab, pane } = active();
-    if (!tab || !pane) return;
-    const ids = scope === "pane" ? [pane.id] : (scope === "tab" ? [tab] : l.tabs).flatMap((x) => leaves(x.layout));
-    const many = scope !== "pane", up = ids.map((id) => l.panes[id]).filter((p) => p?.state === "connected");
-    const run = () => {
-      // Looked at when sending: a prompt may have appeared during the question.
-      const now = up.filter((p) => p.term.state === "connected"), skip = many ? now.filter((p) => p.term.secretPrompt) : [];
-      for (const p of now) if (!skip.includes(p)) p.term.command(text, enter);
-      if (skip.length) say(t("Not sent to terminals that ask for a password: {names}", { names: skip.map((p) => p.title).join(", ") }), true);
+  /** Returns whether the command may be kept in the history. */
+  const sendCommand = (raw: string, enter: boolean, ask: boolean, scope: Scope): boolean => {
+    const l = live.current, { tab, pane } = active(), text = cleanPaste(raw);
+    if (!tab || !pane) return false;
+    const many = scope !== "pane", up = targets(l.tabs, l.panes, tab, scope);
+    if (!up.length) { say(t("No connected terminals"), true); return false; }
+    // What is typed now may be the password itself, so nobody gets it.
+    const asked = () => {
+      const p = up.filter((x) => x.term.secretPrompt);
+      if (p.length) say(t("Nothing was sent, because a password is asked for in: {names}", { names: p.map((x) => x.title).join(", ") }), true);
+      return p.length > 0;
     };
-    if (!up.length) return say(t("No connected terminals"), true);
-    if (!many && !ask && !isRisky(text)) return run();
-    setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: isRisky(text), run,
-      body: <>{isRisky(text) && <p className="error">{t("The command may restart equipment or delete something.")}</p>}<pre>{showHidden(text)}</pre>{many && <p className="note">{up.map((p) => p.title).join(", ")}</p>}</> });
+    if (many && asked()) return false;
+    const secret = pane.term.secretPrompt;
+    const run = () => {
+      if (many && asked()) return; // it may have appeared during the question
+      for (const p of up) void p.term.command(text, enter).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: p.title }), true); });
+    };
+    const risky = isRisky(text);
+    if (!many && !ask && !risky) run();
+    else setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: risky, run,
+      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{text && <pre>{showHidden(text)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p></> });
+    return !secret;
   };
+  const canSend = (scope: Scope) => { const x = tabs.find((y) => y.id === current); return !!x && targets(tabs, panes, x, scope).length > 0; };
 
   // Keyboard focus follows the active pane.
   const tab = tabs.find((x) => x.id === current);
@@ -333,7 +358,7 @@ export function App({ initial }: { initial: Preferences }) {
               <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div></div>}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
-          {prefs.commandBar && <CommandBar commands={commands} off={pane?.state !== "connected"} send={sendCommand} edit={() => run("commands")} onClose={() => run("command-bar")} />}
+          {prefs.commandBar && <CommandBar commands={commands} can={canSend} send={sendCommand} edit={() => run("commands")} onClose={() => run("command-bar")} />}
         </section>
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>

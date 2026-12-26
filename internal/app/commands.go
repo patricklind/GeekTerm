@@ -63,7 +63,8 @@ func (s *SystemService) Commands(ctx context.Context) ([]Command, error) {
 	if err != nil || v == "" {
 		return out, err
 	}
-	return out, json.Unmarshal([]byte(v), &out)
+	err = json.Unmarshal([]byte(v), &out)
+	return out, err
 }
 
 func (s *SystemService) SaveCommands(ctx context.Context, list []Command) error {

@@ -130,20 +130,27 @@ func (s *SessionService) Inherited(ctx context.Context, folderID string) (sessio
 }
 
 func (s *SessionService) Save(ctx context.Context, x sessions.Session) (*sessions.Session, error) {
-	if x.Settings.LegacyAlgorithms {
-		old, err := s.c.Sessions.Get(ctx, x.ID)
-		if err != nil || !old.Settings.LegacyAlgorithms {
-			_ = s.c.DB.Audit(ctx, "session.legacy-algorithms", x.Name+" "+x.Host)
-		}
-	}
-	if x.Settings.AllowPlaintext && sessions.Plaintext(x.Protocol) {
-		_ = s.c.DB.Audit(ctx, "session.plaintext", x.Name+" "+x.Host)
+	old, err := s.c.Sessions.Get(ctx, x.ID)
+	if err != nil {
+		old = &sessions.Session{}
 	}
 	if err := s.c.Sessions.Save(ctx, &x); err != nil {
 		return nil, err
 	}
+	s.audit(ctx, old, &x)
 	changed("sessions")
 	return &x, nil
+}
+
+// audit records weakened security that is new, or that now covers another host.
+func (s *SessionService) audit(ctx context.Context, old, x *sessions.Session) {
+	moved := old.Host != x.Host
+	if x.Settings.LegacyAlgorithms && (moved || !old.Settings.LegacyAlgorithms) {
+		_ = s.c.DB.Audit(ctx, "session.legacy-algorithms", x.Name+" "+x.Host)
+	}
+	if x.Settings.AllowPlaintext && (moved || !old.Settings.AllowPlaintext) {
+		_ = s.c.DB.Audit(ctx, "session.plaintext", x.Name+" "+x.Host)
+	}
 }
 
 func (s *SessionService) done(err error) error {
@@ -163,6 +170,9 @@ func (s *SessionService) Move(ctx context.Context, ids []string, folderID string
 
 func (s *SessionService) Clone(ctx context.Context, id string) (*sessions.Session, error) {
 	x, err := s.c.Sessions.Clone(ctx, id)
+	if err == nil {
+		s.audit(ctx, &sessions.Session{}, x)
+	}
 	return x, s.done(err)
 }
 

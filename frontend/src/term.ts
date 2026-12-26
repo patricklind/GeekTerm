@@ -55,6 +55,8 @@ export class Term {
   private opened = false;
   private unacked = 0;
   private finding = false;
+  private heard = 0; // when output last arrived
+  private sending: Promise<boolean> = Promise.resolve(true);
   private marks: Highlighter;
   private gone = false;
   private ackTimer = 0;
@@ -67,8 +69,8 @@ export class Term {
       // OSC 8 links can show one address and open another, so the real one is confirmed.
       linkHandler: { activate: (_e, uri) => hooks.link(uri) },
     });
-    this.marks = new Highlighter(this.xterm, () => { this.note(t("Highlighting was turned off here: a rule is too slow."), 33); });
-    this.marks.set(prefs, isDark ? dark : light);
+    this.marks = new Highlighter(this.xterm);
+    this.marks.refresh(isDark ? dark : light);
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
     this.xterm.loadAddon(new Unicode11Addon());
@@ -101,7 +103,7 @@ export class Term {
   apply(p: Preferences, isDark: boolean) {
     this.prefs = p;
     Object.assign(this.xterm.options, this.look(p, isDark));
-    this.marks.set(p, isDark ? dark : light);
+    this.marks.refresh(isDark ? dark : light);
     this.fit();
   }
 
@@ -151,7 +153,7 @@ export class Term {
       const b = new Uint8Array(ev.data as ArrayBuffer);
       if (b[0] === DATA) {
         const data = b.subarray(1);
-        this.xterm.write(data, () => { if (this.stream === st) this.ack(data.length); });
+        this.xterm.write(data, () => { this.heard = performance.now(); if (this.stream === st) this.ack(data.length); });
         return;
       }
       const m = JSON.parse(dec.decode(b.subarray(1)));
@@ -226,14 +228,33 @@ export class Term {
   }
   reply(id: number, ok: boolean, values: string[] = []) { this.control({ type: "reply", id, ok, values }); }
 
-  /** Whether the program is asking for a password, judged by the cursor's line. */
+  /** Whether the program is asking for a password, judged by the text before the cursor. */
   get secretPrompt() {
     const b = this.xterm.buffer.active;
-    return asksSecret(b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX) ?? "");
+    let y = b.baseY + b.cursorY, line = b.getLine(y)?.translateToString(false, 0, b.cursorX) ?? "";
+    while (line.length < 2000 && y > 0 && b.getLine(y)?.isWrapped) line = (b.getLine(--y)?.translateToString(false) ?? "") + line;
+    return asksSecret(line);
   }
-  /** Sends a command as if it was typed. */
-  command(text: string, enter: boolean) {
-    if (this.state === "connected") this.frame(DATA, enc.encode(keystrokes(text, enter)));
+  /**
+   * Sends a command as if it was typed. Later lines wait for the answer to the
+   * one before, and are dropped if that is a question for a password.
+   * Resolves false when lines were dropped.
+   */
+  command(text: string, enter: boolean): Promise<boolean> {
+    const keys = keystrokes(text, enter).split(/(?<=\r)/), st = this.stream;
+    const run = async () => {
+      for (let i = 0; i < keys.length; i++) {
+        if (i) {
+          const sent = performance.now(), now = () => performance.now();
+          do await new Promise((r) => setTimeout(r, 30)); while (now() - sent < 1000 && !(this.heard > sent && now() - this.heard > 60));
+          if (this.secretPrompt) return false;
+        }
+        if (this.stream !== st || this.state !== "connected") return false;
+        this.frame(DATA, enc.encode(keys[i]));
+      }
+      return true;
+    };
+    return (this.sending = this.sending.then(run));
   }
   sendBreak() { this.control({ type: "break" }); }
 

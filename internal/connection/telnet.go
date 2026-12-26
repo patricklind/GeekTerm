@@ -45,11 +45,17 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet boo
 		}
 		return nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
+	if via != nil {
+		hops.down = make(chan error, 1)
+		go func() { hops.down <- via.Wait() }()
+	}
 	c := &plainConn{nc: nc, hops: hops, term: term, cols: cols, rows: rows, telnet: telnet}
 	if telnet {
 		d.audit("telnet.connected", addr)
 		c.pr, c.pw = io.Pipe()
+		c.out, c.kick, c.dead = make(chan []byte, 16), make(chan struct{}, 1), make(chan struct{})
 		go c.receive()
+		go c.transmit()
 	} else {
 		d.audit("tcp.connected", addr)
 	}
@@ -58,12 +64,19 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet boo
 
 // hops logs in to each server in turn and returns the last, or nil.
 func (d *Dialer) hops(ctx, life context.Context, c *sshConn, hops []Target) (via *ssh.Client, err error) {
+	// The first hop owns the socket. Closing a later one is a polite message
+	// that a stalled first hop would never deliver.
+	var kill func()
 	for i := range hops {
-		cl, err := d.client(ctx, via, &hops[i])
+		cl, err := d.client(ctx, via, &hops[i], kill)
 		if err != nil {
 			return nil, err
 		}
 		c.clients = append(c.clients, cl)
+		if i == 0 {
+			kill = func() { cl.Close() }
+			defer context.AfterFunc(ctx, kill)()
+		}
 		go keepalive(life, cl, hops[i].KeepaliveSec)
 		via = cl
 	}
@@ -96,7 +109,15 @@ type plainConn struct {
 	pr *io.PipeReader // decoded output; Telnet only
 	pw *io.PipeWriter
 
-	mu         sync.Mutex // guards the fields below and the order of writes
+	// Only transmit writes to the network, so nothing that must keep running
+	// ever waits for a peer that has stopped reading.
+	out  chan []byte
+	kick chan struct{} // replies are waiting
+	dead chan struct{} // closed when nothing more can be sent
+	stop sync.Once
+
+	mu         sync.Mutex // guards the fields below; never held during I/O
+	replies    []byte
 	cols, rows int
 	us, them   [256]bool // options in force on each side
 	lostErr    error
@@ -126,16 +147,25 @@ func (c *plainConn) Wait() string {
 	if c.lostErr != nil {
 		return "connection lost"
 	}
+	if c.hops.down != nil {
+		select {
+		case <-c.hops.down: // the jump host went away, not the target
+			return "connection lost"
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 	return "closed by the remote host"
 }
 
 func (c *plainConn) Close() error {
 	c.once.Do(func() {
-		c.nc.Close()
-		if c.pr != nil {
+		// The socket of the first jump host goes first; see hops.
+		c.hops.Close()
+		if c.telnet {
+			c.stop.Do(func() { close(c.dead) })
 			c.pr.Close()
 		}
-		c.hops.Close()
+		c.nc.Close()
 	})
 	return nil
 }
@@ -144,28 +174,64 @@ func (c *plainConn) Write(p []byte) (int, error) {
 	if !c.telnet {
 		return c.nc.Write(p)
 	}
-	c.mu.Lock()
-	out := make([]byte, 0, len(p)+8)
-	for i, b := range p {
-		out = append(out, b)
-		switch {
-		case b == iac:
-			out = append(out, iac)
-		case b == '\r' && !c.us[optBinary] && (i+1 == len(p) || p[i+1] != '\n'):
-			out = append(out, 0) // a bare CR is sent as CR NUL
+	const chunk = 4096
+	for start := 0; start < len(p); start += chunk {
+		part := p[start:min(start+chunk, len(p))]
+		c.mu.Lock()
+		binary, echo := c.us[optBinary], !c.them[optEcho]
+		c.mu.Unlock()
+		out := make([]byte, 0, len(part)+8)
+		for i, b := range part {
+			out = append(out, b)
+			next := start + i + 1
+			switch {
+			case b == iac:
+				out = append(out, iac)
+			case b == '\r' && !binary && (next == len(p) || p[next] != '\n'):
+				out = append(out, 0) // a bare CR is sent as CR NUL
+			}
+		}
+		if err := c.enqueue(out); err != nil {
+			return start, err
+		}
+		// Until the server says that it echoes, the terminal must.
+		if echo {
+			c.pw.Write(localEcho(part))
 		}
 	}
-	echo := !c.them[optEcho]
-	_, err := c.nc.Write(out)
-	c.mu.Unlock()
-	if err != nil {
-		return 0, err
-	}
-	// Until the server says that it echoes, the terminal must.
-	if echo {
-		c.pw.Write(localEcho(p))
-	}
 	return len(p), nil
+}
+
+func (c *plainConn) enqueue(b []byte) error {
+	select {
+	case <-c.dead:
+		return net.ErrClosed
+	case c.out <- b:
+		return nil
+	}
+}
+
+// transmit is the only writer to the network.
+func (c *plainConn) transmit() {
+	defer c.stop.Do(func() { close(c.dead) })
+	for {
+		c.mu.Lock()
+		b := c.replies
+		c.replies = nil
+		c.mu.Unlock()
+		if len(b) == 0 {
+			select {
+			case b = <-c.out:
+			case <-c.kick:
+				continue
+			case <-c.dead:
+				return
+			}
+		}
+		if _, err := c.nc.Write(b); err != nil {
+			return // reading reports why
+		}
+	}
 }
 
 func localEcho(p []byte) []byte {
@@ -190,39 +256,43 @@ func (c *plainConn) Resize(cols, rows int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.cols, c.rows = cols, rows
-	if !c.us[optNAWS] {
-		return nil
+	if c.us[optNAWS] {
+		c.size()
 	}
-	return c.size()
+	return nil
 }
 
-// size reports the window; c.mu is held.
-func (c *plainConn) size() error {
+// size reports the window. c.mu is held here and in the two below.
+func (c *plainConn) size() {
 	v := []byte{byte(c.cols >> 8), byte(c.cols), byte(c.rows >> 8), byte(c.rows)}
-	return c.subnegotiate(optNAWS, bytes.ReplaceAll(v, []byte{iac}, []byte{iac, iac}))
+	c.subnegotiate(optNAWS, bytes.ReplaceAll(v, []byte{iac}, []byte{iac, iac}))
 }
 
-func (c *plainConn) subnegotiate(opt byte, v []byte) error {
+func (c *plainConn) subnegotiate(opt byte, v []byte) {
 	b := append([]byte{iac, sb, opt}, v...)
-	return c.send(append(b, iac, se)...)
+	c.send(append(b, iac, se)...)
 }
 
-func (c *plainConn) send(b ...byte) error {
-	// A peer that sends commands and never reads must not hold the lock.
-	c.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	defer c.nc.SetWriteDeadline(time.Time{})
-	_, err := c.nc.Write(b)
-	return err
+// send leaves a reply for transmit.
+func (c *plainConn) send(b ...byte) {
+	if len(c.replies)+len(b) > maxReplies {
+		return // the peer asks and never reads
+	}
+	c.replies = append(c.replies, b...)
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
 }
+
+const maxReplies = 64 << 10
 
 // Break asks the far end to signal a break on its line.
 func (c *plainConn) Break() error {
 	if !c.telnet {
 		return errNoBreak
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.send(iac, brk)
+	return c.enqueue([]byte{iac, brk})
 }
 
 var errNoBreak = errors.New("this connection has no break signal")

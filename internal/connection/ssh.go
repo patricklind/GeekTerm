@@ -239,21 +239,22 @@ func algorithms(legacy bool) ssh.Algorithms {
 	return a
 }
 
-func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target) (*ssh.Client, error) {
+// client logs in to one server. kill, if set, breaks the whole route.
+func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target, kill func()) (*ssh.Client, error) {
 	// SSH wants the user name before it shows the host key. A name that comes
 	// from a provider is therefore fetched only after a separate handshake
 	// that ends once the key has been accepted.
 	if t.secretUser() {
-		if _, err := d.handshake(ctx, via, t, true); !errors.Is(err, errVerified) {
+		if _, err := d.handshake(ctx, via, t, kill, true); !errors.Is(err, errVerified) {
 			return nil, err
 		}
 	}
-	return d.handshake(ctx, via, t, false)
+	return d.handshake(ctx, via, t, kill, false)
 }
 
 var errVerified = errors.New("host key accepted")
 
-func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, verifyOnly bool) (*ssh.Client, error) {
+func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill func(), verifyOnly bool) (*ssh.Client, error) {
 	addr := t.addr()
 	timeout := t.timeout()
 	d.UI.Notice("Connecting to " + addr)
@@ -271,13 +272,19 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, veri
 		return nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
 	// Closing the socket is the only way to interrupt a handshake.
-	stop := context.AfterFunc(ctx, func() { nc.Close() })
+	abort := func() {
+		if kill != nil {
+			kill()
+		}
+		nc.Close()
+	}
+	stop := context.AfterFunc(ctx, abort)
 	defer stop()
 	// The limit covers waiting for the server, not the time the user spends
 	// reading a prompt. A timer works for tunnelled connections too, which
 	// have no deadlines.
 	w := &watchdog{limit: timeout}
-	w.timer = time.AfterFunc(timeout, func() { w.fired.Store(true); nc.Close() })
+	w.timer = time.AfterFunc(timeout, func() { w.fired.Store(true); abort() })
 	defer w.timer.Stop()
 
 	user := "geekterm"

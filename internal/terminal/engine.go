@@ -93,6 +93,7 @@ type term struct {
 
 	mu         sync.Mutex
 	sizing     sync.Mutex
+	resized    chan struct{}
 	cond       *sync.Cond
 	inflight   int
 	input      [][]byte
@@ -110,7 +111,7 @@ func size(cols, rows int) (int, int) {
 // Serve runs one terminal to completion.
 func (e *Engine) Serve(s Stream) {
 	ctx, cancel := context.WithCancel(s.Context())
-	t := &term{e: e, s: s, ctx: ctx, cancel: cancel, replies: map[int]chan connection.Answer{}}
+	t := &term{e: e, s: s, ctx: ctx, cancel: cancel, replies: map[int]chan connection.Answer{}, resized: make(chan struct{}, 1)}
 	t.cond = sync.NewCond(&t.mu)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() {
@@ -134,6 +135,7 @@ func (e *Engine) Serve(s Stream) {
 	}
 	t.cols, t.rows = size(open.Cols, open.Rows)
 	go t.receive()
+	go t.resizer()
 
 	t.state("connecting", "", false)
 	conn, log, err := t.connect(open)
@@ -236,7 +238,10 @@ func (t *term) receive() {
 			t.mu.Lock()
 			t.cols, t.rows = size(c.Cols, c.Rows)
 			t.mu.Unlock()
-			t.resize()
+			select {
+			case t.resized <- struct{}{}:
+			default: // one is waiting and will use the latest size
+			}
 		case "ack":
 			t.mu.Lock()
 			t.inflight = max(0, t.inflight-max(0, c.Bytes))
@@ -277,6 +282,17 @@ func (t *term) resize() {
 	t.mu.Unlock()
 	if conn != nil {
 		conn.Resize(cols, rows)
+	}
+}
+
+func (t *term) resizer() {
+	for {
+		select {
+		case <-t.resized:
+			t.resize()
+		case <-t.ctx.Done():
+			return
+		}
 	}
 }
 

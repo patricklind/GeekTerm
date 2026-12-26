@@ -59,10 +59,27 @@ export const runsOnPaste = (s: string) => /[\r\n]/.test(s);
 /** What the keyboard would send for a text of one or more lines. */
 export const keystrokes = (text: string, enter: boolean) => cleanPaste(text).replace(/\r\n?|\n/g, "\r").replace(/\r$/, "") + (enter ? "\r" : "");
 /** Commands that restart, wipe or delete. A safety net, not a complete list. */
-export const isRisky = (text: string) => text.split(/[\r\n;]|&&/).some((l) =>
-  /^\s*(sudo\s+|do\s+)*(reload|reboot|shutdown|halt|poweroff|init\s+[06]|erase|format|delete|del|rm|mkfs\S*|dd|wr(ite)?\s+er(ase)?|factory-?reset|configure\s+replace|request\s+system\s+(reboot|halt|power-off|zeroize)|execute\s+(reboot|shutdown|factoryreset|formatlogdisk)|\/system\s+(reboot|reset\S*|shutdown)|systemctl\s+(reboot|poweroff|halt))(\s|$)/i.test(l));
-/** A line that asks for a secret must never receive a command meant for many. */
-export const asksSecret = (line: string) => /(pass(word|phrase|code)|adgangskode|kodeord|\bpin\b|secret|token|verification code|\botp\b)[^:>]*[:>]\s*$/i.test(line);
+const RISKY = new RegExp("^(" + [
+  // Several systems
+  "rel(o(a(d)?)?)?", "reboot", "shutdown", "halt", "poweroff", String.raw`init\s+[06]`, String.raw`systemctl\s+(reboot|poweroff|halt)`,
+  "erase", "delete", "del", "rm", String.raw`mkfs\S*`, "dd", "purge", "factory-?reset", String.raw`format\s+\S*(:|flash|disk|boot|log)\S*`,
+  // IOS, NX-OS, XR, EOS
+  String.raw`wr(i(te)?)?\s+er(a(se)?)?`, String.raw`configure\s+replace`, String.raw`commit\s+replace`, String.raw`hw-module\s.*\breload`, String.raw`default\s+interface`,
+  String.raw`crypto\s+key\s+zeroize`, String.raw`debug\s+all`, String.raw`no\s+(router|vlan)`,
+  // Junos
+  String.raw`request\s+(system|vmhost|chassis)\s.*(reboot|halt|power-off|zeroize|restart)`, String.raw`load\s+(override|factory-default)`,
+  // FortiOS
+  String.raw`exec(ute)?\s+(reboot|shutdown|factoryreset\d*|formatlogdisk|restore)`,
+  // VRP
+  String.raw`reset\s+saved-configuration`,
+  // RouterOS
+  String.raw`/\S.*\b(remove|reboot|reset-configuration|shutdown)`,
+].join("|") + String.raw`)(\s|$)`, "i");
+export const isRisky = (text: string) => cleanPaste(text).split(/[\r\n;|]|&&/).some((l) => RISKY.test(l.trim().replace(/^((sudo|do|run|admin)\s+)+/i, "")));
+/** A line that asks for a secret must never receive a command. */
+export const asksSecret = (line: string) =>
+  /(pass(word|wd|phrase|code)|adgangskode|kodeord|kennwort|\bpin\b|secret|token|pre-?shared key|verification code|\botp\b|\bresponse\b).*[:?]\s*$/i.test(line)
+  || /^[^#$%>]*\bpass(word|phrase|code)\s*>?\s*$/i.test(line);
 
 // ---- session tree ----
 export type Row =

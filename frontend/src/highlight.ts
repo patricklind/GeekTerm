@@ -2,84 +2,136 @@
 // cost does not grow with the amount of output or scrollback.
 import type { IDisposable, IMarker, ITheme, Terminal } from "@xterm/xterm";
 import type { Colour, Highlight } from "./api";
+import type { Span } from "./match";
 
-export interface Rule { re: RegExp; color: Colour }
-export interface Span { from: number; to: number; color: Colour }
+// A regular expression can take for ever on an unlucky line and cannot be
+// interrupted. It therefore runs in a worker, which can be stopped.
+const LIMIT = 1000;
+let worker: Worker | null = null;
+let rules: Highlight[] = [];
+let next = 0;
+let slow = () => {};
+const waiting = new Map<number, { done: (s: Span[][] | null) => void; timer: number }>();
 
-export function compile(list: Highlight[]): Rule[] {
-  return list.flatMap(({ pattern, color, case: exact }) => {
-    try { return [{ re: new RegExp(pattern, exact ? "g" : "gi"), color }]; } catch { return []; }
-  });
+export const onSlowRule = (f: () => void) => { slow = f; };
+export function setRules(p: { highlight: boolean; highlights: Highlight[] }) {
+  const list = p.highlight ? p.highlights : [];
+  if (JSON.stringify(list) === JSON.stringify(rules)) return;
+  rules = list;
+  if (rules.length) worker?.postMessage({ id: 0, rules });
+  else stop();
 }
-
-/** Where the rules match. The first rule wins where two overlap. */
-export function spans(text: string, rules: Rule[]): Span[] {
-  const out: Span[] = [];
-  for (const { re, color } of rules) {
-    re.lastIndex = 0;
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-      if (!m[0]) { re.lastIndex++; continue; }
-      const from = m.index, to = from + m[0].length;
-      if (!out.some((s) => from < s.to && to > s.from)) out.push({ from, to, color });
-    }
+function stop() {
+  worker?.terminate();
+  worker = null;
+  for (const w of waiting.values()) { clearTimeout(w.timer); w.done(null); }
+  waiting.clear();
+}
+function ask(lines: string[]): Promise<Span[][] | null> {
+  if (!worker) {
+    worker = new Worker(new URL("./match.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<{ id: number; found: Span[][] }>) => {
+      const w = waiting.get(e.data.id);
+      waiting.delete(e.data.id);
+      // One slow request must not make those queued behind it look slow.
+      for (const [id, x] of waiting) { clearTimeout(x.timer); x.timer = window.setTimeout(late, LIMIT, id); }
+      if (w) { clearTimeout(w.timer); w.done(e.data.found); }
+    };
+    worker.onerror = stop;
+    worker.postMessage({ id: 0, rules });
   }
-  return out;
+  const id = ++next;
+  worker.postMessage({ id, lines });
+  return new Promise((done) => waiting.set(id, { done, timer: window.setTimeout(late, LIMIT, id) }));
+}
+function late(id: number) {
+  if (!waiting.has(id)) return;
+  rules = [];
+  stop();
+  slow();
 }
 
-const MAX_LINE = 2000, MAX_MARKS = 500, SLOW = 150;
+const MAX_LINE = 2000, MAX_MARKS = 1000;
+interface Line { first: number; last: number; text: string }
 
 export class Highlighter {
-  private rules: Rule[] = [];
   private theme: ITheme = {};
   private marks: IMarker[] = [];
   private timer = 0;
+  private busy = false;
+  private again = false;
+  private gone = false;
   private events: IDisposable[];
 
-  constructor(private x: Terminal, private tooSlow: () => void) {
+  constructor(private x: Terminal) {
     const later = () => this.later();
     this.events = [x.onWriteParsed(later), x.onScroll(later), x.onResize(later), x.buffer.onBufferChange(later)];
   }
 
-  set(p: { highlight: boolean; highlights: Highlight[] }, theme: ITheme) {
-    this.rules = p.highlight ? compile(p.highlights) : [];
+  /** Called when the theme or the rules may have changed. */
+  refresh(theme: ITheme) {
     this.theme = theme;
-    this.clear();
+    if (!rules.length) this.clear();
     this.later();
   }
   dispose() {
+    this.gone = true;
     clearTimeout(this.timer);
     this.events.forEach((e) => e.dispose());
     this.clear();
   }
 
   private later() {
-    if (!this.timer && this.rules.length) this.timer = window.setTimeout(() => { this.timer = 0; this.scan(); }, 80);
+    if (this.gone || !rules.length) return;
+    if (this.busy) this.again = true;
+    else if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.scan(); }, 80);
   }
   private clear() {
     this.marks.forEach((m) => m.dispose()); // takes the decorations along
     this.marks = [];
   }
 
-  private scan() {
-    this.clear();
-    const b = this.x.buffer.active;
-    if (b.type !== "normal") return; // full-screen programs have their own colours
-    const began = performance.now(), end = Math.min(b.length, b.viewportY + this.x.rows);
+  private text(first: number, last: number) {
+    let s = "";
+    for (let y = first; y < last; y++) s += this.x.buffer.active.getLine(y)?.translateToString(y === last - 1) ?? "";
+    return s;
+  }
+  private visible(): Line[] {
+    const b = this.x.buffer.active, out: Line[] = [], end = Math.min(b.length, b.viewportY + this.x.rows);
+    if (b.type !== "normal") return out; // full-screen programs have their own colours
     let y = b.viewportY;
-    while (y > 0 && b.getLine(y)?.isWrapped) y--; // begin where the line begins
+    // Begin where the line begins, but do not follow a very long one back.
+    for (let n = Math.ceil(MAX_LINE / this.x.cols); n > 0 && y > 0 && b.getLine(y)?.isWrapped; n--) y--;
     while (y < end) {
       let last = y + 1;
       while (last < end && b.getLine(last)?.isWrapped) last++;
-      let text = "";
-      for (let i = y; i < last; i++) text += b.getLine(i)!.translateToString(i === last - 1);
-      if (text.length <= MAX_LINE && text.trim()) {
-        const found = spans(text, this.rules);
-        if (found.length) this.paint(y, last, found);
-      }
-      if (performance.now() - began > SLOW) { this.rules = []; this.clear(); return this.tooSlow(); }
-      if (this.marks.length > MAX_MARKS) return;
+      const text = this.text(y, last);
+      if (text.trim()) out.push({ first: y, last, text: text.slice(0, 2 * MAX_LINE) });
       y = last;
     }
+    return out;
+  }
+
+  private async scan() {
+    const lines = this.visible(), b = this.x.buffer.active;
+    if (!lines.length) return this.clear();
+    this.busy = true;
+    // Shows how far the text has moved while the worker was looking.
+    const at = b.baseY + b.cursorY, pin = this.x.registerMarker(0);
+    const found = await ask(lines.map((l) => l.text));
+    this.busy = false;
+    if (this.gone) return;
+    const moved = pin && pin.line >= 0 ? pin.line - at : null;
+    pin?.dispose();
+    this.clear();
+    if (found && moved !== null && this.x.buffer.active === b) {
+      // From the bottom, so that the newest lines come first.
+      for (let i = lines.length - 1; i >= 0 && this.marks.length < MAX_MARKS; i--) {
+        const first = lines[i].first + moved, last = lines[i].last + moved;
+        if (found[i].length && first >= 0 && this.text(first, last).startsWith(lines[i].text)) this.paint(first, last, found[i]);
+      }
+    }
+    if (this.again) { this.again = false; this.later(); }
   }
 
   /** Text positions are not columns: a wide character takes two. */

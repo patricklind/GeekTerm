@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -279,6 +280,44 @@ func TestTelnetMustBeAllowed(t *testing.T) {
 	}
 	c, done = e.start(s.ID)
 	c.until(t, "login", func(event) bool { return strings.Contains(c.screen.String(), "login: ") })
+	c.cancel()
+	<-done
+}
+
+// A device that stops reading must not stop the output as well.
+func TestResizeDuringABlockedWrite(t *testing.T) {
+	const size = 4 << 20
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.Write([]byte{255, 251, 1, 255, 253, 31}) // WILL ECHO, DO NAWS
+		c.Write([]byte("login: "))
+		io.ReadFull(c, make([]byte, 64))
+		time.Sleep(500 * time.Millisecond)
+		c.Write(make([]byte, size))
+		c.Write([]byte("end"))
+		io.Copy(io.Discard, c)
+	}()
+	e, _ := setup(t, 0)
+	port := l.Addr().(*net.TCPAddr).Port
+	s := &sessions.Session{Name: "t", Protocol: sessions.ProtocolTelnet, Host: "127.0.0.1", Settings: sessions.Settings{Port: &port, AllowPlaintext: true}}
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	c.until(t, "login", func(event) bool { return strings.Contains(c.screen.String(), "login: ") })
+	c.in <- append([]byte{frameData}, make([]byte, maxInput/2)...)
+	time.Sleep(200 * time.Millisecond)
+	c.ctl(map[string]any{"type": "resize", "cols": 100, "rows": 30})
+	c.until(t, "all output", func(event) bool { return bytes.HasSuffix(c.screen.Bytes(), []byte("end")) })
 	c.cancel()
 	<-done
 }
