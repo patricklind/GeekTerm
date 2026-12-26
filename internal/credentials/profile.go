@@ -103,10 +103,23 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	if err != nil {
 		return err
 	}
+	old, _ := s.Get(ctx, p.ID) // nil for a new profile
 	now := time.Now().Unix()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO credential_profiles(id,name,data,created_at,updated_at) VALUES(?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,updated_at=excluded.updated_at`, p.ID, p.Name, string(b), now, now)
+	if err == nil && old != nil {
+		forgetReplaced(old, p)
+	}
 	return err
+}
+
+// forgetReplaced removes keychain items that old refers to and now does not.
+func forgetReplaced(old, now *Profile) {
+	for _, ref := range []string{old.PasswordRef, old.PassphraseRef} {
+		if strings.HasPrefix(ref, keychainScheme+"://") && ref != now.PasswordRef && ref != now.PassphraseRef {
+			_ = Keychain{}.Delete(ref) // already gone is fine
+		}
+	}
 }
 
 // Delete refuses while a session or folder still points at the profile.
@@ -126,10 +139,6 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", id); err != nil {
 		return err
 	}
-	for _, ref := range []string{p.PasswordRef, p.PassphraseRef} {
-		if strings.HasPrefix(ref, keychainScheme+"://") {
-			_ = Keychain{}.Delete(ref) // already gone is fine
-		}
-	}
+	forgetReplaced(p, &Profile{})
 	return nil
 }

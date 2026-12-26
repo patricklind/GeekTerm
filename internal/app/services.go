@@ -42,6 +42,10 @@ func DataDir() (string, error) {
 		return filepath.Abs(d)
 	}
 	base, err := os.UserConfigDir()
+	if runtime.GOOS == "windows" {
+		// Local, not roaming: a database must not be synchronised while open.
+		base, err = os.UserCacheDir()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -330,6 +334,11 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	}
 	// The save dialog has already asked about overwriting. Write next to the
 	// target first so a failed backup cannot destroy an older good one.
+	if a, err := os.Stat(p); err == nil {
+		if b, err := os.Stat(s.c.DB.Path); err == nil && os.SameFile(a, b) {
+			return "", errors.New("the backup cannot replace the database in use")
+		}
+	}
 	tmp := p + ".partial"
 	os.Remove(tmp)
 	if err := s.c.DB.Backup(ctx, tmp); err != nil {

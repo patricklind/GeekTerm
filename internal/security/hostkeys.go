@@ -25,7 +25,8 @@ const (
 )
 
 // HostKeys checks GeekTerm's own known_hosts file first, then the user's
-// OpenSSH file. The latter is never written to.
+// OpenSSH file. The latter is never written to. A revoked key is refused no
+// matter which of the files says so.
 type HostKeys struct {
 	Path     string
 	ReadOnly []string
@@ -69,6 +70,7 @@ var noAddr net.Addr = &net.TCPAddr{IP: net.IPv4zero}
 func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	verdict, recorded := Unknown, []string(nil)
 	for _, f := range append([]string{h.Path}, h.ReadOnly...) {
 		v, old, err := h.check(f, addr, noAddr, key)
 		if err != nil {
@@ -77,11 +79,14 @@ func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, err
 			}
 			return Unknown, nil, err
 		}
-		if v != Unknown {
-			return v, old, nil
+		if v == Revoked {
+			return v, nil, nil
+		}
+		if verdict == Unknown {
+			verdict, recorded = v, old
 		}
 	}
-	return Unknown, nil, nil
+	return verdict, recorded, nil
 }
 
 type probeKey struct{}
@@ -117,6 +122,10 @@ func (h *HostKeys) Prefer(addr string, algs []string) []string {
 
 // Trust records key for addr, replacing whatever GeekTerm had recorded.
 func (h *HostKeys) Trust(addr string, key ssh.PublicKey) error {
+	// These have a meaning in known_hosts and could make the entry match more.
+	if addr == "" || strings.ContainsAny(addr, " \t\r\n,*?!|#@") {
+		return fmt.Errorf("%q cannot be recorded as a host", addr)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.rewrite(addr, knownhosts.Line([]string{addr}, key))

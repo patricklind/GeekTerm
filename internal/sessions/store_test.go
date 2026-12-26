@@ -171,3 +171,57 @@ func BenchmarkSearch100k(b *testing.B) {
 		}
 	})
 }
+
+func TestNestedJumpHostsAreNotSkipped(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	outer := &Session{Name: "outer", Protocol: "ssh", Host: "outer"}
+	if err := st.Save(ctx, outer); err != nil {
+		t.Fatal(err)
+	}
+	o := must(st.SaveFolder(ctx, Folder{Name: "O", Settings: Settings{JumpHostID: &outer.ID}}))(t)
+	i := must(st.SaveFolder(ctx, Folder{Name: "I", ParentID: o.ID}))(t)
+	inner := &Session{Name: "inner", Protocol: "ssh", Host: "inner", FolderID: i.ID}
+	sw := &Session{Name: "sw", Protocol: "ssh", Host: "sw", FolderID: i.ID}
+	if err := st.Save(ctx, inner, sw); err != nil {
+		t.Fatal(err)
+	}
+	i.Settings.JumpHostID = &inner.ID
+	must(st.SaveFolder(ctx, *i))(t)
+	var got []string
+	for _, h := range must(st.Route(ctx, sw))(t) {
+		got = append(got, h.Session.Name)
+	}
+	if strings.Join(got, " ") != "outer inner sw" {
+		t.Fatalf("route %v", got)
+	}
+
+	// Jump hosts in use are protected, except from what goes with them.
+	if st.Delete(ctx, []string{outer.ID}) == nil || st.Delete(ctx, []string{inner.ID}) == nil {
+		t.Fatal("a jump host in use was deleted")
+	}
+	if err := st.DeleteFolder(ctx, i.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete(ctx, []string{sw.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if st.Delete(ctx, []string{outer.ID}) == nil {
+		t.Fatal("the folder still uses it")
+	}
+}
+
+func TestCloserProfileBeatsFolderUserName(t *testing.T) {
+	name, prof := Settings{Username: p("admin")}, Settings{CredentialID: p("c")}
+	for _, c := range []struct {
+		layers []layer
+		want   bool
+	}{
+		{[]layer{{"session", prof}, {"f", name}}, true},
+		{[]layer{{"session", name}, {"f", prof}}, false},
+		{[]layer{{"session", Settings{Username: p("admin"), CredentialID: p("c")}}}, false},
+	} {
+		if got := resolve(c.layers).ProfileFirst; got != c.want {
+			t.Errorf("%+v: %v", c.layers, got)
+		}
+	}
+}

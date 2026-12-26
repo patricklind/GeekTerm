@@ -125,14 +125,16 @@ func (f Forward) start(ctx context.Context, c *ssh.Client) error {
 			if err != nil {
 				return
 			}
-			go f.serve(in, c)
+			go f.serve(ctx, in, c)
 		}
 	}()
 	return nil
 }
 
-func (f Forward) serve(in net.Conn, c *ssh.Client) {
+func (f Forward) serve(ctx context.Context, in net.Conn, c *ssh.Client) {
 	defer in.Close()
+	// An idle local program would otherwise keep its end open for ever.
+	defer context.AfterFunc(ctx, func() { in.Close() })()
 	var out net.Conn
 	var err error
 	switch f.Kind {
@@ -152,7 +154,6 @@ func (f Forward) serve(in net.Conn, c *ssh.Client) {
 // socks5 implements the CONNECT subset of RFC 1928 without authentication.
 func socks5(in net.Conn, c *ssh.Client) (net.Conn, error) {
 	in.SetDeadline(time.Now().Add(15 * time.Second))
-	defer in.SetDeadline(time.Time{})
 	b := make([]byte, 256)
 	if _, err := io.ReadFull(in, b[:2]); err != nil {
 		return nil, err
@@ -167,7 +168,10 @@ func socks5(in net.Conn, c *ssh.Client) (net.Conn, error) {
 	if _, err := io.ReadFull(in, b[:4]); err != nil {
 		return nil, err
 	}
-	reply := func(code byte) { in.Write([]byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0}) }
+	reply := func(code byte) error {
+		_, err := in.Write([]byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0})
+		return err
+	}
 	if b[1] != 1 {
 		reply(7)
 		return nil, errors.New("unsupported SOCKS command")
@@ -191,6 +195,7 @@ func socks5(in net.Conn, c *ssh.Client) (net.Conn, error) {
 	if _, err := io.ReadFull(in, addr); err != nil {
 		return nil, err
 	}
+	in.SetDeadline(time.Time{}) // the server may take its time to connect
 	host := net.IP(addr[:n]).String()
 	if atyp == 3 {
 		host = string(addr[:n])
@@ -200,6 +205,9 @@ func socks5(in net.Conn, c *ssh.Client) (net.Conn, error) {
 		reply(5)
 		return nil, err
 	}
-	reply(0)
+	if err := reply(0); err != nil {
+		out.Close()
+		return nil, err
+	}
 	return out, nil
 }

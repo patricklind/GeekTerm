@@ -9,6 +9,8 @@ import (
 	"os/user"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 )
@@ -16,8 +18,12 @@ import (
 type localConn struct {
 	*os.File
 	cmd  *exec.Cmd
+	done chan struct{} // closed once the shell has been reaped
 	once sync.Once
 }
+
+// hangup is how long a shell may take to end after its terminal is closed.
+const hangup = 3 * time.Second
 
 // Local starts the user's login shell on a pseudo terminal.
 func Local(term string, cols, rows int) (Conn, error) {
@@ -42,7 +48,12 @@ func Local(term string, cols, rows int) (Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", shell, err)
 	}
-	return &localConn{File: f, cmd: cmd}, nil
+	c := &localConn{File: f, cmd: cmd, done: make(chan struct{})}
+	go func() {
+		cmd.Wait()
+		close(c.done)
+	}()
+	return c, nil
 }
 
 func (c *localConn) Resize(cols, rows int) error {
@@ -50,14 +61,24 @@ func (c *localConn) Resize(cols, rows int) error {
 }
 
 func (c *localConn) Wait() string {
-	c.cmd.Wait()
+	<-c.done
 	return c.cmd.ProcessState.String()
 }
 
 func (c *localConn) Close() error {
 	var err error
 	c.once.Do(func() {
-		err = c.File.Close() // the kernel sends SIGHUP to the foreground group
+		// Closing the file does not interrupt a pending Read, so the shell is
+		// told to hang up. When it ends, the kernel tells its foreground job.
+		c.cmd.Process.Signal(syscall.SIGHUP)
+		err = c.File.Close()
+		time.AfterFunc(hangup, func() {
+			select {
+			case <-c.done:
+			default:
+				c.cmd.Process.Kill()
+			}
+		})
 	})
 	return err
 }

@@ -200,8 +200,23 @@ func affected(res sql.Result, err error) error {
 
 // DeleteFolder removes the folder and everything below it.
 func (st *Store) DeleteFolder(ctx context.Context, id string) error {
-	res, err := st.db.ExecContext(ctx, "DELETE FROM folders WHERE id=?", id)
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const below = `WITH RECURSIVE below(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN below ON f.parent_id=below.id) `
+	if err := jumpHostsInUse(tx.QueryRowContext(ctx, below+`SELECT COUNT(*) FROM (
+		SELECT settings FROM sessions WHERE folder_id IS NULL OR folder_id NOT IN below
+		UNION ALL SELECT settings FROM folders WHERE id NOT IN below)
+		WHERE json_extract(settings,'$.jumpHostId') IN (SELECT id FROM sessions WHERE folder_id IN below)`, id)); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM folders WHERE id=?", id)
 	if err := affected(res, err); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return st.reindex(ctx)
@@ -306,8 +321,34 @@ func (st *Store) each(ctx context.Context, ids []string, query string, args func
 	return tx.Commit()
 }
 
+func jumpHostsInUse(row *sql.Row) error {
+	var n int
+	if err := row.Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("a jump host here is used by %d other sessions or folders", n)
+	}
+	return nil
+}
+
 func (st *Store) Delete(ctx context.Context, ids []string) error {
-	if err := st.each(ctx, ids, "DELETE FROM sessions WHERE id=?", func(id string) []any { return []any{id} }); err != nil {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	list, _ := json.Marshal(ids)
+	const gone = "(SELECT value FROM json_each(?1))"
+	if err := jumpHostsInUse(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
+		SELECT settings FROM sessions WHERE id NOT IN `+gone+` UNION ALL SELECT settings FROM folders)
+		WHERE json_extract(settings,'$.jumpHostId') IN `+gone, string(list))); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id IN "+gone, string(list)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	st.mu.Lock()
@@ -358,13 +399,14 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 	}
 	layers := []layer{{"session", s.Settings}}
 	for _, f := range chain {
+		// A folder's jump host does not apply to the jump host itself, which
+		// uses the one from the folder above.
+		if j := f.Settings.JumpHostID; j != nil && *j == s.ID && s.ID != "" {
+			f.Settings.JumpHostID = nil
+		}
 		layers = append(layers, layer{f.Name, f.Settings})
 	}
 	e := resolve(layers)
-	// A folder's jump host must not apply to the jump host itself.
-	if e.JumpHostID == s.ID && s.ID != "" {
-		e.JumpHostID = ""
-	}
 	e.LegacyAlgorithms, e.Forwards = s.Settings.LegacyAlgorithms, s.Settings.Forwards
 	return e, nil
 }

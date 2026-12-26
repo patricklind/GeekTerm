@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -81,6 +82,9 @@ type Effective struct {
 	LegacyAlgorithms  bool              `json:"legacyAlgorithms"`
 	Forwards          []string          `json:"forwards"`
 	Origin            map[string]string `json:"origin"`
+	// ProfileFirst is set when the credential profile was chosen closer to the
+	// session than the user name, so a name in the profile wins.
+	ProfileFirst bool `json:"-"`
 }
 
 type layer struct {
@@ -110,6 +114,12 @@ func resolve(layers []layer) Effective {
 	pick(&e.TermType, e.Origin, "termType", layers, func(s *Settings) *string { return s.TermType })
 	pick(&e.LogEnabled, e.Origin, "logEnabled", layers, func(s *Settings) *bool { return s.LogEnabled })
 	pick(&e.AgentForwarding, e.Origin, "agentForwarding", layers, func(s *Settings) *bool { return s.AgentForwarding })
+	for i := range layers {
+		if s := &layers[i].s; s.Username != nil || s.CredentialID != nil {
+			e.ProfileFirst = s.Username == nil
+			break
+		}
+	}
 	return e
 }
 
@@ -153,6 +163,8 @@ func (s *Settings) validate() error {
 	return nil
 }
 
+var ipZone = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
 // NormalizeHost trims whitespace and IPv6 brackets, and rejects values that
 // cannot be a host name or address.
 func NormalizeHost(h string) (string, error) {
@@ -166,7 +178,9 @@ func NormalizeHost(h string) (string, error) {
 	if len(h) > 255 {
 		return "", errors.New("host is too long")
 	}
-	if ip, _, _ := strings.Cut(h, "%"); net.ParseIP(ip) != nil {
+	// The zone names a network interface. It ends up in known_hosts, where a
+	// comma or an asterisk would extend the entry to other hosts.
+	if ip, zone, scoped := strings.Cut(h, "%"); net.ParseIP(ip) != nil && (!scoped || ipZone.MatchString(zone)) {
 		return h, nil
 	}
 	if strings.HasPrefix(h, "-") {

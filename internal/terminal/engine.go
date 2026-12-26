@@ -92,6 +92,7 @@ type term struct {
 	cancel context.CancelFunc
 
 	mu         sync.Mutex
+	sizing     sync.Mutex
 	cond       *sync.Cond
 	inflight   int
 	input      [][]byte
@@ -148,12 +149,11 @@ func (e *Engine) Serve(s Stream) {
 	}
 	t.mu.Lock()
 	t.conn = conn
-	cols, rows := t.cols, t.rows
 	t.mu.Unlock()
 	if ctx.Err() != nil {
 		return
 	}
-	conn.Resize(cols, rows) // the window may have changed while connecting
+	t.resize() // the window may have changed while connecting
 	t.state("connected", "", false)
 	go t.write(conn)
 	t.pump(conn, log)
@@ -235,11 +235,8 @@ func (t *term) receive() {
 		case "resize":
 			t.mu.Lock()
 			t.cols, t.rows = size(c.Cols, c.Rows)
-			cols, rows, conn := t.cols, t.rows, t.conn
 			t.mu.Unlock()
-			if conn != nil {
-				conn.Resize(cols, rows)
-			}
+			t.resize()
 		case "ack":
 			t.mu.Lock()
 			t.inflight = max(0, t.inflight-max(0, c.Bytes))
@@ -253,6 +250,19 @@ func (t *term) receive() {
 			}
 			t.mu.Unlock()
 		}
+	}
+}
+
+// resize sends the latest size. The lock keeps an older size from being sent
+// after a newer one.
+func (t *term) resize() {
+	t.sizing.Lock()
+	defer t.sizing.Unlock()
+	t.mu.Lock()
+	cols, rows, conn := t.cols, t.rows, t.conn
+	t.mu.Unlock()
+	if conn != nil {
+		conn.Resize(cols, rows)
 	}
 }
 
@@ -367,6 +377,9 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 		if e.CredentialID != "" {
 			if tg.Profile, err = t.e.Profiles.Get(ctx, e.CredentialID); err != nil {
 				return nil, nil, err
+			}
+			if e.ProfileFirst && (tg.Profile.Username != "" || tg.Profile.UsernameRef != "") {
+				tg.Username = ""
 			}
 		}
 		hops = append(hops, tg)

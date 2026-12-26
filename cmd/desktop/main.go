@@ -3,15 +3,22 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/geekterm/geekterm/frontend"
 	"github.com/geekterm/geekterm/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // The page may only load what is bundled with the application. Inline styles
@@ -29,54 +36,226 @@ func headers(next http.Handler) http.Handler {
 func main() {
 	dir, err := app.DataDir()
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
-	var core *app.Core
-	var wails *application.App
-	newWindow := func() {
-		wails.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
-			URL: "/", BackgroundColour: application.NewRGB(20, 27, 37),
-			DefaultContextMenuDisabled: true, UseApplicationMenu: true,
-		})
-	}
-	// Assigned before New so a second launch can never open the database twice:
-	// New exits the process when another instance is running.
+	d := &desktop{closing: map[uint]bool{}, live: map[uint]int{}}
 	opts := application.Options{
 		Name:        "GeekTerm",
 		Description: "Terminal for network engineers · " + app.Version,
-		Logger:      slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Logger:      slog.New(slog.NewTextHandler(logOutput(dir), &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(frontend.Assets), Middleware: headers, DisableLogging: true},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(dir, "WebView2")},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "io.github.geekterm." + instanceSuffix(),
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { newWindow() },
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.openWindow() },
 		},
-		OnShutdown: func() {
-			if core != nil {
-				core.Close()
+		ErrorHandler: func(err error) {
+			// Wails exits after a fatal error, which on Windows usually means
+			// that the WebView2 runtime is missing.
+			if fe := (*application.FatalError)(nil); errors.As(err, &fe) {
+				showError(startHelp(err))
 			}
+			slog.Error(err.Error())
 		},
+		ShouldQuit: d.shouldQuit,
+		OnShutdown: d.shutdown,
 	}
-	wails = application.New(opts)
-	core, err = app.NewCore(context.Background(), dir)
+	// New exits the process when another instance is running, so the database
+	// is opened after it and never by two processes.
+	d.app = application.New(opts)
+	core, err := app.NewCore(context.Background(), dir)
 	if err != nil {
-		wails.Dialog.Error().SetTitle("GeekTerm").SetMessage(err.Error()).Show()
-		log.Fatal(err)
+		fatal(err)
 	}
-	wails.RegisterService(application.NewService(app.NewSessionService(core)))
-	wails.RegisterService(application.NewService(app.NewCredentialService(core)))
-	wails.RegisterService(application.NewService(app.NewSystemService(core)))
-	wails.HandleStream("terminal", func(c *application.StreamConn) {
-		defer c.Close()
-		core.Engine.Serve(c)
+	d.core, d.system = core, app.NewSystemService(core)
+	d.app.RegisterService(application.NewService(app.NewSessionService(core)))
+	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
+	d.app.RegisterService(application.NewService(d.system))
+	d.app.HandleStream("terminal", d.terminal)
+	d.app.Event.On("changed", func(e *application.CustomEvent) {
+		if e.Data == "preferences" {
+			d.updateMenu()
+		}
 	})
-	prefs, _ := app.NewSystemService(core).Preferences(context.Background())
-	wails.Menu.Set(menu(wails, prefs.Language, newWindow))
-	newWindow()
-	if err := wails.Run(); err != nil {
-		log.Fatal(err)
+	d.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+		if len(d.app.Window.GetAll()) == 0 {
+			d.newWindow()
+		}
+	})
+	d.updateMenu()
+	d.ready.Store(true)
+	d.newWindow()
+	if err := d.app.Run(); err != nil {
+		fatal(err)
 	}
+}
+
+// desktop is the state shared by the windows of the application.
+type desktop struct {
+	app    *application.App
+	core   *app.Core
+	system *app.SystemService
+	ready  atomic.Bool // set once windows can be opened
+
+	lang atomic.Value // string; empty until the first menu
+
+	mu       sync.Mutex
+	live     map[uint]int  // terminals with a connection, per window
+	closing  map[uint]bool // windows the user has agreed to close
+	quitting bool
+}
+
+func (d *desktop) openWindow() {
+	if d.ready.Load() {
+		d.newWindow()
+	}
+}
+
+func (d *desktop) newWindow() *application.WebviewWindow {
+	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
+		URL: "/", BackgroundColour: application.NewRGB(20, 27, 37),
+		DefaultContextMenuDisabled: true, UseApplicationMenu: true,
+	})
+	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if d.mayClose(w.ID()) {
+			return
+		}
+		e.Cancel()
+		d.confirm(d.tr("Luk vinduet?", "Close the window?"), d.tr("Luk", "Close"), func() {
+			d.mu.Lock()
+			d.closing[w.ID()] = true
+			d.mu.Unlock()
+			w.Close()
+		})
+	})
+	return w
+}
+
+// terminal serves one terminal. The stream exists only while it is connecting
+// or connected, so counting streams counts what closing would interrupt.
+func (d *desktop) terminal(c *application.StreamConn) {
+	defer c.Close()
+	id := uint(0)
+	if w := c.Window(); w != nil {
+		id = w.ID()
+	}
+	d.count(id, 1)
+	defer d.count(id, -1)
+	d.core.Engine.Serve(c)
+}
+
+func (d *desktop) count(window uint, by int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.live[window] += by; d.live[window] == 0 {
+		delete(d.live, window)
+	}
+}
+
+func (d *desktop) mayClose(window uint) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.quitting || d.closing[window] || d.live[window] == 0
+}
+
+func (d *desktop) shouldQuit() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	busy := false
+	for id := range d.live {
+		busy = busy || !d.closing[id]
+	}
+	if d.quitting || !busy {
+		return true
+	}
+	// Asked from a goroutine: this runs on the main thread, which the dialog
+	// needs, and must return at once.
+	go d.confirm(d.tr("Afslut GeekTerm?", "Quit GeekTerm?"), d.tr("Afslut", "Quit"), func() {
+		d.mu.Lock()
+		d.quitting = true
+		d.mu.Unlock()
+		d.app.Quit()
+	})
+	return false
+}
+
+func (d *desktop) confirm(title, action string, do func()) {
+	q := d.app.Dialog.Question().SetTitle(title).
+		SetMessage(d.tr("Der er aktive forbindelser. De bliver afbrudt.", "There are live connections. They will be disconnected."))
+	// Windows shows its own Yes and No, and reports the choice by these names.
+	yes, no := action, d.tr("Annuller", "Cancel")
+	if runtime.GOOS == "windows" {
+		yes, no = "Yes", "No"
+	}
+	q.AddButton(yes).OnClick(func() { go do() })
+	q.SetDefaultButton(q.AddButton(no).SetAsCancel())
+	q.Show()
+}
+
+func (d *desktop) shutdown() {
+	if d.core != nil {
+		d.core.Close()
+	}
+}
+
+func (d *desktop) tr(da, en string) string {
+	if d.lang.Load() == "en" {
+		return en
+	}
+	return da
+}
+
+// updateMenu builds the menu in the chosen language, if that has changed.
+func (d *desktop) updateMenu() {
+	p, err := d.system.Preferences(context.Background())
+	if err != nil {
+		slog.Error("read preferences", "error", err)
+	}
+	if d.lang.Swap(p.Language) == p.Language {
+		return
+	}
+	m := d.menu()
+	d.app.Menu.Set(m)
+	for _, w := range d.app.Window.GetAll() {
+		if w, ok := w.(*application.WebviewWindow); ok {
+			w.SetMenu(m)
+		}
+	}
+}
+
+// startHelp explains a failure to start in words the user can act on.
+func startHelp(err error) string {
+	if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(err.Error()), "webview2") {
+		return "GeekTerm needs the Microsoft Edge WebView2 Runtime, which is missing or damaged.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start GeekTerm again.\n\n" + err.Error()
+	}
+	return err.Error()
+}
+
+func fatal(err error) {
+	showError(startHelp(err))
+	log.Fatal(err)
+}
+
+// logOutput is standard error, or a file on Windows, where a windowed program
+// has no standard error. The file starts over when it passes 1 MB.
+func logOutput(dir string) io.Writer {
+	if runtime.GOOS != "windows" {
+		return os.Stderr
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return io.Discard
+	}
+	name, mode := filepath.Join(dir, "geekterm.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY
+	if st, err := os.Stat(name); err == nil && st.Size() > 1<<20 {
+		mode |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(name, mode, 0o600)
+	if err != nil {
+		return io.Discard
+	}
+	return f
 }
 
 // instanceSuffix lets a separate data directory run side by side (testing).
@@ -94,60 +273,4 @@ func instanceSuffix() string {
 		return "dev" + string(out)
 	}
 	return "desktop"
-}
-
-func menu(a *application.App, lang string, newWindow func()) *application.Menu {
-	tr := func(da, en string) string {
-		if lang == "da" {
-			return da
-		}
-		return en
-	}
-	send := func(action string) func(*application.Context) {
-		return func(*application.Context) {
-			if w := a.Window.Current(); w != nil {
-				w.EmitEvent("menu", action)
-			}
-		}
-	}
-	m := a.NewMenu()
-	if runtime.GOOS == "darwin" {
-		m.AddRole(application.AppMenu)
-	}
-	f := m.AddSubmenu(tr("Arkiv", "File"))
-	f.Add(tr("Ny session…", "New Session…")).SetAccelerator("CmdOrCtrl+N").OnClick(send("new-session"))
-	f.Add(tr("Hurtig forbindelse…", "Quick Connect…")).SetAccelerator("CmdOrCtrl+K").OnClick(send("quick"))
-	f.Add(tr("Ny lokal terminal", "New Local Terminal")).SetAccelerator("CmdOrCtrl+T").OnClick(send("local"))
-	f.Add(tr("Nyt vindue", "New Window")).SetAccelerator("CmdOrCtrl+Shift+N").OnClick(func(*application.Context) { newWindow() })
-	f.AddSeparator()
-	f.Add(tr("Loginprofiler…", "Credential Profiles…")).OnClick(send("credentials"))
-	f.Add(tr("Værtsnøgler…", "Host Keys…")).OnClick(send("hostkeys"))
-	f.Add(tr("Sikkerhedskopier database…", "Back Up Database…")).OnClick(send("backup"))
-	f.AddSeparator()
-	f.Add(tr("Indstillinger…", "Settings…")).SetAccelerator("CmdOrCtrl+,").OnClick(send("settings"))
-	f.AddSeparator()
-	f.Add(tr("Luk terminal", "Close Terminal")).SetAccelerator("CmdOrCtrl+W").OnClick(send("close"))
-	if runtime.GOOS != "darwin" {
-		f.AddRole(application.Quit)
-	}
-	m.AddRole(application.EditMenu)
-	t := m.AddSubmenu("Terminal")
-	t.Add(tr("Søg i terminal…", "Find in Terminal…")).SetAccelerator("CmdOrCtrl+F").OnClick(send("find"))
-	t.Add(tr("Ryd skærm og historik", "Clear Screen and Scrollback")).SetAccelerator("CmdOrCtrl+Shift+K").OnClick(send("clear"))
-	t.Add(tr("Forbind igen", "Reconnect")).SetAccelerator("CmdOrCtrl+R").OnClick(send("reconnect"))
-	t.AddSeparator()
-	t.Add(tr("Del til højre", "Split Right")).SetAccelerator("CmdOrCtrl+D").OnClick(send("split-right"))
-	t.Add(tr("Del nedad", "Split Down")).SetAccelerator("CmdOrCtrl+Shift+D").OnClick(send("split-down"))
-	t.Add(tr("Næste rude", "Next Pane")).SetAccelerator("CmdOrCtrl+]").OnClick(send("next-pane"))
-	v := m.AddSubmenu(tr("Vis", "View"))
-	v.Add(tr("Sessionsliste", "Session List")).SetAccelerator("CmdOrCtrl+B").OnClick(send("sidebar"))
-	v.Add(tr("Søg i sessioner", "Search Sessions")).SetAccelerator("CmdOrCtrl+P").OnClick(send("search"))
-	v.AddSeparator()
-	v.Add(tr("Næste fane", "Next Tab")).SetAccelerator("CmdOrCtrl+Shift+]").OnClick(send("next-tab"))
-	v.Add(tr("Forrige fane", "Previous Tab")).SetAccelerator("CmdOrCtrl+Shift+[").OnClick(send("prev-tab"))
-	v.AddSeparator()
-	v.Add(tr("Større tekst", "Larger Text")).SetAccelerator("CmdOrCtrl+=").OnClick(send("zoom-in"))
-	v.Add(tr("Mindre tekst", "Smaller Text")).SetAccelerator("CmdOrCtrl+-").OnClick(send("zoom-out"))
-	m.AddRole(application.WindowMenu)
-	return m
 }

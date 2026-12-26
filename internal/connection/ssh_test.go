@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -14,8 +15,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -259,10 +262,10 @@ func TestJumpHostAndForwards(t *testing.T) {
 		_, p, _ := net.SplitHostPort(l.Addr().String())
 		return p
 	}
-	lp, dp := free(), free()
+	lp, dp, rp := free(), free(), free()
 	p := &credentials.Profile{PasswordRef: "op://a/b/pw"}
 	tg := target(s, p)
-	tg.Forwards = []string{"L " + lp + ":" + echo.Addr().String(), "D " + dp}
+	tg.Forwards = []string{"L " + lp + ":" + echo.Addr().String(), "D " + dp, "R " + rp + ":" + echo.Addr().String()}
 	d, u := dialer(t, yes)
 	c, err := d.SSH(ctxT(t), []Target{target(jump, p), tg}, "xterm", 80, 24)
 	if err != nil {
@@ -282,6 +285,12 @@ func TestJumpHostAndForwards(t *testing.T) {
 		}
 		nc.Close()
 	}
+	if nc, err := net.Dial("tcp", "127.0.0.1:"+rp); err != nil {
+		t.Fatal(err)
+	} else {
+		round(nc)
+	}
+
 	nc, err := net.Dial("tcp", "127.0.0.1:"+lp)
 	if err != nil {
 		t.Fatal(err)
@@ -411,5 +420,213 @@ func TestOpenSSHServer(t *testing.T) {
 	}
 	if w := c.Wait(); w != "exit status 7" {
 		t.Fatal(w)
+	}
+}
+
+// A name from a provider is a secret too: SSH needs it early, but it must not
+// be fetched, or written to the audit log, for a server that is not trusted.
+func TestUserNameReference(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	for _, trust := range []bool{false, true} {
+		d, _ := dialer(t, func(Question) Answer { return Answer{OK: trust} })
+		v := &countingVault{vault: vault{"op://a/b/user": "admin", "op://a/b/pw": "s3cret"}}
+		d.Secrets = v
+		var audit strings.Builder
+		d.Audit = func(kind, detail string) { audit.WriteString(kind + " " + detail + "\n") }
+		tg := target(s, &credentials.Profile{UsernameRef: "op://a/b/user", PasswordRef: "op://a/b/pw"})
+		tg.Username = ""
+		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		if !trust {
+			if !errors.Is(err, errHostKey) || v.n != 0 {
+				t.Fatalf("error %v, %d secrets fetched", err, v.n)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		if !strings.Contains(audit.String(), "ssh.connected") || strings.Contains(audit.String(), "admin") {
+			t.Fatalf("audit: %s", audit.String())
+		}
+	}
+}
+
+type countingVault struct {
+	vault
+	n int
+}
+
+func (c *countingVault) Resolve(ctx context.Context, ref string) (*credentials.Secret, error) {
+	c.n++
+	return c.vault.Resolve(ctx, ref)
+}
+
+func TestHostNameCaseDoesNotHideChangedKey(t *testing.T) {
+	for in, want := range map[string]string{"SW1.Example": "sw1.example:22", "FE80::1%En0": "[fe80::1%En0]:22"} {
+		if got := (&Target{Host: in, Port: 22}).addr(); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}
+
+func TestOneTimeCodePrompts(t *testing.T) {
+	for q, want := range map[string]bool{
+		"One-time password (OATH) for `admin': ": true, "Verification code: ": true, "Enter token:": true, "Code: ": true, "OTP": true, "Passcode or option (1-3): ": true,
+		"Enter discount code": false, "Password: ": false, "Country code": false, "Photopass: ": false,
+	} {
+		if otpPrompt.MatchString(q) != want {
+			t.Errorf("%q: want %v", q, want)
+		}
+	}
+}
+
+func TestRSAKeysDoNotSignWithSHA1(t *testing.T) {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := ssh.NewSignerFromKey(k)
+	m, ok := withoutSHA1(s).(ssh.MultiAlgorithmSigner)
+	if !ok || slices.Contains(m.Algorithms(), ssh.KeyAlgoRSA) {
+		t.Fatal("ssh-rsa is still offered")
+	}
+}
+
+// within fails the test when f takes longer than limit.
+func within(t *testing.T, limit time.Duration, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { f(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		t.Fatal(what + " hangs")
+	}
+}
+
+func TestServerThatNeverOpensTerminal(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret", Mute: true})
+	d, _ := dialer(t, yes)
+	tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
+	ctx, cancel := context.WithCancel(ctxT(t))
+	time.AfterFunc(300*time.Millisecond, cancel)
+	within(t, 3*time.Second, "cancel", func() {
+		if _, err := d.SSH(ctx, []Target{tg}, "xterm", 80, 24); !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+	tg.TimeoutSec = 1
+	within(t, 4*time.Second, "timeout", func() {
+		if _, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24); !errors.Is(err, errTimeout) {
+			t.Error(err)
+		}
+	})
+}
+
+func TestServerThatNeverAnswersLogin(t *testing.T) {
+	old := authLimit
+	authLimit = 500 * time.Millisecond
+	defer func() { authLimit = old }()
+	stuck := make(chan struct{})
+	defer close(stuck)
+	s := testssh.Start(t, testssh.Options{Config: func(c *ssh.ServerConfig) {
+		c.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { <-stuck; return nil, errors.New("no") }
+	}})
+	d, _ := dialer(t, yes)
+	tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
+	tg.TimeoutSec = 1
+	within(t, 4*time.Second, "login", func() {
+		if _, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24); !errors.Is(err, errTimeout) {
+			t.Error(err)
+		}
+	})
+}
+
+func TestCancelledPromptAsksOnlyOnce(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret", Interactive: map[string]string{"Password: ": "s3cret"}})
+	n := 0
+	d, _ := dialer(t, func(q Question) Answer {
+		if q.Kind == "auth" {
+			n++
+			return Answer{}
+		}
+		return Answer{OK: true}
+	})
+	if _, err := d.SSH(ctxT(t), []Target{target(s, &credentials.Profile{})}, "xterm", 80, 24); !errors.Is(err, errCancelled) || n != 1 {
+		t.Fatalf("error %v after %d prompts", err, n)
+	}
+}
+
+// proxy relays to addr until frozen, then reads nothing; cut drops the link.
+func proxy(t *testing.T, addr string) (tg *net.TCPAddr, freeze *atomic.Bool, cut func()) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeze = new(atomic.Bool)
+	conns := make(chan net.Conn, 1)
+	go func() {
+		in, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		conns <- in
+		out, err := net.Dial("tcp", addr)
+		if err != nil {
+			return
+		}
+		go io.Copy(in, out)
+		b := make([]byte, 4096)
+		for !freeze.Load() {
+			n, err := in.Read(b)
+			if err != nil {
+				return
+			}
+			out.Write(b[:n])
+		}
+	}()
+	t.Cleanup(func() { ln.Close() })
+	return ln.Addr().(*net.TCPAddr), freeze, func() { c := (<-conns).(*net.TCPConn); c.SetLinger(0); c.Close() }
+}
+
+func TestCloseOnStalledNetwork(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	a, freeze, _ := proxy(t, s.Addr)
+	d, _ := dialer(t, yes)
+	tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
+	tg.Port = a.Port
+	c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeze.Store(true)
+	go c.Write(make([]byte, 16<<20))
+	time.Sleep(500 * time.Millisecond)
+	within(t, 2*time.Second, "Close", func() { c.Close() })
+}
+
+func TestReasonForDisconnect(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	for _, want := range []string{"closed by the remote host", "connection lost"} {
+		a, _, cut := proxy(t, s.Addr)
+		d, _ := dialer(t, yes)
+		tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
+		tg.Port = a.Port
+		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, c, "sim# ")
+		if want == "connection lost" {
+			cut()
+		} else {
+			c.Write([]byte("hangup\r"))
+		}
+		io.Copy(io.Discard, c)
+		if got := c.Wait(); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		c.Close()
 	}
 }

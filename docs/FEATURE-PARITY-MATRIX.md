@@ -1,49 +1,120 @@
 # Feature parity with SecureCRT 9.7.4
 
-Based on VanDyke's public pages (features, key features, what's new, history), read in December 2026. Those pages do not describe the changes in 9.5 and 9.6. SecureCRT itself has not been run for comparison, so "Done" means that GeekTerm has the function, not that the two behave identically.
+The list is built from VanDyke's public pages (features, new in 9.7 and release history), read on 26 December 2026. They do not describe what changed in 9.0 to 9.6, so features only mentioned there may be missing. SecureCRT itself has not been run, and its licence (section 2) forbids decompiling and disassembling it, so nothing here comes from its code. "Done" means that GeekTerm has the function, not that it behaves the same.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
+
+Status: 17 done, 22 partly, 68 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-| | Local shell | Partly | macOS checked; Linux untested; Windows missing | 1–2 |
-| | Telnet, serial, raw TCP | No | | 2 |
-| | SSH1 | No | Broken protocol; decision pending | 7 |
-| | TN3270, RDP, TAPI, Telnet/SSL | No | | 7 |
-| SSH login | Password, public key, keyboard-interactive | Done | | 1 |
-| | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
-| | SSH agent and agent forwarding | Partly | No Windows agent; forwarding has no own test | 1–3 |
-| | OpenSSH certificates, PPK, X.509, smart cards, FIDO2 | No | | 3, 7 |
-| | GSSAPI/Kerberos | No | | 7 |
-| SSH | Host key verification | Done | | 1 |
-| | Local and dynamic forwarding | Done | | 1 |
-| | Remote forwarding | Partly | Only its parsing is tested | 1 |
-| | Jump hosts | Done | Up to 8, with loop detection | 1 |
-| | SOCKS/HTTP proxy, proxy command | No | | 2 |
-| | X11 forwarding, compression, FIPS mode | No | | 7 |
-| | Public Key Assistant | No | | 3 |
-| Terminal | Xterm, VT100/VT220, 256 and true colour | Partly | Provided by xterm.js; no vttest run yet | 2 |
-| | SCO ANSI, Wyse, TVI emulation, keymaps | No | | 2, 7 |
-| | Scrollback | Done | Up to 1,000,000 lines per setting | 1 |
-| | Find in terminal | Partly | Built, not yet tried in the running application | 1 |
-| | Multi-line paste confirmation | Partly | Logic tested; dialog not yet tried | 1 |
-| | Keyword highlighting | No | | 2 |
-| | Send delay, anti-idle text | No | SSH keepalive exists | 2 |
-| Logging | Session log to file | Partly | No substitutions, rotation or pause | 2 |
-| Sessions | Nested folders, search, Quick Connect | Done | Tree and search tried with 100,000 sessions | 1 |
-| | Inherited folder settings | Done | | 1 |
-| | Edit several sessions at once | No | | 2 |
-| | Import/export, SecureCRT import | No | | 6 |
-| | Automatic sessions, session lock | No | | 2 |
-| Credentials | Keychain | Partly | Not checked with the real keychain in the running application | 3 |
-| | 1Password | Partly | Tested with a simulated CLI only | 3 |
-| | Bitwarden, KeePassXC and others | No | | 3 |
-| Interface | Tabs, split panes, several windows | Partly | Several windows not yet tried | 1 |
-| | Layout restore, snapshots, tab groups | No | | 2 |
-| | Button bar, Command Manager, command window | No | | 2 |
-| Automation | Scripting, recorder | No | | 5 |
-| Transfer | SFTP, X/Y/Zmodem, Kermit, TFTP | No | | 5 |
+|  | Local shell | Partly | macOS checked; Windows (PowerShell) written, never run; Linux untested | 1–2 |
+|  | Run a command instead of a shell on connect | No |  | 2 |
+|  | Telnet, including window size (NAWS) | No |  | 2 |
+|  | Telnet over TLS | No |  | 7 |
+|  | Serial ports | No | In SecureCRT: Windows | 2 |
+|  | Named pipes to virtual machines | No | In SecureCRT: Windows | 7 |
+|  | Raw TCP | No |  | 2 |
+|  | SSH1 | No | Broken protocol; decision pending | 7 |
+|  | TN3270 | No |  | 7 |
+|  | RDP | No | In SecureCRT: Windows | 7 |
+|  | TAPI modem | No | In SecureCRT: Windows | 7 |
+|  | IPv6 addresses | Done |  | 1 |
+| SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
+|  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
+|  | DSA keys | No | Broken algorithm; decision pending | 7 |
+|  | PuTTY PPK keys | No |  | 3 |
+|  | OpenSSH certificates | No | Includes a separate path for certificate and key, as Teleport needs | 3 |
+|  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
+|  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
+|  | Agent login | Partly | Windows agent written, never run | 1–3 |
+|  | Agent forwarding | Partly | No test of its own | 1 |
+|  | Preload keys in the agent | No |  | 3 |
+|  | Generate and convert keys | No |  | 3 |
+|  | Public Key Assistant (upload a key to a server) | No |  | 3 |
+|  | Remember a typed password while the application runs | No |  | 3 |
+| SSH | Modern ciphers and key exchange | Partly | What Go's SSH library offers; group15 and group17 are not among them | 1, 7 |
+|  | Legacy algorithms per session | Done | Off by default | 1 |
+|  | Host key verification | Done |  | 1 |
+|  | View and remove host keys | Partly | No import or export | 1 |
+|  | Compression | No |  | 7 |
+|  | Local and dynamic (SOCKS) forwarding | Done |  | 1 |
+|  | Remote forwarding | Partly | Tried against OpenSSH; no test in the project | 1 |
+|  | X11 forwarding | No |  | 7 |
+|  | Jump hosts (dependent sessions) | Done | Up to 8, with loop detection | 1 |
+|  | Named firewall/proxy configurations | No |  | 2 |
+|  | FIPS mode | No |  | 7 |
+| Terminal | Xterm, VT100/102/220, Linux | Partly | Provided by xterm.js; no vttest run yet | 2 |
+|  | VT320, ANSI, SCO ANSI, TVI 910/925, Wyse 50/60 | No |  | 2, 7 |
+|  | 256 and 24-bit colour, attributes, mouse | Partly | Provided by xterm.js | 1 |
+|  | Double width and height characters | No | In SecureCRT: Windows | 7 |
+|  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
+|  | Right-to-left text | No |  | 7 |
+|  | Other character sets, national replacement sets | No |  | 2 |
+|  | 80/132 column switching, fixed column count | No |  | 2 |
+|  | Scrollback | Done | Up to 1,000,000 lines (SecureCRT: 128,000) | 1 |
+|  | Alt as Meta (Emacs mode) | No |  | 2 |
+|  | Find in terminal | Partly | Includes regular expressions | 1 |
+|  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
+|  | Copy on select | Partly | Built, not yet tried | 1 |
+|  | Paste with middle or right click | No |  | 2 |
+|  | Copy with colours | No |  | 2 |
+|  | Multi-line paste confirmation | Partly | Logic tested; dialog not yet tried | 1 |
+|  | Line and character send delay, wait for prompt | No |  | 2 |
+|  | Anti-idle text | No | SSH keepalive exists | 2 |
+|  | Open links | Done | Always shows the real address first | 1 |
+|  | Keyword highlighting: words, regular expressions, colours | No |  | 2 |
+|  | Ad hoc highlighting from the toolbar | No |  | 2 |
+| Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
+|  | Graphical keymap editor | No | In SecureCRT: Windows | 2 |
+|  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
+| Logging | Session log to file, start on connect | Partly | No menu toggle | 2 |
+|  | Name substitution, daily rotation, pause and resume | No |  | 2 |
+|  | Custom text on connect, disconnect and each line | No |  | 2 |
+| Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
+|  | Quick Connect | Done |  | 1 |
+|  | Connect bar with autocomplete | Partly | Session search opens with Enter | 1 |
+|  | Open several sessions or a folder in tabs | Partly | Several sessions; not a folder | 2 |
+|  | Inherited folder settings | Done |  | 1 |
+|  | Edit several sessions at once | No |  | 2 |
+|  | Automatic sessions at start, reopen last sessions | No |  | 2 |
+|  | Snapshots: named groups with layout | No |  | 2 |
+|  | List of open sessions with filter and multi-select | No |  | 2 |
+|  | Session lock | No |  | 2 |
+|  | Automated logon (expect and send) | No |  | 2 |
+|  | Import and export, CSV import, conflict choices | No |  | 6 |
+|  | Import from SecureCRT | No |  | 6 |
+| Credentials | Reusable credential profiles | Done |  | 1 |
+|  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
+|  | 1Password | Partly | Tested with a simulated CLI only; not in SecureCRT | 3 |
+|  | Bitwarden, KeePassXC and others | No | Not in SecureCRT | 3 |
+|  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
+| Interface | Tabs with status | Done |  | 1 |
+|  | Split panes | Done |  | 1 |
+|  | Several windows | Partly | A tab cannot be moved between windows | 2 |
+|  | Tab groups, tile and cascade | No |  | 2 |
+|  | Command window: history, send to active, all or visible | No |  | 2 |
+|  | Button bar | No |  | 2 |
+|  | Command Manager | No |  | 2 |
+|  | Scratchpad | No | In SecureCRT: Windows | 2 |
+|  | Dark and light mode follow the system | Done |  | 1 |
+|  | Customise toolbar and menus, window transparency | No | In SecureCRT: Windows | 7 |
+|  | Danish and English interface | Done | Not in SecureCRT | 1 |
+| Automation | Python scripting | No |  | 5 |
+|  | VBScript, JScript, PerlScript, COM | No | In SecureCRT: Windows | 7 |
+|  | Script recorder and editor | No |  | 5 |
+|  | Command line: open a session or address | No |  | 2 |
+|  | Command line tools for transfer, shell and keys | No |  | 5 |
+| Transfer | SFTP tab, drag and drop | No |  | 5 |
+|  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |
+|  | TFTP server | No |  | 5 |
+|  | SCP; FTP, FTPS, WebDAV, S3 (SecureFX) | No |  | 5, 7 |
+| Printing | Print screen, selection, automatic and host-based | No |  | 7 |
+| Deployment | Installer for each platform | Partly | macOS disk image; Windows in progress | 8 |
+|  | MSI for Group Policy | No |  | 8 |
+|  | Choose the configuration folder | Partly | Through an environment variable | 8 |
+|  | Update check | No | Must be opt-in | 8 |
 
 ## Beyond SecureCRT (planned)
 

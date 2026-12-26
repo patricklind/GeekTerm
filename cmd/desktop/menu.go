@@ -1,0 +1,104 @@
+package main
+
+import (
+	"runtime"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// shortcut picks the key for the platform. Outside macOS a plain Ctrl+letter
+// belongs to the program in the terminal: Ctrl+C interrupts, Ctrl+R searches
+// the history. A menu shortcut would take the key before the terminal sees
+// it, so only Ctrl+Shift and keys that terminals leave alone are used there.
+// Punctuation does not work in menus on Windows; the page handles zoom.
+func shortcut(mac, other string) string {
+	if runtime.GOOS == "darwin" {
+		return mac
+	}
+	return other
+}
+
+func (d *desktop) menu() *application.Menu {
+	mac := runtime.GOOS == "darwin"
+	m := d.app.NewMenu()
+	if mac {
+		m.AddRole(application.AppMenu)
+	}
+	item := func(to *application.Menu, da, en, key string, do func()) {
+		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) { do() })
+		if key != "" {
+			it.SetAccelerator(key)
+		}
+	}
+	send := func(action string) func() {
+		return func() {
+			if w := d.app.Window.Current(); w != nil {
+				w.EmitEvent("menu", action)
+			} else {
+				d.newWindow() // macOS keeps running without windows
+			}
+		}
+	}
+
+	f := m.AddSubmenu(d.tr("Arkiv", "File"))
+	item(f, "Ny session…", "New Session…", shortcut("Cmd+N", "Ctrl+Shift+N"), send("new-session"))
+	item(f, "Hurtig forbindelse…", "Quick Connect…", shortcut("Cmd+K", "Ctrl+Shift+K"), send("quick"))
+	item(f, "Ny lokal terminal", "New Local Terminal", shortcut("Cmd+T", "Ctrl+Shift+T"), send("local"))
+	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow() })
+	f.AddSeparator()
+	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
+	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
+	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
+	f.AddSeparator()
+	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))
+	f.AddSeparator()
+	item(f, "Luk terminal", "Close Terminal", shortcut("Cmd+W", "Ctrl+Shift+W"), send("close"))
+	if !mac {
+		item(f, "Afslut", "Quit", "", d.app.Quit)
+	}
+
+	e := m.AddSubmenu(d.tr("Rediger", "Edit"))
+	if mac {
+		// The system's own items, so they also work in text fields.
+		for _, r := range []struct {
+			role   application.Role
+			en, da string
+		}{
+			{application.Undo, "Undo", "Fortryd"}, {application.Redo, "Redo", "Gentag"}, {application.Cut, "Cut", "Klip"},
+			{application.Copy, "Copy", "Kopiér"}, {application.Paste, "Paste", "Indsæt"}, {application.SelectAll, "Select All", "Vælg alt"},
+		} {
+			e.AddRole(r.role)
+			if it := e.FindByLabel(r.en); it != nil {
+				it.SetLabel(d.tr(r.da, r.en))
+			}
+		}
+	} else {
+		// Not the built-in items: their paste skips the check for commands
+		// that would run at once, and their copy does not see the terminal.
+		item(e, "Kopiér", "Copy", "Ctrl+Shift+C", send("copy"))
+		item(e, "Indsæt", "Paste", "Ctrl+Shift+V", send("paste"))
+	}
+
+	t := m.AddSubmenu("Terminal")
+	item(t, "Søg i terminal…", "Find in Terminal…", shortcut("Cmd+F", "Ctrl+Shift+F"), send("find"))
+	item(t, "Ryd skærm og historik", "Clear Screen and Scrollback", shortcut("Cmd+Shift+K", "Ctrl+Shift+L"), send("clear"))
+	item(t, "Forbind igen", "Reconnect", shortcut("Cmd+R", "Ctrl+Shift+R"), send("reconnect"))
+	t.AddSeparator()
+	item(t, "Del til højre", "Split Right", shortcut("Cmd+D", "Ctrl+Shift+D"), send("split-right"))
+	item(t, "Del nedad", "Split Down", shortcut("Cmd+Shift+D", "Ctrl+Shift+E"), send("split-down"))
+	item(t, "Næste rude", "Next Pane", shortcut("Cmd+]", "Ctrl+Shift+O"), send("next-pane"))
+
+	v := m.AddSubmenu(d.tr("Vis", "View"))
+	item(v, "Sessionsliste", "Session List", shortcut("Cmd+B", "Ctrl+Shift+B"), send("sidebar"))
+	item(v, "Søg i sessioner", "Search Sessions", shortcut("Cmd+P", "Ctrl+Shift+P"), send("search"))
+	v.AddSeparator()
+	item(v, "Næste fane", "Next Tab", shortcut("Cmd+Shift+]", "Ctrl+Page Down"), send("next-tab"))
+	item(v, "Forrige fane", "Previous Tab", shortcut("Cmd+Shift+[", "Ctrl+Page Up"), send("prev-tab"))
+	v.AddSeparator()
+	item(v, "Større tekst", "Larger Text", shortcut("Cmd+=", ""), send("zoom-in"))
+	item(v, "Mindre tekst", "Smaller Text", shortcut("Cmd+-", ""), send("zoom-out"))
+	if mac {
+		m.AddRole(application.WindowMenu)
+	}
+	return m
+}

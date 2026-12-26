@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/geekterm/geekterm/internal/credentials"
@@ -33,7 +34,22 @@ type Target struct {
 	Forwards         []string
 }
 
-func (t *Target) addr() string { return net.JoinHostPort(t.Host, strconv.Itoa(t.Port)) }
+// addr is in lower case because known_hosts is compared exactly. Otherwise a
+// changed key could look like a new host when the name is typed differently.
+// The zone of an IPv6 address is case-sensitive.
+func (t *Target) addr() string {
+	host, zone, scoped := strings.Cut(t.Host, "%")
+	host = strings.ToLower(host)
+	if scoped {
+		host += "%" + zone
+	}
+	return net.JoinHostPort(host, strconv.Itoa(t.Port))
+}
+
+// secretUser reports whether the user name must be fetched from a provider.
+func (t *Target) secretUser() bool {
+	return t.Username == "" && t.Profile != nil && t.Profile.Username == "" && t.Profile.UsernameRef != ""
+}
 
 type Dialer struct {
 	HostKeys *security.HostKeys
@@ -56,9 +72,12 @@ type sshConn struct {
 	sess    *ssh.Session
 	in      io.WriteCloser
 	out     io.Reader
+	down    chan error // the last client's transport error
 	cancel  context.CancelFunc
 	once    sync.Once
 }
+
+func (t *Target) timeout() time.Duration { return time.Duration(max(t.TimeoutSec, 1)) * time.Second }
 
 // SSH connects through hops (the target last) and opens an interactive shell.
 func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows int) (_ Conn, err error) {
@@ -79,10 +98,25 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 			return nil, err
 		}
 		c.clients = append(c.clients, cl)
+		// Nothing below takes a context, so cancelling closes the connection.
+		defer context.AfterFunc(ctx, func() { cl.Close() })()
 		go keepalive(life, cl, hops[i].KeepaliveSec)
 		via = cl
 	}
+	c.down = make(chan error, 1)
+	go func() { c.down <- via.Wait() }()
 	t := &hops[len(hops)-1]
+	// A device may accept the login and then never answer.
+	var late atomic.Bool
+	limit := time.AfterFunc(t.timeout(), func() { late.Store(true); via.Close() })
+	defer limit.Stop()
+	defer func() {
+		if err != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		} else if err != nil && late.Load() {
+			err = fmt.Errorf("connect to %s: %w", t.addr(), errTimeout)
+		}
+	}()
 	for _, s := range t.Forwards {
 		f, err := ParseForward(s)
 		if err != nil {
@@ -147,17 +181,24 @@ func (c *sshConn) Wait() string {
 	case errors.As(err, &ee):
 		return "exit status " + strconv.Itoa(ee.ExitStatus())
 	}
-	return "connection lost"
+	// No status. The transport tells a server that hung up from a lost network.
+	select {
+	case err = <-c.down:
+		if err != nil && !errors.Is(err, io.EOF) && !strings.HasPrefix(err.Error(), "ssh: disconnect") {
+			return "connection lost"
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+	return "closed by the remote host"
 }
 
 func (c *sshConn) Close() error {
 	c.once.Do(func() {
 		c.cancel()
-		if c.sess != nil {
-			c.sess.Close()
-		}
-		for i := len(c.clients) - 1; i >= 0; i-- {
-			c.clients[i].Close()
+		// The first hop owns the socket. Closing it first makes writes that
+		// are stuck in the others fail, where they would block a polite close.
+		for _, cl := range c.clients {
+			cl.Close()
 		}
 	})
 	return nil
@@ -185,7 +226,7 @@ func keepalive(ctx context.Context, c *ssh.Client, sec int) {
 			if err != nil {
 				return
 			}
-		case <-time.After(max(every, 15*time.Second)):
+		case <-time.After(max(3*every, 15*time.Second)):
 			c.Close() // unblocks Read, which reports the loss
 			return
 		}
@@ -205,8 +246,22 @@ func algorithms(legacy bool) ssh.Algorithms {
 }
 
 func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target) (*ssh.Client, error) {
+	// SSH wants the user name before it shows the host key. A name that comes
+	// from a provider is therefore fetched only after a separate handshake
+	// that ends once the key has been accepted.
+	if t.secretUser() {
+		if _, err := d.handshake(ctx, via, t, true); !errors.Is(err, errVerified) {
+			return nil, err
+		}
+	}
+	return d.handshake(ctx, via, t, false)
+}
+
+var errVerified = errors.New("host key accepted")
+
+func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, verifyOnly bool) (*ssh.Client, error) {
 	addr := t.addr()
-	timeout := time.Duration(max(t.TimeoutSec, 1)) * time.Second
+	timeout := t.timeout()
 	d.UI.Notice("Connecting to " + addr)
 
 	dctx, cancel := context.WithTimeout(ctx, timeout)
@@ -224,27 +279,36 @@ func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target) (*ssh.C
 	// Closing the socket is the only way to interrupt a handshake.
 	stop := context.AfterFunc(ctx, func() { nc.Close() })
 	defer stop()
-	// The timeout covers the network part of the handshake, not the time the
-	// user spends reading a prompt. A timer works for tunnelled connections
-	// too, which have no deadlines.
-	watchdog := time.AfterFunc(timeout, func() { nc.Close() })
-	defer watchdog.Stop()
+	// The limit covers waiting for the server, not the time the user spends
+	// reading a prompt. A timer works for tunnelled connections too, which
+	// have no deadlines.
+	w := &watchdog{limit: timeout}
+	w.timer = time.AfterFunc(timeout, func() { w.fired.Store(true); nc.Close() })
+	defer w.timer.Stop()
 
-	user, err := d.username(ctx, t, watchdog)
-	if err != nil {
-		nc.Close()
-		return nil, err
+	user := "geekterm"
+	if !verifyOnly {
+		if user, err = d.username(ctx, t, w); err != nil {
+			nc.Close()
+			return nil, err
+		}
 	}
 	alg := algorithms(t.LegacyAlgorithms)
-	a := &auth{d: d, ctx: ctx, t: t}
+	a := &auth{d: d, ctx: ctx, t: t, w: w}
 	defer a.close()
 	cfg := &ssh.ClientConfig{
 		User:              user,
 		Config:            ssh.Config{KeyExchanges: alg.KeyExchanges, Ciphers: alg.Ciphers, MACs: alg.MACs},
 		HostKeyAlgorithms: d.HostKeys.Prefer(addr, alg.HostKeys),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			watchdog.Stop()
-			return d.verify(ctx, addr, key)
+			if err := d.verify(ctx, addr, key, w); err != nil {
+				return err
+			}
+			w.extend(max(timeout, authLimit))
+			if verifyOnly {
+				return errVerified
+			}
+			return nil
 		},
 		BannerCallback: func(m string) error { d.UI.Notice(m); return nil },
 		Auth:           a.methods(),
@@ -255,8 +319,14 @@ func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target) (*ssh.C
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, errVerified) {
+			return nil, errVerified
+		}
 		if a.err != nil {
 			return nil, a.err
+		}
+		if w.fired.Load() {
+			return nil, fmt.Errorf("connect to %s: %w", addr, errTimeout)
 		}
 		var ne *ssh.AlgorithmNegotiationError
 		if errors.As(err, &ne) && !t.LegacyAlgorithms {
@@ -264,13 +334,43 @@ func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target) (*ssh.C
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
-	d.audit("ssh.connected", user+"@"+addr)
+	if t.secretUser() {
+		d.audit("ssh.connected", addr)
+	} else {
+		d.audit("ssh.connected", user+"@"+addr)
+	}
 	return ssh.NewClient(conn, chans, reqs), nil
 }
 
-var errHostKey = errors.New("host key was not accepted")
+var (
+	errHostKey   = errors.New("host key was not accepted")
+	errTimeout   = errors.New("the server did not answer in time")
+	errCancelled = errors.New("authentication cancelled")
+)
 
-func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey) error {
+// authLimit is how long a server may take to answer a login step. It is long
+// because approval on a phone or in an agent happens inside that step.
+var authLimit = 2 * time.Minute
+
+// watchdog closes a connection that keeps the user waiting.
+type watchdog struct {
+	timer *time.Timer
+	limit time.Duration
+	fired atomic.Bool
+}
+
+func (w *watchdog) extend(limit time.Duration) {
+	w.limit = limit
+	w.timer.Reset(limit)
+}
+
+// pause stops the clock while the user is asked; call the result to go on.
+func (w *watchdog) pause() func() {
+	w.timer.Stop()
+	return func() { w.timer.Reset(w.limit) }
+}
+
+func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey, w *watchdog) error {
 	v, old, err := d.HostKeys.Check(addr, key)
 	if err != nil {
 		return err
@@ -286,6 +386,7 @@ func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey) err
 		q.Kind, q.Recorded = "hostkey-changed", old
 		d.audit("hostkey.changed", addr+" "+q.Fingerprint)
 	}
+	defer w.pause()()
 	a, err := d.UI.Ask(ctx, q)
 	if err != nil {
 		return err
@@ -301,7 +402,7 @@ func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey) err
 	return d.HostKeys.Trust(addr, key)
 }
 
-func (d *Dialer) username(ctx context.Context, t *Target, w *time.Timer) (string, error) {
+func (d *Dialer) username(ctx context.Context, t *Target, w *watchdog) (string, error) {
 	if t.Username != "" {
 		return t.Username, nil
 	}
@@ -310,7 +411,7 @@ func (d *Dialer) username(ctx context.Context, t *Target, w *time.Timer) (string
 			return t.Profile.Username, nil
 		}
 		if t.Profile.UsernameRef != "" {
-			w.Stop()
+			defer w.pause()()
 			s, err := d.Secrets.Resolve(ctx, t.Profile.UsernameRef)
 			if err != nil {
 				return "", err
@@ -319,7 +420,7 @@ func (d *Dialer) username(ctx context.Context, t *Target, w *time.Timer) (string
 			return s.Reveal(), nil
 		}
 	}
-	w.Stop()
+	defer w.pause()()
 	a, err := d.UI.Ask(ctx, Question{Kind: "auth", Host: t.addr(), Text: "User name", Fields: []Field{{Label: "User name", Echo: true}}})
 	if err != nil {
 		return "", err
@@ -336,6 +437,7 @@ type auth struct {
 	d       *Dialer
 	ctx     context.Context
 	t       *Target
+	w       *watchdog
 	err     error // first provider failure, more useful than "unable to authenticate"
 	pwUsed  bool
 	otpUsed bool
@@ -371,6 +473,7 @@ func (a *auth) fail(err error) error {
 }
 
 func (a *auth) secret(ref string) (string, error) {
+	defer a.w.pause()()
 	s, err := a.d.Secrets.Resolve(a.ctx, ref)
 	if err != nil {
 		return "", a.fail(err)
@@ -380,12 +483,18 @@ func (a *auth) secret(ref string) (string, error) {
 }
 
 func (a *auth) ask(text string, f []Field) ([]string, error) {
+	// The library tries the next method after a refusal, which must not
+	// bring up another prompt.
+	if errors.Is(a.err, errCancelled) {
+		return nil, a.err
+	}
+	defer a.w.pause()()
 	r, err := a.d.UI.Ask(a.ctx, Question{Kind: "auth", Host: a.t.addr(), Text: text, Fields: f})
 	if err != nil {
 		return nil, err
 	}
 	if !r.OK || len(r.Values) != len(f) {
-		return nil, a.fail(errors.New("authentication cancelled"))
+		return nil, a.fail(errCancelled)
 	}
 	return r.Values, nil
 }
@@ -423,7 +532,23 @@ func (a *auth) signers() ([]ssh.Signer, error) {
 			}
 		}
 	}
+	if !a.t.LegacyAlgorithms {
+		for i, s := range out {
+			out[i] = withoutSHA1(s)
+		}
+	}
 	return out, nil
+}
+
+// withoutSHA1 keeps an RSA key from signing with SHA-1, which the library
+// would do for a server that does not say what it supports.
+func withoutSHA1(s ssh.Signer) ssh.Signer {
+	if as, ok := s.(ssh.AlgorithmSigner); ok && s.PublicKey().Type() == ssh.KeyAlgoRSA {
+		if m, err := ssh.NewSignerWithAlgorithms(as, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}); err == nil {
+			return m
+		}
+	}
+	return s
 }
 
 func expand(p string) string {
@@ -486,7 +611,7 @@ func (a *auth) password() (string, error) {
 
 var (
 	passwordPrompt = regexp.MustCompile(`(?i)password`)
-	otpPrompt      = regexp.MustCompile(`(?i)(one.?time|otp|verification|token|passcode|authenticator|\bcode\b)`)
+	otpPrompt      = regexp.MustCompile(`(?i)(one.?time|\b[th]?otp\b|verification code|passcode|authenticator|authentication code|2fa|^\W*(enter\s+)?(your\s+)?(token|code)\W*$)`)
 )
 
 // interactive answers what it safely can and asks the user for the rest. A

@@ -32,6 +32,7 @@ type Options struct {
 	Interactive map[string]string // prompt -> expected answer
 	Authorized  ssh.PublicKey
 	Listen      string
+	Mute        bool // accept the login, then never answer
 	Config      func(*ssh.ServerConfig)
 }
 
@@ -104,7 +105,7 @@ func Start(t testing.TB, o Options) *Server {
 			if err != nil {
 				return
 			}
-			go serve(c, cfg)
+			go serve(c, cfg, o.Mute)
 		}
 	}()
 	return s
@@ -112,7 +113,7 @@ func Start(t testing.TB, o Options) *Server {
 
 func (s *Server) Stop() { s.ln.Close() }
 
-func serve(nc net.Conn, cfg *ssh.ServerConfig) {
+func serve(nc net.Conn, cfg *ssh.ServerConfig, mute bool) {
 	defer nc.Close()
 	nc.SetDeadline(time.Now().Add(time.Minute))
 	conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
@@ -121,8 +122,11 @@ func serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	}
 	nc.SetDeadline(time.Time{})
 	defer conn.Close()
-	go ssh.DiscardRequests(reqs)
+	go forwards(conn, reqs)
 	for ch := range chans {
+		if mute {
+			continue
+		}
 		switch ch.ChannelType() {
 		case "session":
 			c, r, err := ch.Accept()
@@ -156,7 +160,50 @@ func serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	}
 }
 
-// shell understands: size, flood <bytes>, exit <code>; everything else echoes.
+// forwards implements remote forwarding.
+func forwards(conn *ssh.ServerConn, reqs <-chan *ssh.Request) {
+	for r := range reqs {
+		var m struct {
+			Host string
+			Port uint32
+		}
+		if r.Type != "tcpip-forward" || ssh.Unmarshal(r.Payload, &m) != nil {
+			r.Reply(false, nil)
+			continue
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort(m.Host, strconv.Itoa(int(m.Port))))
+		if err != nil {
+			r.Reply(false, nil)
+			continue
+		}
+		r.Reply(true, nil)
+		go func() { conn.Wait(); ln.Close() }()
+		go func() {
+			for {
+				in, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				c, cr, err := conn.OpenChannel("forwarded-tcpip", ssh.Marshal(struct {
+					Host  string
+					Port  uint32
+					OHost string
+					OPort uint32
+				}{m.Host, m.Port, "127.0.0.1", 1}))
+				if err != nil {
+					in.Close()
+					continue
+				}
+				go ssh.DiscardRequests(cr)
+				go func() { io.Copy(c, in); c.Close() }()
+				go func() { io.Copy(in, c); in.Close() }()
+			}
+		}()
+	}
+}
+
+// shell understands: size, flood <bytes>, exit <code>, and hangup, which
+// closes without a status; everything else echoes.
 func shell(c ssh.Channel, reqs <-chan *ssh.Request) {
 	defer c.Close()
 	size := make(chan [2]uint32, 16)
@@ -196,6 +243,8 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request) {
 			line = nil
 			num, _ := strconv.Atoi(arg)
 			switch cmd {
+			case "hangup":
+				return
 			case "size":
 				for len(size) > 0 {
 					cur = <-size

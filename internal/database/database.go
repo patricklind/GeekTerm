@@ -142,13 +142,18 @@ func (db *DB) migrate(ctx context.Context) error {
 
 // Backup writes a consistent copy to dst. dst must not exist.
 func (db *DB) Backup(ctx context.Context, dst string) error {
-	if _, err := os.Stat(dst); err == nil {
-		return fmt.Errorf("%s already exists", dst)
-	}
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", dst); err != nil {
+	// SQLite accepts an empty file and keeps its mode, so the copy is never
+	// readable by others, not even while it is being written.
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Chmod(dst, 0o600)
+	f.Close()
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", dst); err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 // Audit records a security-relevant event. Callers must not pass secrets.
