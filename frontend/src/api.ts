@@ -16,11 +16,16 @@ export interface Settings {
   legacyAlgorithms?: boolean;
   allowPlaintext?: boolean;
   forwards?: string[];
+  proxy?: string;
+  proxyCredentialId?: string;
+  proxyCommand?: string;
+  serial?: Serial;
 }
+export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
 export interface Item { id: string; folderId: string; name: string; host: string; protocol: string; favorite: boolean }
 export interface Session extends Item { description: string; tags: string[]; meta: Record<string, string>; settings: Settings }
-export interface Effective extends Required<Omit<Settings, "forwards">> { origin: Record<string, string> }
+export interface Effective extends Required<Omit<Settings, "forwards" | "serial">> { origin: Record<string, string> }
 export interface Tree { folders: Folder[]; rootCount: number; favorites: Item[]; recent: Item[] }
 export interface Profile {
   id: string; name: string; username: string; usernameRef: string; passwordRef: string; otpRef: string;
@@ -68,6 +73,7 @@ export const api = {
   savePreferences: (p: Preferences) => y<void>("SavePreferences", p),
   commands: () => y<Command[]>("Commands"),
   saveCommands: (c: Command[]) => y<void>("SaveCommands", c),
+  serialPorts: () => y<string[]>("SerialPorts"),
   hostKeys: () => y<HostKey[]>("HostKeys"),
   forgetHostKey: (h: string) => y<void>("ForgetHostKey", h),
   openURL: (u: string) => y<void>("OpenURL", u),

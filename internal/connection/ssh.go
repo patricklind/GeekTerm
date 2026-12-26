@@ -32,6 +32,11 @@ type Target struct {
 	LegacyAlgorithms bool
 	AgentForwarding  bool
 	Forwards         []string
+
+	// How the first server is reached. At most one is set.
+	Proxy        string // see ParseProxy
+	ProxyProfile *credentials.Profile
+	ProxyCommand string // see ParseCommand
 }
 
 // addr is in lower case because known_hosts is compared exactly. Otherwise a
@@ -257,19 +262,9 @@ var errVerified = errors.New("host key accepted")
 func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill func(), verifyOnly bool) (*ssh.Client, error) {
 	addr := t.addr()
 	timeout := t.timeout()
-	d.UI.Notice("Connecting to " + addr)
-
-	dctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	var nc net.Conn
-	var err error
-	if via == nil {
-		nc, err = (&net.Dialer{}).DialContext(dctx, "tcp", addr)
-	} else {
-		nc, err = via.DialContext(dctx, "tcp", addr)
-	}
+	nc, err := d.open(ctx, via, t)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, err
 	}
 	// Closing the socket is the only way to interrupt a handshake.
 	abort := func() {
@@ -335,6 +330,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
+	settle(nc)
 	if t.secretUser() {
 		d.audit("ssh.connected", addr)
 	} else {

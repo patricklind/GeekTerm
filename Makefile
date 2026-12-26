@@ -11,7 +11,7 @@ export CGO_LDFLAGS := -mmacosx-version-min=13.0
 
 WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
-.PHONY: all deps frontend app dmg windows windows-resources icon test test-go test-frontend bench vet
+.PHONY: all deps notices sbom scan frontend app dmg windows windows-resources icon test test-go test-frontend bench vet
 all: app
 
 deps:
@@ -21,14 +21,30 @@ frontend:
 	cd frontend && npm run build
 	@touch frontend/dist/.gitkeep
 
+# Licences of the libraries inside the program; the packages carry them.
+notices:
+	mkdir -p build
+	go run ./packaging/notices > build/THIRD-PARTY-LICENSES.txt
+
+# Bills of materials (CycloneDX), one for the core and one for the interface.
+sbom:
+	mkdir -p build
+	go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 app -json -licenses -main cmd/desktop -output build/GeekTerm-$(VERSION)-core.cdx.json .
+	cd frontend && npm sbom --sbom-format cyclonedx --omit=dev > ../build/GeekTerm-$(VERSION)-interface.cdx.json
+
+# Known vulnerabilities in code that the program really calls.
+scan:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+	cd frontend && npm audit --omit=dev
+
 # macOS application bundle for Apple silicon and Intel. Ad-hoc signed only;
 # distribution needs a Developer ID certificate and notarization.
-app: frontend
+app: frontend notices
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	for a in arm64 amd64; do CGO_ENABLED=1 GOARCH=$$a go build -trimpath -tags $(TAGS) -ldflags "$(LDFLAGS)" -o build/GeekTerm-$$a ./cmd/desktop || exit 1; done
 	lipo -create build/GeekTerm-arm64 build/GeekTerm-amd64 -output $(APP)/Contents/MacOS/GeekTerm
 	sed 's/@VERSION@/$(VERSION)/' packaging/macos/Info.plist > $(APP)/Contents/Info.plist
-	cp packaging/macos/GeekTerm.icns $(APP)/Contents/Resources/
+	cp packaging/macos/GeekTerm.icns LICENSE build/THIRD-PARTY-LICENSES.txt $(APP)/Contents/Resources/
 	mkdir -p $(STAGE)
 	ditto --noextattr --noqtn $(APP) $(STAGE)/GeekTerm.app
 	xattr -cr $(STAGE)/GeekTerm.app
@@ -47,7 +63,7 @@ dmg: app
 	hdiutil create -quiet -ov -volname GeekTerm -srcfolder $(STAGE)-dmg -format UDZO build/GeekTerm-$(VERSION).dmg
 
 # Windows programs for both architectures; they can be built on any system.
-windows: frontend windows-resources
+windows: frontend notices windows-resources
 	for a in amd64 arm64; do CGO_ENABLED=0 GOOS=windows GOARCH=$$a go build -trimpath -tags $(TAGS) -ldflags "$(LDFLAGS) -H windowsgui" -o build/windows/$$a/GeekTerm.exe ./cmd/desktop || exit 1; done
 
 # Icon, version and manifest. The Go linker picks up *_windows_<arch>.syso.

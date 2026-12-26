@@ -4,6 +4,8 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # new vulnerabilities appear without any change here
 permissions:
   contents: read
 concurrency:
@@ -22,6 +24,22 @@ jobs:
           v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
           test "v$v" = "$GITHUB_REF_NAME"
           grep -q "^## $v" CHANGELOG.md
+
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { GOOS: windows, CGO_ENABLED: 0 } # the Linux build needs system libraries
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - name: Known vulnerabilities
+        run: |
+          GOOS= go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+          cd frontend && npm audit --omit=dev --package-lock-only
 
   test:
     strategy:
@@ -56,9 +74,14 @@ jobs:
         with: { go-version-file: go.mod }
       - uses: actions/setup-node@v7
         with: { node-version: 26 }
-      - run: make deps dmg
+      - run: make deps dmg sbom scan
       - uses: actions/upload-artifact@v7
-        with: { name: GeekTerm-macos, path: build/*.dmg, if-no-files-found: error }
+        with:
+          name: GeekTerm-macos
+          if-no-files-found: error
+          path: |
+            build/*.dmg
+            build/*.cdx.json
 
   windows:
     needs: test
@@ -116,7 +139,7 @@ jobs:
   # The draft is only visible to maintainers until one of them publishes it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, macos, windows, start-on-arm]
+    needs: [version, scan, macos, windows, start-on-arm]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -127,7 +150,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir files
-          mv out/GeekTerm-macos/*.dmg out/GeekTerm-windows/*-setup.exe files/
+          mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe files/
           (cd files && sha256sum * > SHA256SUMS)
           v=${GITHUB_REF_NAME#v}
           awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md

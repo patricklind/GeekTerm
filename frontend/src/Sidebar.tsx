@@ -207,7 +207,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
                 onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => { e.preventDefault(); menu(e, r, i); }}>
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
                 {r.kind === "folder" && <Icon name="folder" />}
-                {r.kind === "session" && <Icon name={it?.protocol === "local" ? "terminal" : "server"} />}
+                {r.kind === "session" && <Icon name={it?.protocol === "local" || it?.protocol === "serial" ? "terminal" : "server"} />}
                 <span className="label">
                   <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
                   {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}

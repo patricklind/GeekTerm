@@ -321,3 +321,35 @@ func TestResizeDuringABlockedWrite(t *testing.T) {
 	c.cancel()
 	<-done
 }
+
+func TestProxyBehindAJumpHostIsRefused(t *testing.T) {
+	e, list := setup(t, 1)
+	proxy := "http://127.0.0.1:1"
+	for _, set := range []sessions.Settings{{Proxy: &proxy}, {ProxyCommand: "x"}} {
+		set.JumpHostID = &list[0].ID
+		s := &sessions.Session{Name: "t", Protocol: sessions.ProtocolSSH, Host: "h", Settings: set}
+		if err := e.Sessions.Save(context.Background(), s); err != nil {
+			t.Fatal(err)
+		}
+		c, done := e.start(s.ID)
+		if ev := c.until(t, "refusal", func(ev event) bool { return ev.State == "closed" }); !strings.Contains(ev.Text, "both a jump host and a proxy") {
+			t.Fatalf("%+v", ev)
+		}
+		c.cancel()
+		<-done
+	}
+}
+
+func TestMissingSerialPort(t *testing.T) {
+	e, _ := setup(t, 0)
+	s := &sessions.Session{Protocol: sessions.ProtocolSerial, Host: "/dev/cu.geekterm-none"}
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	if ev := c.until(t, "failure", func(ev event) bool { return ev.State == "closed" }); !ev.Error || !strings.Contains(ev.Text, s.Host) {
+		t.Fatalf("%+v", ev)
+	}
+	c.cancel()
+	<-done
+}

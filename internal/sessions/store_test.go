@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/database"
 )
 
@@ -247,5 +248,49 @@ func TestPlaintextIsNeverInheritedOrImplied(t *testing.T) {
 	x := &Session{Name: "ssh", Protocol: ProtocolSSH, Host: "10.0.0.1", Settings: Settings{AllowPlaintext: true}}
 	if err := st.Save(ctx, x); err != nil || x.Settings.AllowPlaintext {
 		t.Fatal("the permission survives a change of protocol", err)
+	}
+}
+
+func TestProxyLoginFollowsItsProxy(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	f := must(st.SaveFolder(ctx, Folder{Name: "Office", Settings: Settings{Proxy: p("socks5://office"), ProxyCredentialID: p("secret"), ProxyCommand: "x", Serial: &connection.Serial{}}}))(t)
+	if f.Settings.ProxyCommand != "" || f.Settings.Serial != nil {
+		t.Fatal("a folder can run a program", f.Settings)
+	}
+	for _, c := range []struct {
+		set              Settings
+		proxy, id, wants string
+	}{
+		{Settings{}, "socks5://office", "secret", ""},
+		{Settings{Proxy: p("http://other")}, "http://other", "", ""},
+		{Settings{Proxy: p("http://other"), ProxyCredentialID: p("own")}, "http://other", "own", ""},
+		{Settings{Proxy: p("")}, "", "", ""},
+		{Settings{ProxyCredentialID: p("stray")}, "socks5://office", "secret", ""},
+		{Settings{ProxyCommand: "nc %h %p"}, "", "", "nc %h %p"},
+	} {
+		s := &Session{Name: "a", Host: "h", Protocol: "ssh", FolderID: f.ID, Settings: c.set}
+		if err := st.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		e := must(st.Effective(ctx, s))(t)
+		if e.Proxy != c.proxy || e.ProxyCredentialID != c.id || e.ProxyCommand != c.wants {
+			t.Errorf("%+v: %+v", c, e)
+		}
+	}
+	for _, s := range []Settings{{Proxy: p("http://u:p@h")}, {ProxyCommand: "x %z"}, {ProxyCommand: "x", Proxy: p("http://h")}, {ProxyCommand: "x\r\ny"}} {
+		if st.Save(ctx, &Session{Name: "a", Host: "h", Protocol: "ssh", Settings: s}) == nil {
+			t.Errorf("accepted %+v", s)
+		}
+	}
+}
+
+func TestSerialSession(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	s := &Session{Protocol: "serial", Host: " COM3 ", Settings: Settings{ProxyCommand: "x"}}
+	if err := st.Save(ctx, s); err != nil || s.Name != "COM3" || s.Settings.Serial == nil || s.Settings.ProxyCommand != "" {
+		t.Fatal(s, err)
+	}
+	if st.Save(ctx, &Session{Protocol: "serial", Host: "/etc/passwd"}) == nil {
+		t.Fatal("accepted a file")
 	}
 }

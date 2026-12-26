@@ -19,6 +19,8 @@ const (
 	// Telnet and raw TCP send everything, passwords included, in the clear.
 	ProtocolTelnet = "telnet"
 	ProtocolTCP    = "tcp"
+	// Host is the name of the port.
+	ProtocolSerial = "serial"
 )
 
 // Plaintext reports whether a protocol has no encryption.
@@ -35,12 +37,20 @@ type Settings struct {
 	TermType          *string `json:"termType,omitempty"`
 	LogEnabled        *bool   `json:"logEnabled,omitempty"`
 	AgentForwarding   *bool   `json:"agentForwarding,omitempty"`
+	// Proxy is an address, or "" for none. Its login is inherited together
+	// with it, never alone: it must not reach another proxy.
+	Proxy             *string `json:"proxy,omitempty"`
+	ProxyCredentialID *string `json:"proxyCredentialId,omitempty"`
 
 	// These are deliberately not inherited: weakening or giving up the
-	// encryption and opening tunnels must be decided for each session.
+	// encryption, opening tunnels and running a program on this computer
+	// must be decided for each session.
 	LegacyAlgorithms bool     `json:"legacyAlgorithms,omitempty"`
 	AllowPlaintext   bool     `json:"allowPlaintext,omitempty"`
 	Forwards         []string `json:"forwards,omitempty"`
+	ProxyCommand     string   `json:"proxyCommand,omitempty"`
+
+	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
 }
 
 type Folder struct {
@@ -86,6 +96,9 @@ type Effective struct {
 	TermType          string            `json:"termType"`
 	LogEnabled        bool              `json:"logEnabled"`
 	AgentForwarding   bool              `json:"agentForwarding"`
+	Proxy             string            `json:"proxy"`
+	ProxyCredentialID string            `json:"proxyCredentialId"`
+	ProxyCommand      string            `json:"proxyCommand"`
 	LegacyAlgorithms  bool              `json:"legacyAlgorithms"`
 	Forwards          []string          `json:"forwards"`
 	Origin            map[string]string `json:"origin"`
@@ -121,6 +134,15 @@ func resolve(layers []layer) Effective {
 	pick(&e.TermType, e.Origin, "termType", layers, func(s *Settings) *string { return s.TermType })
 	pick(&e.LogEnabled, e.Origin, "logEnabled", layers, func(s *Settings) *bool { return s.LogEnabled })
 	pick(&e.AgentForwarding, e.Origin, "agentForwarding", layers, func(s *Settings) *bool { return s.AgentForwarding })
+	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
+	for i := range layers {
+		if s := &layers[i].s; s.Proxy != nil {
+			if s.ProxyCredentialID != nil {
+				e.ProxyCredentialID = *s.ProxyCredentialID
+			}
+			break
+		}
+	}
 	for i := range layers {
 		if s := &layers[i].s; s.Username != nil || s.CredentialID != nil {
 			e.ProfileFirst = s.Username == nil
@@ -160,6 +182,25 @@ func (s *Settings) validate() error {
 	if s.TermType != nil {
 		if err := cleanText("terminal type", *s.TermType, 64); err != nil {
 			return err
+		}
+	}
+	if s.Proxy != nil && *s.Proxy != "" {
+		if _, err := connection.ParseProxy(*s.Proxy); err != nil {
+			return err
+		}
+	}
+	if s.Proxy == nil || *s.Proxy == "" {
+		s.ProxyCredentialID = nil
+	}
+	if s.ProxyCommand != "" {
+		if err := cleanText("proxy command", s.ProxyCommand, 2048); err != nil {
+			return err
+		}
+		if _, err := connection.ParseCommand(s.ProxyCommand, "h", "1", "r"); err != nil {
+			return err
+		}
+		if s.Proxy != nil && *s.Proxy != "" {
+			return errors.New("choose either a proxy or a proxy command")
 		}
 	}
 	for _, f := range s.Forwards {
@@ -216,8 +257,17 @@ func (s *Session) validate() error {
 		if !Plaintext(s.Protocol) {
 			s.Settings.AllowPlaintext = false
 		}
+		s.Settings.Serial = nil
 	case ProtocolLocal:
-		s.Host = ""
+		s.Host, s.Settings.Serial, s.Settings.ProxyCommand = "", nil, ""
+	case ProtocolSerial:
+		s.Host, s.Settings.ProxyCommand = strings.TrimSpace(s.Host), ""
+		if s.Settings.Serial == nil {
+			s.Settings.Serial = &connection.Serial{}
+		}
+		if err := connection.CheckSerial(s.Host, *s.Settings.Serial); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unsupported protocol %q", s.Protocol)
 	}

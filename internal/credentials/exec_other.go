@@ -4,4 +4,5 @@ package credentials
 
 import "os/exec"
 
-func quiet(*exec.Cmd) {}
+// Quiet matters on Windows only.
+func Quiet(*exec.Cmd) {}

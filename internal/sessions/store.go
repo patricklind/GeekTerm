@@ -166,6 +166,7 @@ func (st *Store) SaveFolder(ctx context.Context, f Folder) (*Folder, error) {
 		return nil, err
 	}
 	f.Settings.LegacyAlgorithms, f.Settings.AllowPlaintext, f.Settings.Forwards = false, false, nil
+	f.Settings.ProxyCommand, f.Settings.Serial = "", nil
 	if err := f.Settings.validate(); err != nil {
 		return nil, err
 	}
@@ -408,6 +409,9 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 	}
 	e := resolve(layers)
 	e.LegacyAlgorithms, e.Forwards = s.Settings.LegacyAlgorithms, s.Settings.Forwards
+	if e.ProxyCommand = s.Settings.ProxyCommand; e.ProxyCommand != "" {
+		e.Proxy, e.ProxyCredentialID = "", "" // the session's own choice
+	}
 	// A folder's port is meant for SSH.
 	if Plaintext(s.Protocol) && s.Settings.Port == nil {
 		e.Port, e.Origin["port"] = 23, "default"

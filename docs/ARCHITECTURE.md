@@ -14,7 +14,7 @@
 | `cmd/desktop` | Windows, native menus, asset security headers, single instance |
 | `internal/app` | Services the interface may call |
 | `internal/terminal` | One terminal per stream: flow control, prompts, logging |
-| `internal/connection` | SSH, jump hosts, forwarding, agent, local shell |
+| `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store |

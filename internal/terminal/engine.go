@@ -395,6 +395,22 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 		c, err := connection.Local("xterm-256color", t.cols, t.rows)
 		return c, nil, err
 	}
+	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: t.e.Secrets, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
+	if s.Protocol == sessions.ProtocolSerial {
+		eff, err := t.e.Sessions.Effective(ctx, s)
+		if err != nil {
+			return nil, nil, err
+		}
+		line := connection.Serial{}
+		if s.Settings.Serial != nil {
+			line = *s.Settings.Serial
+		}
+		c, err := d.Serial(s.Host, line)
+		if err != nil {
+			return nil, nil, err
+		}
+		return c, t.opened(s, eff), nil
+	}
 	if sessions.Plaintext(s.Protocol) && !s.Settings.AllowPlaintext {
 		return nil, nil, errors.New("this protocol is not encrypted and must be allowed in the session's settings")
 	}
@@ -403,8 +419,12 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 		return nil, nil, err
 	}
 	var hops []connection.Target
-	for _, h := range route {
+	for i, h := range route {
 		e := h.Effective
+		// Only the first server is reached from this computer.
+		if i > 0 && (e.ProxyCommand != "" || (e.Proxy != "" && e.Origin["proxy"] == "session")) {
+			return nil, nil, fmt.Errorf("%s has both a jump host and a proxy; set the proxy on the first jump host", h.Session.Name)
+		}
 		tg := connection.Target{Name: h.Session.Name, Host: h.Session.Host, Port: e.Port, Username: e.Username,
 			KeepaliveSec: e.KeepaliveSec, TimeoutSec: e.ConnectTimeoutSec, LegacyAlgorithms: e.LegacyAlgorithms}
 		if e.CredentialID != "" {
@@ -415,13 +435,20 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 				tg.Username = ""
 			}
 		}
+		if i == 0 {
+			tg.Proxy, tg.ProxyCommand = e.Proxy, e.ProxyCommand
+			if e.ProxyCredentialID != "" {
+				if tg.ProxyProfile, err = t.e.Profiles.Get(ctx, e.ProxyCredentialID); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
 		hops = append(hops, tg)
 	}
 	last := &hops[len(hops)-1]
 	eff := route[len(route)-1].Effective
 	last.Forwards, last.AgentForwarding = eff.Forwards, eff.AgentForwarding
 
-	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: t.e.Secrets, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	var c connection.Conn
 	if sessions.Plaintext(s.Protocol) {
 		c, err = d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
@@ -431,18 +458,24 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return c, t.opened(s, eff), nil
+}
+
+// opened notes that a session is in use and starts its log, if it has one.
+func (t *term) opened(s *sessions.Session, eff sessions.Effective) *os.File {
 	if s.ID != "" {
-		t.e.Sessions.Touch(ctx, s.ID)
+		t.e.Sessions.Touch(t.ctx, s.ID)
 	}
-	var log *os.File
-	if eff.LogEnabled && t.e.LogDir != nil {
-		if log, err = openLog(t.e.LogDir(), s.Name); err != nil {
-			t.Notice("Session log: " + err.Error())
-		} else {
-			t.Notice("Logging to " + log.Name())
-		}
+	if !eff.LogEnabled || t.e.LogDir == nil {
+		return nil
 	}
-	return c, log, nil
+	log, err := openLog(t.e.LogDir(), s.Name)
+	if err != nil {
+		t.Notice("Session log: " + err.Error())
+		return nil
+	}
+	t.Notice("Logging to " + log.Name())
+	return log
 }
 
 // openLog creates a new file per connection. Session names are user data and

@@ -15,8 +15,10 @@
 ## Next: phase 2
 
 - [x] Telnet and raw TCP, off until allowed for a session
-- [ ] Serial, with real hardware
-- [ ] SOCKS, HTTP and command proxies
+- [x] Serial
+- [ ] Try serial with real hardware
+- [x] SOCKS, HTTP and command proxies
+- [ ] A list of named proxies
 - [x] Keyword highlighting
 - [ ] Log file names with substitutions, rotation, pause
 - [x] Button bar and command manager, with confirmation for risky commands

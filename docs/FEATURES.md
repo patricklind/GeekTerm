@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 23 done, 22 partly, 62 not started, of 107.
+Status: 23 done, 24 partly, 60 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Status: 23 done, 22 partly, 62 not started, of 107.
 |  | Run a command instead of a shell on connect | No |  | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | No |  | 7 |
-|  | Serial ports | No |  | 2 |
+|  | Serial ports | Partly | Speed, data bits, parity, stop bits and break. No flow control; tested with a simulated line, not with hardware | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | Done | Off until allowed for each session | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
@@ -43,7 +43,7 @@ Status: 23 done, 22 partly, 62 not started, of 107.
 |  | Remote forwarding | Done | Tested against the simulated server and tried against OpenSSH | 1 |
 |  | X11 forwarding | No |  | 7 |
 |  | Jump hosts (dependent sessions) | Done | Up to 8, with loop detection | 1 |
-|  | Named firewall/proxy configurations | No |  | 2 |
+|  | Named firewall/proxy configurations | Partly | SOCKS4, SOCKS5, HTTP and HTTPS proxies per folder or session, and a proxy command per session. No list of named proxies | 2 |
 |  | FIPS mode | No |  | 7 |
 | Terminal | Xterm, VT100/102/220, Linux | Partly | Provided by xterm.js; no vttest run yet | 2 |
 |  | VT320, ANSI, SCO ANSI, TVI 910/925, Wyse 50/60 | No |  | 2, 7 |

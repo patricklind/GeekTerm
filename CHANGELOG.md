@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Connections through a proxy: SOCKS5, SOCKS4, HTTP and HTTPS, set on a folder or a session, with a login from a credential profile or asked for when the proxy wants one.
+- A proxy command for a single session. It runs without a shell and is never inherited.
+- Serial console with speed, data bits, parity, stop bits and break.
+- The packages carry the licences of the libraries they contain.
+- Known vulnerabilities are looked for in every build and once a week, and a release has a list of its components (SBOM, CycloneDX).
+
 ## 0.1.0
 
 First working version: SSH2, local shell, session manager, credential profiles (1Password, keychain, agent, key file), host key verification, jump hosts, port forwarding, tabs, split panes, session logs, Danish and English.
