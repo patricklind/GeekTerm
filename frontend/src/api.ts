@@ -33,10 +33,13 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[] }
+export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect" }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
+export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
+export interface Preview { id: string; source: string; name: string; sessions: number; folders: number; existing: number; profiles: string[]; keys: string[]; columns: string[]; left: Left[] }
+export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
 export interface HostKey { host: string; type: string; fingerprint: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string }
 
@@ -45,6 +48,7 @@ const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promi
 const s = bind("SessionService");
 const c = bind("CredentialService");
 const y = bind("SystemService");
+const w = bind("WorkspaceService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -58,6 +62,9 @@ export const api = {
   cloneSession: (id: string) => s<Session>("Clone", id),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
+  readImport: (openSSH: boolean) => s<Preview | null>("ReadImport", openSSH),
+  import: (id: string, c: Choices) => s<number>("Import", id, c),
+  export: (folder: string) => s<string>("Export", folder),
 
   profiles: () => c<Profile[]>("List"),
   saveProfile: (p: Profile) => c<Profile>("Save", p),
@@ -78,6 +85,8 @@ export const api = {
   forgetHostKey: (h: string) => y<void>("ForgetHostKey", h),
   openURL: (u: string) => y<void>("OpenURL", u),
   pickKeyFile: () => y<string>("PickKeyFile"),
+  takeLayout: () => w<string>("Take"),
+  saveLayout: (json: string) => w<void>("Save", json),
   backup: () => y<string>("Backup"),
 };
 

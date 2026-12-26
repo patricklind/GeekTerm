@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Import from OpenSSH, from a table (CSV) and from GeekTerm's own files, with a preview that lists what does not come along. Imported sessions get a folder of their own, and never bring along permissions such as old algorithms, unencrypted connections, port forwards or programs to run.
+- Export of all sessions or a folder, without passwords, references or proxy commands.
+- Tabs, panes and windows come back at the next start, waiting for Enter, or connected if you choose that. Nothing that was typed is kept or repeated.
+- A connection that is lost because of the network is made again by itself, with longer and longer pauses. A refused login is never repeated.
+- Sessions with the same name that start at the same moment each get their own log.
 - Connections through a proxy: SOCKS5, SOCKS4, HTTP and HTTPS, set on a folder or a session, with a login from a credential profile or asked for when the proxy wants one.
 - A proxy command for a single session. It runs without a shell and is never inherited.
 - Serial console with speed, data bits, parity, stop bits and break.

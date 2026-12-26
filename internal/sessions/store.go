@@ -157,17 +157,22 @@ func (st *Store) ancestors(ctx context.Context, id string) ([]Folder, error) {
 	return out, nil
 }
 
-func (st *Store) SaveFolder(ctx context.Context, f Folder) (*Folder, error) {
+// check tidies a folder and drops what only a session may decide.
+func (f *Folder) check() error {
 	f.Name = strings.TrimSpace(f.Name)
 	if f.Name == "" {
-		return nil, errors.New("name is required")
+		return errors.New("name is required")
 	}
 	if err := cleanText("name", f.Name, 256); err != nil {
-		return nil, err
+		return err
 	}
 	f.Settings.LegacyAlgorithms, f.Settings.AllowPlaintext, f.Settings.Forwards = false, false, nil
 	f.Settings.ProxyCommand, f.Settings.Serial = "", nil
-	if err := f.Settings.validate(); err != nil {
+	return f.Settings.validate()
+}
+
+func (st *Store) SaveFolder(ctx context.Context, f Folder) (*Folder, error) {
+	if err := f.check(); err != nil {
 		return nil, err
 	}
 	chain, err := st.ancestors(ctx, f.ParentID)
@@ -182,7 +187,7 @@ func (st *Store) SaveFolder(ctx context.Context, f Folder) (*Folder, error) {
 	now := time.Now().Unix()
 	if f.ID == "" {
 		f.ID = uuid.NewString()
-		_, err = st.db.ExecContext(ctx, "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)", f.ID, null(f.ParentID), f.Name, js(f.Settings), now, now)
+		_, err = st.db.ExecContext(ctx, insertFolder, f.ID, null(f.ParentID), f.Name, js(f.Settings), now, now)
 		return &f, err
 	}
 	res, err := st.db.ExecContext(ctx, "UPDATE folders SET parent_id=?,name=?,settings=?,updated_at=? WHERE id=?", null(f.ParentID), f.Name, js(f.Settings), now, f.ID)
@@ -273,17 +278,29 @@ func (st *Store) Save(ctx context.Context, list ...*Session) error {
 			return err
 		}
 	}
+	return st.insert(ctx, nil, list)
+}
+
+const insertFolder = "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)"
+
+// insert writes checked folders and sessions in one transaction.
+func (st *Store) insert(ctx context.Context, folders []Folder, list []*Session) error {
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	now := time.Now().Unix()
+	for _, f := range folders {
+		if _, err := tx.ExecContext(ctx, insertFolder, f.ID, null(f.ParentID), f.Name, js(f.Settings), now, now); err != nil {
+			return err
+		}
+	}
 	stmt, err := tx.PrepareContext(ctx, upsert)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	now := time.Now().Unix()
 	for _, s := range list {
 		if s.ID == "" {
 			s.ID = uuid.NewString()
@@ -306,6 +323,109 @@ func (st *Store) Save(ctx context.Context, list ...*Session) error {
 		st.index[s.ID] = newEntry(s)
 	}
 	return nil
+}
+
+// All returns every session.
+func (st *Store) All(ctx context.Context) ([]*Session, error) {
+	rows, err := st.db.QueryContext(ctx, "SELECT "+sessionCols+" FROM sessions ORDER BY name COLLATE NOCASE, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Session
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func identity(name, protocol, host string) string {
+	return strings.ToLower(name + "\x00" + protocol + "\x00" + host)
+}
+
+// Known returns a test for sessions with a name, protocol and host that are
+// already here. It compares with the sessions as they are now.
+func (st *Store) Known() func(*Session) bool {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	have := make(map[string]bool, len(st.index))
+	for _, e := range st.index {
+		have[identity(e.Name, e.Protocol, e.Host)] = true
+	}
+	return func(s *Session) bool { return have[identity(s.Name, s.Protocol, s.Host)] }
+}
+
+const maxDepth = 32
+
+// Import adds folders and sessions below a new folder, all or nothing. Every
+// ID is replaced, and references are followed only within the lists, so
+// nothing that exists is changed or pointed at. Logins must be real IDs.
+func (st *Store) Import(ctx context.Context, name string, folders []Folder, list []*Session) error {
+	root := Folder{ID: uuid.NewString(), Name: name}
+	if err := root.check(); err != nil {
+		return err
+	}
+	ids, parent, jumps := map[string]string{}, map[string]string{}, map[string]string{}
+	for _, f := range folders {
+		if ids[f.ID] != "" {
+			return errors.New("two folders in the file have the same id")
+		}
+		ids[f.ID], parent[f.ID] = uuid.NewString(), f.ParentID
+	}
+	for _, s := range list {
+		if jumps[s.ID] != "" {
+			return errors.New("two sessions in the file have the same id")
+		}
+		jumps[s.ID] = uuid.NewString()
+	}
+	in := func(id string) string {
+		if n := ids[id]; n != "" {
+			return n
+		}
+		return root.ID
+	}
+	jump := func(s *Settings) {
+		if j := s.JumpHostID; j != nil && *j != "" {
+			s.JumpHostID = nil
+			if n := jumps[*j]; n != "" {
+				s.JumpHostID = &n
+			}
+		}
+	}
+	add := []Folder{root}
+	// Parents first, as the database checks them.
+	level := map[int][]Folder{}
+	for _, f := range folders {
+		depth := 0
+		for at := f.ParentID; ids[at] != ""; at = parent[at] {
+			if depth++; depth >= maxDepth {
+				return errors.New("the folders are nested too deeply")
+			}
+		}
+		f.ID, f.ParentID = ids[f.ID], in(f.ParentID)
+		jump(&f.Settings)
+		if err := f.check(); err != nil {
+			return err
+		}
+		level[depth] = append(level[depth], f)
+	}
+	for i := range maxDepth {
+		add = append(add, level[i]...)
+	}
+	for _, s := range list {
+		if err := s.validate(); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+		s.ID, s.FolderID = jumps[s.ID], in(s.FolderID)
+		if jump(&s.Settings); s.Settings.JumpHostID != nil && *s.Settings.JumpHostID == s.ID {
+			s.Settings.JumpHostID = nil
+		}
+	}
+	return st.insert(ctx, add, list)
 }
 
 func (st *Store) each(ctx context.Context, ids []string, query string, args func(id string) []any) error {

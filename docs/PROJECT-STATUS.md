@@ -1,12 +1,12 @@
 # Project status
 
-Updated 2026-12-26, version 0.1.0.
+Updated 2026-12-27, version 0.1.0.
 
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Research, feature list, technology check, security design | Done |
 | 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS; on Windows it starts, but only the build server has run it; remaining items in the tracker |
-| 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, serial (no hardware test yet), proxies, highlighting and commands built; the rest not started |
+| 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, serial (no hardware test yet), proxies, highlighting, commands, restored layouts, reconnection, import and export built; the rest not started |
 | 3 | Credential providers | 1Password, keychain and agent built; the rest not started |
 | 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
 | 5 | Scripting, automation, file transfer, configuration management | Not started |
@@ -31,4 +31,12 @@ Updated 2026-12-26, version 0.1.0.
 | Index 100,000 sessions at start | 165 ms |
 | 200 simulated sessions, 1 MB each, in one process | 239 ms |
 | 30 MB of output over SSH, drawn in the application | 2.5 s |
+| The application with 10, 25, 50 and 100 connected SSH tabs, memory of all its processes | about 300, 500, 810 and 1,470 MB; 145 MB of core and web view with one tab |
+| From start until 100 restored tabs are connected | under 10 s |
+| The core alone, 10 to 100 SSH sessions to a simulated server, 3 runs: all connected | 7–38 ms |
+| – memory per session, including the simulated server | 270–320 kB |
+| – command to answer while the others are open, median / 95 % | 57–80 µs / 91–203 µs |
+| – all sessions sending at once | 355–1,724 MB/s; varies with what else the computer does |
 | Resident memory after that, 100,000 sessions loaded | about 200 MB core, 375 MB web view |
+
+The core numbers come from `make bench`. The numbers for the application were read with `footprint` on 2026-12-27, with a test server on the same computer and empty terminals.

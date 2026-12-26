@@ -136,12 +136,12 @@ func (c *plainConn) Wait() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.lostErr != nil {
-		return "connection lost"
+		return Lost
 	}
 	if c.hops.down != nil {
 		select {
 		case <-c.hops.down: // the jump host went away, not the target
-			return "connection lost"
+			return Lost
 		case <-time.After(200 * time.Millisecond):
 		}
 	}

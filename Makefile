@@ -90,3 +90,4 @@ test-frontend:
 test: vet test-go test-frontend
 bench:
 	go test -run xxx -bench . ./internal/sessions
+	GEEKTERM_SCALE=1 go test -count=1 -run TestScale -v ./internal/terminal

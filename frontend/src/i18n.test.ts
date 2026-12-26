@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { setLanguage, terr } from "./i18n";
+import { setLanguage, t, terr } from "./i18n";
 
 test("errors from the core are translated with their values", () => {
   globalThis.document ??= { documentElement: {} } as Document;
@@ -13,4 +13,13 @@ test("errors from the core are translated with their values", () => {
   expect(terr("something new")).toBe("something new");
   setLanguage("en");
   expect(terr("name is required")).toBe("name is required");
+});
+
+test("every text in the interface has a Danish translation", () => {
+  setLanguage("da");
+  const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const same = new Set(["Session", "Port", "Find", "Protocol", "Agent", "Proxy", "Send", "Send Break", "Tags"]);
+  const missing = Object.entries(files).filter(([f]) => !f.includes(".test.") && !f.includes("i18n")).flatMap(([, s]) => [...s.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])).filter((k) => t(k) === k && !same.has(k));
+  expect(new Set(missing)).toEqual(new Set());
+  setLanguage("en");
 });

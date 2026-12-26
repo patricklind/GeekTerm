@@ -3,6 +3,7 @@ package connection
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/geekterm/geekterm/internal/credentials"
@@ -14,6 +15,22 @@ type Conn interface {
 	Resize(cols, rows int) error
 	// Wait reports how the remote side ended, once Read has returned EOF.
 	Wait() string
+}
+
+// Lost is what Wait reports when the network, not the remote side, ended it.
+const Lost = "connection lost"
+
+// early marks a failure from before anything was used to log in.
+type early struct{ error }
+
+func (e early) Unwrap() error { return e.error }
+
+// Unreachable reports whether a failed attempt may be repeated by itself: the
+// host did not answer. Anything after that point is excluded, as repeating a
+// refused login can lock an account.
+func Unreachable(err error) bool {
+	var e early
+	return errors.As(err, &e)
 }
 
 // Question asks the user something. Exactly one of the kinds applies.

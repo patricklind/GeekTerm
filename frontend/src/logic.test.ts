@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, remove, runsOnPaste, setRatio, showHidden, split, type Layout } from "./logic";
+import { cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -61,4 +61,29 @@ test("the cursor stays on its session when the list changes", () => {
 
 test("hidden characters are shown", () => {
   expect(showHidden("a\u202eb\u200bæ")).toBe("a‹U+202E›b‹U+200B›æ");
+});
+
+test("tabs survive a restart, and a damaged layout does no harm", () => {
+  let n = 0;
+  const uid = () => `n${++n}`;
+  const pane = (spec: any) => ({ spec, title: "T", detail: "", plain: false, term: "live object", state: "connected" });
+  const layout: Layout = { dir: "row", ratio: 0.3, a: { pane: "p1" }, b: { pane: "p2" } };
+  const json = saveLayout({ current: "p3", tabs: [{ id: "p1", layout, focus: "p2" }, { id: "p3", layout: { pane: "p3" }, focus: "p3" }],
+    panes: { p1: pane({ sessionId: "a" }), p2: pane({ local: true }), p3: pane({ quick: { host: "h", port: 0, user: "u" } }), gone: pane({ local: true }) } });
+  expect(json).not.toContain("live object");
+  const s = readLayout(json, uid);
+  expect(s.tabs).toEqual([{ id: "n1", layout: { ...layout, a: { pane: "n1" }, b: { pane: "n2" } }, focus: "n2" }, { id: "n3", layout: { pane: "n3" }, focus: "n3" }]);
+  expect(s.current).toBe("n3");
+  expect(s.panes.n3.spec).toEqual({ quick: { host: "h", port: 0, user: "u" } });
+  const p = { p: { spec: { local: true } } };
+  for (const bad of ["", "null", "5", "[]", '{"tabs":5}', '{"tabs":[null,{}]}', JSON.stringify({ tabs: [{ layout: { pane: "x" } }, { layout: { pane: "__proto__" } }], panes: p })]) expect(readLayout(bad, uid).tabs).toEqual([]);
+  // One pane of two is unknown; the same pane is used twice.
+  const half = readLayout(JSON.stringify({ tabs: [{ layout: { dir: "col", ratio: 9, a: { pane: "p" }, b: { pane: "x" } } }, { layout: { pane: "p" } }], panes: p }), uid);
+  expect(half.tabs).toHaveLength(1);
+  expect("pane" in half.tabs[0].layout).toBe(true);
+});
+
+test("attempts to reconnect get further apart", () => {
+  expect([0, 1, 5, 6, 99].map((x) => retryDelay(x, 0))).toEqual([1, 2, 30, 60, 60]);
+  expect(retryDelay(0, 1)).toBeCloseTo(1.3);
 });

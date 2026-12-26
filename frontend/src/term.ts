@@ -9,7 +9,7 @@ import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Preferences } from "./api";
 import { t, terr } from "./i18n";
 import { Highlighter } from "./highlight";
-import { asksSecret, cleanPaste, keystrokes, runsOnPaste, type Quick } from "./logic";
+import { asksSecret, cleanPaste, keystrokes, MAX_RETRIES, retryDelay, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
@@ -60,9 +60,12 @@ export class Term {
   private marks: Highlighter;
   private gone = false;
   private ackTimer = 0;
+  private up = 0; // when the connection was made, 0 when there is none
+  private tries = 0;
+  private retryTimer = 0;
   private observer: ResizeObserver;
 
-  constructor(readonly spec: Spec, private prefs: Preferences, isDark: boolean, private hooks: Hooks) {
+  constructor(readonly spec: Spec, private prefs: Preferences, isDark: boolean, private hooks: Hooks, private idle = false) {
     this.el.className = "xt";
     this.xterm = new Terminal({
       allowProposedApi: true, cursorBlink: true, ...this.look(prefs, isDark),
@@ -102,6 +105,7 @@ export class Term {
 
   apply(p: Preferences, isDark: boolean) {
     this.prefs = p;
+    if (!p.reconnect) this.stopRetry();
     Object.assign(this.xterm.options, this.look(p, isDark));
     this.marks.refresh(isDark ? dark : light);
     this.fit();
@@ -113,7 +117,8 @@ export class Term {
       this.opened = true;
       this.xterm.open(this.el);
       this.fit();
-      this.connect();
+      if (this.idle) this.note(t("Press Enter to connect"));
+      else this.connect();
     }
   }
 
@@ -143,6 +148,9 @@ export class Term {
 
   connect() {
     if (this.stream) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = 0;
+    this.up = 0;
     const st = (this.stream = Stream("terminal"));
     st.binaryType = "arraybuffer";
     this.unacked = 0;
@@ -160,15 +168,24 @@ export class Term {
       if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
       else if (m.type === "state") {
-        if (m.state === "closed") this.ended(m.text, m.error);
-        else this.set(m.state);
+        if (m.state === "closed") this.ended(m.text, m.error, m.retry);
+        else {
+          if (m.state === "connected") this.up = performance.now();
+          this.set(m.state);
+        }
       }
     };
     st.onclose = () => { if (this.stream === st) this.ended("", false); };
   }
 
-  private ended(text: string, error: boolean) {
+  private ended(text: string, error: boolean, retry = false) {
     const st = this.stream;
+    // One that has just been made and is lost again counts as another failure.
+    if (this.up && performance.now() - this.up > 30_000) this.tries = 0;
+    // Only what was connected comes back by itself, and only when the network
+    // was the reason: never after a refused login or a logout.
+    const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < MAX_RETRIES;
+    if (!again) this.tries = 0;
     this.stream = null;
     st?.close();
     this.set("closed");
@@ -176,8 +193,22 @@ export class Term {
     this.xterm.write("", () => {
       this.resetModes();
       this.note(`${t("Disconnected")}${text ? `: ${terr(text)}` : ""}`, error ? 31 : 33);
-      this.note(t("Press Enter to reconnect"));
+      if (again && !this.stream && !this.gone) this.retry();
+      else this.note(t("Press Enter to reconnect"));
     });
+  }
+
+  private retry() {
+    const wait = retryDelay(this.tries++);
+    this.note(t("Reconnecting in {n} s. Press Enter to do it now, or Esc to stop.", { n: Math.round(wait) }));
+    clearTimeout(this.retryTimer);
+    this.retryTimer = window.setTimeout(() => this.connect(), wait * 1000);
+  }
+  private stopRetry() {
+    if (!this.retryTimer) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = this.tries = 0;
+    this.note(t("Press Enter to reconnect"));
   }
 
   /** Undoes what a program that was cut off left switched on. */
@@ -224,6 +255,7 @@ export class Term {
   private input(b: Uint8Array, text: string) {
     if (this.state === "closed") {
       if (text === "\r") this.connect();
+      else if (text === "\x1b" || text === "\x03") this.stopRetry();
     } else this.frame(DATA, b);
   }
   reply(id: number, ok: boolean, values: string[] = []) { this.control({ type: "reply", id, ok, values }); }
@@ -269,6 +301,7 @@ export class Term {
   copy() { if (this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection()); }
 
   reconnect() {
+    this.tries = 0;
     const st = this.stream;
     this.stream = null;
     st?.close();
@@ -286,6 +319,7 @@ export class Term {
     st?.close();
     this.observer.disconnect();
     clearTimeout(this.ackTimer);
+    clearTimeout(this.retryTimer);
     this.dropGL();
     this.marks.dispose();
     this.xterm.dispose();

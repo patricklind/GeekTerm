@@ -1,0 +1,486 @@
+package transfer
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/database"
+	"github.com/geekterm/geekterm/internal/sessions"
+)
+
+func stores(t testing.TB) (*sessions.Store, *credentials.Store) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st, err := sessions.NewStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, credentials.NewStore(db, credentials.NewRegistry(credentials.OnePassword{}))
+}
+
+func write(t testing.TB, path, text string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func home(t testing.TB) string {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	return h
+}
+
+func find(t testing.TB, p *Plan, name string) *sessions.Session {
+	t.Helper()
+	for _, s := range p.Sessions {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("no session %q", name)
+	return nil
+}
+
+func has(p *Plan, what, name string) bool {
+	for _, l := range p.Left {
+		for _, x := range l.Items {
+			if l.What == what && x.Name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestOpenSSH(t *testing.T) {
+	h := home(t)
+	write(t, filepath.Join(h, ".ssh", "lab_key"), "key")
+	write(t, filepath.Join(h, ".ssh", "conf.d", "lab.conf"), "Host lab-*\n  User lab\n  IdentityFile ~/.ssh/lab_key\nHost lab-sw1\n  HostName 10.0.0.1\n")
+	marker := filepath.Join(h, "ran")
+	src := `# comment
+Include conf.d/*.conf
+Host core "edge" !never
+  HostName=%h.example.net
+  Port 2222
+  ProxyJump admin@bastion:2200,mid
+  LocalForward 8080 localhost:80
+  ServerAliveInterval 1m
+Host old
+  KexAlgorithms +diffie-hellman-group1-sha1
+  ForwardAgent yes
+  RemoteCommand show version
+  Port 23x
+Host classic
+  ProxyCommand ssh -q -W %h:%p bastion
+Host custom
+  ProxyCommand nc -X 5 %h %p # with secret
+  IdentityFile ~/.ssh/none
+Match exec "touch ` + marker + `"
+  User hacked
+Host loop1
+  ProxyJump loop2
+Host loop2
+  ProxyJump loop1
+Host bad;name
+Host *
+  User first
+  User second
+  ProxyJump none
+  IdentityAgent "~/agent dir/agent.sock"
+`
+	path := write(t, filepath.Join(h, ".ssh", "config"), src)
+	p, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := find(t, p, "core")
+	if core.Host != "core.example.net" || *core.Settings.Port != 2222 || *core.Settings.Username != "first" || *core.Settings.KeepaliveSec != 60 {
+		t.Fatalf("%+v", core)
+	}
+	byID := map[string]*sessions.Session{}
+	for _, s := range p.Sessions {
+		byID[s.ID] = s
+	}
+	mid := byID[*core.Settings.JumpHostID]
+	if mid.Host != "mid" || mid.Settings.JumpHostID == nil {
+		t.Fatalf("%+v", mid)
+	}
+	if b := byID[*mid.Settings.JumpHostID]; b.Host != "bastion" || *b.Settings.Port != 2200 || *b.Settings.Username != "admin" {
+		t.Fatalf("%+v", b)
+	}
+	if e := find(t, p, "edge"); *e.Settings.JumpHostID != mid.ID {
+		t.Error("the same route was made twice")
+	}
+	if s := find(t, p, "lab-sw1"); s.Host != "10.0.0.1" || *s.Settings.Username != "lab" || p.logins[s.ID].key != filepath.Join(h, ".ssh", "lab_key") || p.logins[s.ID].agent != filepath.Join(h, "agent dir", "agent.sock") {
+		t.Fatalf("%+v %+v", s, p.logins[s.ID])
+	}
+	if s := find(t, p, "classic"); s.Settings.JumpHostID == nil || byID[*s.Settings.JumpHostID].Host != "bastion" {
+		t.Error("ssh -W is a jump host")
+	}
+	old := find(t, p, "old")
+	if old.Settings.LegacyAlgorithms || old.Settings.AgentForwarding != nil || len(core.Settings.Forwards) > 0 || find(t, p, "custom").Settings.ProxyCommand != "" {
+		t.Error("consent came from a file")
+	}
+	for what, name := range map[string]string{NoLegacy: "old", NoAgent: "old", NoForwards: "core", NoCommand: "custom", NoKey: "custom", NoOption: "remotecommand", NoRow: "bad;name", NoJump: "loop2"} {
+		if !has(p, what, name) {
+			t.Errorf("%s for %s is not listed: %+v", what, name, p.Left)
+		}
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("Match exec ran a program")
+	}
+	if b, _ := os.ReadFile(path); string(b) != src {
+		t.Error("the source was changed")
+	}
+
+	st, prof := stores(t)
+	ctx := context.Background()
+	v, err := p.Preview(ctx, st, prof)
+	if err != nil || len(v.Keys) != 2 || v.Existing != 0 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	n, err := p.Apply(ctx, st, prof, Choices{Keys: true})
+	if err != nil || n != len(p.Sessions) {
+		t.Fatal(n, err)
+	}
+	if l, _ := prof.List(ctx); len(l) != 2 {
+		t.Fatalf("%+v", l)
+	}
+	got := st.Search("core", 5)[0]
+	s, _ := st.Get(ctx, got.ID)
+	hops, err := st.Route(ctx, s)
+	if err != nil || len(hops) != 3 || hops[0].Session.Host != "bastion" || hops[2].Effective.Port != 2222 {
+		t.Fatalf("%+v %v", hops, err)
+	}
+	// Again: everything is known now.
+	if v, _ := p.Preview(ctx, st, prof); v.Existing != n {
+		t.Fatalf("%d of %d known", v.Existing, n)
+	}
+	if _, err := p.Apply(ctx, st, prof, Choices{SkipExisting: true}); err == nil {
+		t.Error("imported twice")
+	}
+}
+
+func TestOpenSSHIncludeLoop(t *testing.T) {
+	h := home(t)
+	p := write(t, filepath.Join(h, ".ssh", "config"), "Include config\nHost a\n")
+	if _, err := Read(p); err == nil {
+		t.Fatal("endless include accepted")
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st, prof := stores(t)
+	cp := &credentials.Profile{Name: "Work", Username: "admin", PasswordRef: "op://vault/item/password"}
+	if err := prof.Save(ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+	str, port, on := func(s string) *string { return &s }, 2022, true
+	outside := &sessions.Session{Name: "bastion", Protocol: "ssh", Host: "b"}
+	other := &sessions.Session{Name: "unrelated", Protocol: "ssh", Host: "u"}
+	if err := st.Save(ctx, outside, other); err != nil {
+		t.Fatal(err)
+	}
+	top, err := st.SaveFolder(ctx, sessions.Folder{Name: "Site", Settings: sessions.Settings{CredentialID: &cp.ID, JumpHostID: &outside.ID, AgentForwarding: &on}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := st.SaveFolder(ctx, sessions.Folder{Name: "Core", ParentID: top.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &sessions.Session{Name: "r1", FolderID: sub.ID, Protocol: "ssh", Host: "r1", Tags: []string{"x"}, Meta: map[string]string{"rack": "4"}, Favorite: true,
+		Settings: sessions.Settings{Port: &port, CredentialID: str(""), ProxyCommand: "nc --password hunter2 %h %p", Forwards: []string{"D 1080"}, LegacyAlgorithms: true}}
+	b := &sessions.Session{Name: "old", FolderID: sub.ID, Protocol: "telnet", Host: "o", Settings: sessions.Settings{AllowPlaintext: true}}
+	if err := st.Save(ctx, a, b); err != nil {
+		t.Fatal(err)
+	}
+	out, n, err := Export(ctx, st, prof, sub.ID)
+	if err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+	for _, secret := range []string{"hunter2", "op://", "unrelated", cp.ID} {
+		if strings.Contains(string(out), secret) {
+			t.Errorf("the export contains %q", secret)
+		}
+	}
+
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, name := range map[string]string{NoCommand: "r1", NoForwards: "r1", NoLegacy: "r1", NoPlaintext: "old", NoAgent: "Site"} {
+		if !has(p, what, name) {
+			t.Errorf("%s for %s is not listed", what, name)
+		}
+	}
+	for _, use := range []bool{false, true} {
+		if v, err := p.Preview(ctx, st, prof); err != nil || !reflect.DeepEqual(v.Profiles, []string{"Work"}) {
+			t.Fatalf("%+v %v", v, err)
+		}
+		name := map[bool]string{false: "Copy", true: "Copy with logins"}[use]
+		if _, err := p.Apply(ctx, st, prof, Choices{Folder: name, Profiles: use}); err != nil {
+			t.Fatal(err)
+		}
+		folders, _ := st.Folders(ctx)
+		root := ""
+		for _, f := range folders {
+			if f.Name == name {
+				root = f.ID
+			}
+		}
+		var got *sessions.Session
+		all, _ := st.All(ctx)
+		for _, s := range all {
+			e, err := st.Effective(ctx, s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id := s.FolderID; id != ""; {
+				if id == root {
+					if s.Name == "old" && (e.CredentialID != "") != use {
+						t.Errorf("logins %v: %q", use, e.CredentialID)
+					}
+					if s.Name == "r1" {
+						got = s
+					}
+				}
+				next := ""
+				for _, f := range folders {
+					if f.ID == id {
+						next = f.ParentID
+					}
+				}
+				id = next
+			}
+		}
+		if got == nil || got.ID == a.ID || !got.Favorite || got.Meta["rack"] != "4" || *got.Settings.Port != port || got.Settings.CredentialID == nil || *got.Settings.CredentialID != "" {
+			t.Fatalf("%+v", got)
+		}
+		if hops, err := st.Route(ctx, got); err != nil || len(hops) != 2 || hops[0].Session.ID == outside.ID {
+			t.Fatalf("%+v %v", hops, err)
+		}
+	}
+	if x, _ := st.Get(ctx, a.ID); x.Settings.ProxyCommand == "" {
+		t.Error("the original was changed")
+	}
+}
+
+func TestCSV(t *testing.T) {
+	text := "\ufeffNavn;Host;Port;Gruppe;Password;Rack\nr1;10.0.0.1;22;Site/Core;hunter2;4\nr2;10.0.0.2;abc;;;\nr3;bad host;;;;\n\"r4\";10.0.0.4;;Site/Core;;\n"
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.csv"), text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1 := find(t, p, "r1")
+	if len(p.Sessions) != 2 || len(p.Folders) != 2 || r1.Meta["Rack"] != "4" || !has(p, NoSecret, "Password") || !has(p, NoRow, "3") || !has(p, NoRow, "4") {
+		t.Fatalf("%+v %+v", p.Sessions, p.Left)
+	}
+	if b, _ := json.Marshal(p); strings.Contains(string(b), "hunter2") {
+		t.Error("a password was read")
+	}
+	if _, err := Read(write(t, filepath.Join(t.TempDir(), "y.csv"), "a,b\n1,2\n")); err == nil {
+		t.Error("a table without hosts was accepted")
+	}
+}
+
+func TestHostileJSON(t *testing.T) {
+	ctx := context.Background()
+	st, prof := stores(t)
+	mine := &sessions.Session{Name: "mine", Protocol: "ssh", Host: "m"}
+	if err := st.Save(ctx, mine); err != nil {
+		t.Fatal(err)
+	}
+	read := func(s string) (*Plan, error) {
+		return Read(write(t, filepath.Join(t.TempDir(), "x.json"), `{"format":"geekterm-sessions","version":1,`+s+`}`))
+	}
+	// References to what exists here are not followed.
+	p, err := read(`"folders":[{"id":"f","name":"F"}],"sessions":[{"id":"` + mine.ID + `","folderId":"f","name":"x","protocol":"ssh","host":"h","settings":{"credentialId":"c","proxyCredentialId":"c"}}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Apply(ctx, st, prof, Choices{Profiles: true}); err != nil {
+		t.Fatal(err)
+	}
+	x, _ := st.Get(ctx, st.Search("x", 1)[0].ID)
+	if x.ID == mine.ID || x.Settings.CredentialID != nil || x.Settings.JumpHostID != nil {
+		t.Fatalf("%+v", x)
+	}
+	if m, _ := st.Get(ctx, mine.ID); m == nil || m.Host != "m" {
+		t.Error("an existing session was replaced")
+	}
+	if _, err := read(`"sessions":[{"id":"s","name":"x","protocol":"ssh","host":"h","settings":{"jumpHostId":"` + mine.ID + `"}}]`); err == nil {
+		t.Error("a jump host outside the file was accepted")
+	}
+	for name, s := range map[string]string{
+		"folder loop":   `"folders":[{"id":"a","parentId":"b","name":"A"},{"id":"b","parentId":"a","name":"B"}],"sessions":[{"id":"s","folderId":"a","name":"n","protocol":"ssh","host":"h"}]`,
+		"duplicate ids": `"sessions":[{"id":"s","name":"n","protocol":"ssh","host":"h"},{"id":"s","name":"m","protocol":"ssh","host":"h"}]`,
+	} {
+		p, err := read(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _ := st.All(ctx)
+		if _, err := p.Apply(ctx, st, prof, Choices{SkipExisting: true}); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+		if after, _ := st.All(ctx); len(after) != len(before) {
+			t.Errorf("%s left something behind", name)
+		}
+	}
+	if _, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), `{"format":"geekterm-sessions","version":2}`)); err == nil {
+		t.Error("a newer version was accepted")
+	}
+}
+
+func FuzzOpenSSH(f *testing.F) {
+	f.Add("Host a b\n ProxyJump b,c\nHost *\n User=\"x y\"\nMatch host a\n")
+	f.Add("Host a\nProxyCommand ssh -W %h:%p a\nHostName %h%%")
+	h := f.TempDir()
+	f.Setenv("HOME", h)
+	f.Setenv("USERPROFILE", h)
+	f.Fuzz(func(t *testing.T, s string) {
+		if strings.Contains(strings.ToLower(s), "include") {
+			t.Skip()
+		}
+		p, err := Read(write(t, filepath.Join(t.TempDir(), "config"), s))
+		if err != nil {
+			return
+		}
+		for _, x := range p.Sessions {
+			if x.Settings.ProxyCommand != "" || len(x.Settings.Forwards) > 0 {
+				t.Fatal("consent came from a file")
+			}
+		}
+	})
+}
+
+func TestOpenSSHTraps(t *testing.T) {
+	h := home(t)
+	t.Setenv("API_TOKEN", "ghp_secret")
+	ssh := filepath.Join(h, ".ssh")
+	write(t, filepath.Join(ssh, "d", ".old"), "Host r1\n HostName 10.9.9.9\n")
+	write(t, filepath.Join(ssh, "d", "new"), "Host r1\n HostName 10.0.0.1\n")
+	write(t, filepath.Join(ssh, "d", "sub", "x"), "Host never\n")
+	p, err := Read(write(t, filepath.Join(ssh, "config"), "\ufeffHost a\n HostName 10.0.0.2\n User root\nHost *\nInclude d/*\nInclude /*/*/*/*\nHost leak\n HostName ${API_TOKEN}.example.net\n"+
+		"Host b\n User bob\n ProxyJump %r@gate\n CanonicalizeHostname yes\n IdentityFile //server/share/key\nHost lost\n ProxyJump bas/tion\nHost self\n ProxyJump root@self:2222\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := find(t, p, "r1"); s.Host != "10.0.0.1" {
+		t.Errorf("a hidden file was read: %s", s.Host)
+	}
+	b := find(t, p, "b")
+	if b.Host != "b" || *b.Settings.Username != "bob" {
+		t.Errorf("settings of another host: %+v", b)
+	}
+	if g := find(t, p, "gate"); *g.Settings.Username != "bob" || *b.Settings.JumpHostID != g.ID {
+		t.Errorf("%+v", g)
+	}
+	for _, s := range p.Sessions {
+		if s.Name == "lost" || s.Name == "never" || strings.Contains(s.Host, "ghp") {
+			t.Errorf("imported %s %s", s.Name, s.Host)
+		}
+	}
+	for what, name := range map[string]string{NoRoute: "lost", NoJump: "self", NoOption: "include", NoKey: "b", NoRow: "leak"} {
+		if !has(p, what, name) {
+			t.Errorf("%s for %s is not listed", what, name)
+		}
+	}
+	if !has(p, NoOption, "canonicalizehostname") {
+		t.Error("canonicalizehostname is not listed")
+	}
+}
+
+func TestLargeOpenSSHEndsSoon(t *testing.T) {
+	h := home(t)
+	for name, s := range map[string]string{
+		"keys":  strings.Repeat("IdentityFile /x\n", 3000) + "Host " + strings.Repeat("a", 3) + hosts(3000),
+		"hosts": strings.ReplaceAll(hosts(60000), " ", "\nHost "),
+	} {
+		start := time.Now()
+		p, err := Read(write(t, filepath.Join(h, ".ssh", name), s))
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("%s took %v", name, d)
+		}
+		if err == nil {
+			for _, l := range p.Left {
+				if len(l.Items) > maxShown {
+					t.Errorf("%d items", len(l.Items))
+				}
+			}
+		}
+	}
+}
+
+func hosts(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, " h%d", i)
+	}
+	return b.String()
+}
+
+func TestLoginsAreNeverSwapped(t *testing.T) {
+	ctx := context.Background()
+	st, prof := stores(t)
+	if err := prof.Save(ctx, &credentials.Profile{Name: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), `{"format":"geekterm-sessions","version":1,
+		"folders":[{"id":"f","name":"F","login":"B","settings":{"proxy":"http://p.example:8080","logEnabled":true}},{"id":"g","name":"G","settings":{"jumpHostId":"gone"}}],
+		"sessions":[{"id":"s","folderId":"f","name":"n\u200b","protocol":"ssh","host":"h","login":"A","settings":{"logEnabled":true}},{"id":"d","folderId":"g","name":"direct","protocol":"ssh","host":"h"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !has(p, NoRoute, "direct") || !has(p, HasProxy, "F") || !has(p, HasLog, "n\ufffd") || len(p.Sessions) != 1 {
+		t.Errorf("%+v", p.Left)
+	}
+	if _, err := p.Apply(ctx, st, prof, Choices{Profiles: true}); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := st.All(ctx)
+	if e, _ := st.Effective(ctx, all[0]); e.CredentialID != "" {
+		t.Error("the login of the folder was used instead")
+	}
+}
+
+func TestCSVColumns(t *testing.T) {
+	ctx := context.Background()
+	st, prof := stores(t)
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.csv"), "Hostname,IP Address,PW,PSK,Rack\nsw1,10.0.0.1,hunter2,hunter2,4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := find(t, p, "sw1"); s.Host != "10.0.0.1" || len(s.Meta) != 1 || !reflect.DeepEqual(p.Columns, []string{"Rack"}) {
+		t.Fatalf("%+v", s)
+	}
+	for _, keep := range []bool{false, true} {
+		if _, err := p.Apply(ctx, st, prof, Choices{Folder: fmt.Sprint(keep), Columns: keep}); err != nil {
+			t.Fatal(err)
+		}
+		if all, _ := st.All(ctx); (len(all[0].Meta)+len(all[len(all)-1].Meta) > 0) != keep {
+			t.Errorf("keep %v: %+v", keep, all)
+		}
+	}
+}

@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 23 done, 24 partly, 60 not started, of 107.
+Status: 23 done, 27 partly, 57 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -78,13 +78,13 @@ Status: 23 done, 24 partly, 60 not started, of 107.
 |  | Open several sessions or a folder in tabs | Partly | Several sessions; not a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | No |  | 2 |
-|  | Automatic sessions at start, reopen last sessions | No |  | 2 |
+|  | Automatic sessions at start, reopen last sessions | Partly | Tabs, panes and windows of the last run, connected or waiting for Enter; no fixed list of sessions | 2 |
 |  | Snapshots: named groups with layout | No |  | 2 |
 |  | List of open sessions with filter and multi-select | No |  | 2 |
 |  | Session lock | No |  | 2 |
 |  | Automated logon (expect and send) | No |  | 2 |
-|  | Import and export, CSV import, conflict choices | No |  | 6 |
-|  | Import from other terminal programs | No |  | 6 |
+|  | Import and export, CSV import, conflict choices | Partly | Known sessions are skipped or added again; no merging into existing folders | 6 |
+|  | Import from other terminal programs | Partly | OpenSSH configuration | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
 |  | 1Password | Partly | Tested with a simulated CLI only | 3 |

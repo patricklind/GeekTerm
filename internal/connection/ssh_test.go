@@ -630,3 +630,63 @@ func TestReasonForDisconnect(t *testing.T) {
 		c.Close()
 	}
 }
+
+func TestOnlyAnUnreachableHostIsTriedAgain(t *testing.T) {
+	try := func(tg Target, a func(Question) Answer) error {
+		d, _ := dialer(t, a)
+		_, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		if err == nil {
+			t.Fatal("connected")
+		}
+		return err
+	}
+	p := &credentials.Profile{PasswordRef: "op://a/b/pw"}
+	s := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	tg := target(s, p)
+	if err := try(tg, func(Question) Answer { return Answer{} }); Unreachable(err) {
+		t.Errorf("refused host key: %v", err)
+	}
+	s.Stop()
+	if err := try(tg, yes); !Unreachable(err) {
+		t.Errorf("refused connection: %v", err)
+	}
+	// Hangs up before the host key, and in the middle of the login.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	early := tg
+	early.Port = l.Addr().(*net.TCPAddr).Port
+	if err := try(early, yes); !Unreachable(err) {
+		t.Errorf("hangs up at once: %v", err)
+	}
+	// A proxy command may itself have been refused a login.
+	if sh, err := exec.LookPath("false"); err == nil {
+		cmd := tg
+		cmd.ProxyCommand = sh
+		if err := try(cmd, yes); Unreachable(err) {
+			t.Errorf("proxy command: %v", err)
+		}
+	}
+	var asked atomic.Int32
+	drop := testssh.Start(t, testssh.Options{Config: func(c *ssh.ServerConfig) {
+		c.MaxAuthTries = 1
+		c.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			asked.Add(1)
+			return nil, errors.New("no")
+		}
+	}})
+	if err := try(target(drop, p), yes); asked.Load() == 0 || Unreachable(err) {
+		t.Errorf("refused login (%d): %v", asked.Load(), err)
+	}
+}

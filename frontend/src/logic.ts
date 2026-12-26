@@ -1,5 +1,6 @@
 // Pure functions, kept apart from React so they can be tested directly.
 import type { Folder, Tree } from "./api";
+import type { Spec } from "./term";
 
 // ---- split layout ----
 export type Layout = { pane: string } | { dir: "row" | "col"; ratio: number; a: Layout; b: Layout };
@@ -32,6 +33,63 @@ export function measure(l: Layout, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, path = 
   const d: Divider = { path, dir: l.dir, x: rb.x, y: rb.y, w: row ? 0 : r.w, h: row ? r.h : 0, span: row ? r.w : r.h, start: row ? r.x : r.y };
   return { rects: { ...a.rects, ...b.rects }, dividers: [d, ...a.dividers, ...b.dividers] };
 }
+
+// ---- tabs kept for the next start ----
+export interface SavedPane { spec: Spec; title: string; detail: string; plain: boolean }
+export interface SavedTab { id: string; layout: Layout; focus: string }
+export interface Saved { current: string; tabs: SavedTab[]; panes: Record<string, SavedPane> }
+
+export function saveLayout(s: Saved): string {
+  const keep: Saved["panes"] = {};
+  for (const x of s.tabs) for (const id of panes(x.layout)) {
+    const { spec, title, detail, plain } = s.panes[id];
+    keep[id] = { spec, title, detail, plain };
+  }
+  return JSON.stringify({ current: s.current, tabs: s.tabs.map(({ id, layout, focus }) => ({ id, layout, focus })), panes: keep });
+}
+
+/** Reads a saved layout and gives everything new ids. Anything odd is dropped. */
+export function readLayout(json: string, uid: () => string): Saved {
+  const out: Saved = { current: "", tabs: [], panes: {} };
+  let v: any;
+  try { v = JSON.parse(json); } catch { return out; }
+  const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 300) : "");
+  const spec = (x: any): Spec | null => {
+    if (typeof x?.sessionId === "string") return { sessionId: x.sessionId };
+    if (x?.local === true) return { local: true };
+    const q = x?.quick;
+    return typeof q?.host === "string" && Number.isInteger(q.port) ? { quick: { host: q.host, port: q.port, user: str(q.user) } } : null;
+  };
+  let count = 0;
+  const ids: Record<string, string> = {};
+  const layout = (l: any, depth: number): Layout | null => {
+    if (!l || depth > 32) return null;
+    if (typeof l.pane === "string") {
+      const p = Object.hasOwn(v.panes ?? {}, l.pane) ? v.panes[l.pane] : null, sp = spec(p?.spec);
+      if (!sp || Object.hasOwn(ids, l.pane) || ++count > 200) return null;
+      const id = (ids[l.pane] = uid());
+      out.panes[id] = { spec: sp, title: str(p.title), detail: str(p.detail), plain: p.plain === true };
+      return { pane: id };
+    }
+    const a = layout(l.a, depth + 1), b = layout(l.b, depth + 1);
+    if (!a || !b) return a ?? b;
+    return { dir: l.dir === "col" ? "col" : "row", ratio: Number.isFinite(l.ratio) ? Math.min(0.9, Math.max(0.1, l.ratio)) : 0.5, a, b };
+  };
+  for (const x of Array.isArray(v?.tabs) ? v.tabs : []) {
+    const l = layout(x?.layout, 0);
+    if (!l) continue;
+    const all = panes(l), focus = ids[x.focus];
+    const tab = { id: all[0], layout: l, focus: all.includes(focus) ? focus : all[0] };
+    out.tabs.push(tab);
+    if (x.id === v.current || !out.current) out.current = tab.id;
+  }
+  return out;
+}
+
+// ---- reconnecting ----
+/** Seconds until the next attempt, spread so many terminals do not come at once. */
+export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 10, 20, 30, 60][Math.min(tries, 6)] * (1 + random * 0.3);
+export const MAX_RETRIES = 30;
 
 // ---- quick connect ----
 export interface Quick { user: string; host: string; port: number }
