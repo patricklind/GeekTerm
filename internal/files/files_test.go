@@ -21,7 +21,8 @@ import (
 
 type bench struct {
 	*Manager
-	far, near string
+	far, near string // folders on this computer
+	dir       string // far, as the server writes it
 	client    *ssh.Client
 	mu        sync.Mutex
 	seen      []Transfer
@@ -30,7 +31,10 @@ type bench struct {
 func start2(t *testing.T, o testssh.Options) *bench {
 	t.Helper()
 	b := &bench{far: real(t, t.TempDir()), near: real(t, t.TempDir())}
-	if !o.Silent {
+	if b.dir = filepath.ToSlash(b.far); b.dir[0] != '/' {
+		b.dir = "/" + b.dir // /C:/Users
+	}
+	if !o.Silent && !o.Stuck {
 		o.Files = b.far
 	}
 	o.Config = func(c *ssh.ServerConfig) { c.NoClientAuth = true }
@@ -107,7 +111,7 @@ func TestBrowse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Path != filepath.ToSlash(b.far) || len(l.Entries) != 3 || l.Entries[0].Name != "Zdir" || l.Entries[1].Size != 5 || !l.Entries[2].Link || !l.Entries[2].Dir {
+	if l.Path != b.dir || len(l.Entries) != 3 || l.Entries[0].Name != "Zdir" || l.Entries[1].Size != 5 || !l.Entries[2].Link || !l.Entries[2].Dir {
 		t.Errorf("%+v", l)
 	}
 	if err := errors.Join(b.Mkdir(ctx, "t", l.Path, "new"), b.Rename(ctx, "t", l.Path, "b.txt", "c.txt"), b.Chmod(ctx, "t", l.Path, "c.txt", 0o600)); err != nil {
@@ -145,7 +149,7 @@ func TestDeleteDoesNotFollowLinks(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(outside), filepath.Join(b.far, "d", "out")); err != nil {
 		t.Skip(err)
 	}
-	if err := b.Delete(context.Background(), "t", b.far, []string{"d"}); err != nil {
+	if err := b.Delete(context.Background(), "t", b.dir, []string{"d"}); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, outside) != "x" || len(names(b.far)) != 0 {
@@ -164,7 +168,7 @@ func TestDownload(t *testing.T) {
 	write(t, nil, b.far, "dir", "empty")
 	os.Symlink("..", filepath.Join(b.far, "dir", "loop"))
 	write(t, []byte("mine"), b.near, "big.bin")
-	if err := b.Download("t", b.far, []string{"big.bin", "dir"}, b.near); err != nil {
+	if err := b.Download("t", b.dir, []string{"big.bin", "dir"}, b.near); err != nil {
 		t.Fatal(err)
 	}
 	x := b.last(t)
@@ -177,8 +181,8 @@ func TestDownload(t *testing.T) {
 	if read(t, b.near, "big (2).bin") != string(big) || read(t, b.near, "dir", "sub", "x.txt") != "in" || read(t, b.near, "dir", "empty") != "" {
 		t.Error("content")
 	}
-	if i, _ := os.Stat(filepath.Join(b.near, "big (2).bin")); !i.ModTime().Equal(when) {
-		t.Error(i.ModTime())
+	if i, err := os.Stat(filepath.Join(b.near, "big (2).bin")); err != nil || !i.ModTime().Equal(when) {
+		t.Error(i, err)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -189,7 +193,7 @@ func TestDownload(t *testing.T) {
 	if len(b.Transfers("t")) != 0 {
 		t.Error("not cleared")
 	}
-	if b.Download("t", b.far, []string{"../etc"}, b.near) == nil {
+	if b.Download("t", b.dir, []string{"../etc"}, b.near) == nil {
 		t.Error("a path was accepted as a name")
 	}
 }
@@ -211,7 +215,7 @@ func TestNamesFromTheServer(t *testing.T) {
 	b := start2(t, testssh.Options{})
 	write(t, []byte("1"), b.far, "d", `a:b`)
 	write(t, []byte("2"), b.far, "d", `a?b`)
-	b.Download("t", b.far, []string{"d"}, b.near)
+	b.Download("t", b.dir, []string{"d"}, b.near)
 	if x := b.last(t); x.State != "done" || !slices.Equal(names(filepath.Join(b.near, "d")), []string{"a_b", "a_b (2)"}) {
 		t.Error(x, names(filepath.Join(b.near, "d")))
 	}
@@ -226,21 +230,21 @@ func TestUpload(t *testing.T) {
 	write(t, []byte("old and longer than the new one"), b.far, "note")
 	note := write(t, []byte("new"), b.near, "note")
 	id := b.Pick([]string{f, filepath.Join(b.near, "tree"), note})
-	p, err := b.Compare(ctx, "t", b.far, id)
+	p, err := b.Compare(ctx, "t", b.dir, id)
 	if err != nil || len(p.Names) != 3 || !slices.Equal(p.InUse, []string{"note"}) {
 		t.Fatalf("%+v %v", p, err)
 	}
-	b.Upload("t", b.far, id, false)
+	b.Upload("t", b.dir, id, false)
 	if x := b.last(t); x.State != "failed" || !strings.Contains(x.Error, "the name is in use") {
 		t.Errorf("%+v", x)
 	}
 	if !strings.HasPrefix(read(t, b.far, "note"), "old") {
 		t.Error("replaced without permission")
 	}
-	if b.Upload("t", b.far, id, true) == nil {
+	if b.Upload("t", b.dir, id, true) == nil {
 		t.Error("a choice was used twice")
 	}
-	b.Upload("t", b.far, b.Pick([]string{f, filepath.Join(b.near, "tree"), note}), true)
+	b.Upload("t", b.dir, b.Pick([]string{f, filepath.Join(b.near, "tree"), note}), true)
 	if x := b.last(t); x.State != "done" || x.Files != 3 || x.Done != x.Total || (runtime.GOOS != "windows" && x.Skipped != 1) {
 		t.Errorf("%+v", x)
 	}
@@ -256,9 +260,9 @@ func TestCancelLeavesNothing(t *testing.T) {
 	up := write(t, big, b.near, "up.bin")
 	for _, isUp := range []bool{false, true} {
 		if isUp {
-			b.Upload("t", b.far, b.Pick([]string{up}), false)
+			b.Upload("t", b.dir, b.Pick([]string{up}), false)
 		} else {
-			b.Download("t", b.far, []string{"down.bin"}, b.near)
+			b.Download("t", b.dir, []string{"down.bin"}, b.near)
 		}
 		for {
 			l := b.Transfers("t")
@@ -275,7 +279,7 @@ func TestCancelLeavesNothing(t *testing.T) {
 	if a, z := names(b.near), names(b.far); len(a) != 1 || len(z) != 1 {
 		t.Error("left behind:", a, z)
 	}
-	if l, err := b.List(context.Background(), "t", b.far); err != nil || len(l.Entries) != 1 {
+	if l, err := b.List(context.Background(), "t", b.dir); err != nil || len(l.Entries) != 1 {
 		t.Error("the channel is unusable after cancelling", err)
 	}
 }
@@ -286,9 +290,25 @@ func TestNoAnswerAndLostConnection(t *testing.T) {
 	if _, err := b.List(context.Background(), "t", ""); !errors.Is(err, errSilent) {
 		t.Error(err)
 	}
+	// A server that stops answering later must not hold up the next transfer.
+	b = start2(t, testssh.Options{Stuck: true})
+	b.Limit = 200 * time.Millisecond
+	b.Download("t", "/", []string{"f"}, b.near)
+	if x := b.last(t); x.State != "failed" || !strings.Contains(x.Error, errSilent.Error()) {
+		t.Errorf("%+v", x)
+	}
+	b.Limit = time.Minute
+	b.Download("t", "/", []string{"f"}, b.near)
+	for b.Transfers("t")[1].State == "waiting" {
+		time.Sleep(time.Millisecond)
+	}
+	b.Cancel(b.Transfers("t")[1].ID)
+	if x := b.last(t); x.State != "cancelled" {
+		t.Errorf("%+v", x)
+	}
 	b = start2(t, testssh.Options{})
 	write(t, make([]byte, 64<<20), b.far, "f")
-	b.Download("t", b.far, []string{"f"}, b.near)
+	b.Download("t", b.dir, []string{"f"}, b.near)
 	for b.Transfers("t")[0].Done == 0 && !ended(b.Transfers("t")[0].State) {
 	}
 	b.client.Close()
@@ -318,21 +338,21 @@ func TestOpenSSH(t *testing.T) {
 	if err != nil || l.Path != b.far {
 		t.Fatal(l, err)
 	}
-	if err := errors.Join(b.Mkdir(ctx, "t", b.far, "d"), b.Upload("t", b.far+"/d", b.Pick([]string{src}), false)); err != nil {
+	if err := errors.Join(b.Mkdir(ctx, "t", b.dir, "d"), b.Upload("t", b.dir+"/d", b.Pick([]string{src}), false)); err != nil {
 		t.Fatal(err)
 	}
 	if x := b.last(t); x.State != "done" || read(t, b.far, "d", "big.bin") != string(big) {
 		t.Errorf("%+v", x)
 	}
 	b.Clear("t")
-	b.Download("t", b.far, []string{"d"}, b.near)
+	b.Download("t", b.dir, []string{"d"}, b.near)
 	if x := b.last(t); x.State != "done" || read(t, b.near, "d", "big.bin") != string(big) {
 		t.Errorf("%+v", x)
 	}
-	if err := errors.Join(b.Rename(ctx, "t", b.far, "d", "e"), b.Chmod(ctx, "t", b.far, "e", 0o700), b.Delete(ctx, "t", b.far, []string{"e"})); err != nil {
+	if err := errors.Join(b.Rename(ctx, "t", b.dir, "d", "e"), b.Chmod(ctx, "t", b.dir, "e", 0o700), b.Delete(ctx, "t", b.dir, []string{"e"})); err != nil {
 		t.Error(err)
 	}
-	if _, err := b.List(ctx, "t", b.far+"/e"); err == nil || err.Error() != "the file or folder does not exist" {
+	if _, err := b.List(ctx, "t", b.dir+"/e"); err == nil || err.Error() != "the file or folder does not exist" {
 		t.Error(err)
 	}
 }
@@ -344,7 +364,7 @@ func TestErrorsFromThisComputer(t *testing.T) {
 	b := start2(t, testssh.Options{})
 	write(t, []byte("x"), b.far, "f")
 	os.Chmod(b.near, 0o500)
-	b.Download("t", b.far, []string{"f"}, b.near)
+	b.Download("t", b.dir, []string{"f"}, b.near)
 	if x := b.last(t); x.State != "failed" || strings.Contains(x.Error, "server") {
 		t.Errorf("%+v", x)
 	}

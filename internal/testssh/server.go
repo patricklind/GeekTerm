@@ -39,6 +39,7 @@ type Options struct {
 	Files       string // folder that SFTP starts in; no SFTP when empty
 	Program     string // an SFTP server to run instead of the built-in one
 	Silent      bool   // accept SFTP, then never answer
+	Stuck       bool   // start SFTP properly, then never answer
 }
 
 func NewKey(t testing.TB) ssh.Signer {
@@ -224,7 +225,11 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request, o Options) {
 			case "shell":
 				close(started)
 			case "subsystem":
-				r.Reply(o.Files != "" || o.Silent, nil)
+				r.Reply(o.Files != "" || o.Silent || o.Stuck, nil)
+				if o.Stuck {
+					c.Write([]byte{0, 0, 0, 5, 2, 0, 0, 0, 3}) // SSH_FXP_VERSION 3
+					continue
+				}
 				if o.Program != "" {
 					cmd := exec.Command(o.Program, "-d", o.Files)
 					cmd.Stdin, cmd.Stdout = c, c
