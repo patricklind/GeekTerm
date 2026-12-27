@@ -61,6 +61,7 @@ dmg: app
 	codesign --verify --deep --strict $(STAGE)-dmg/GeekTerm.app
 	ln -sfn /Applications $(STAGE)-dmg/Applications
 	hdiutil create -quiet -ov -volname GeekTerm -srcfolder $(STAGE)-dmg -format UDZO build/GeekTerm-$(VERSION).dmg
+	ditto -c -k --norsrc --noextattr --keepParent $(STAGE)-dmg/GeekTerm.app build/GeekTerm-$(VERSION)-macos.zip
 
 # Windows programs for both architectures; they can be built on any system.
 windows: frontend notices windows-resources

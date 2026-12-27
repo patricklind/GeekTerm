@@ -64,6 +64,8 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       { name: "GeekTerm", rows: [
         pick("language", t("Language"), [["system", info ? t("Follow the system ({name})", { name: info.language === "da" ? "Dansk" : "English" }) : t("Follow the system")], ["da", "Dansk"], ["en", "English"]], p.language === "system" ? t("Danish or English, whichever comes first in the languages of this computer.") : undefined),
         pick("restore", t("At start"), [["tabs", t("Bring back tabs, connect with Enter")], ["connect", t("Bring back tabs and connect")], ["off", t("Start empty")]]),
+        pick("updates", t("New versions of GeekTerm"), [...(p.updates === "ask" ? [["ask", t("Not chosen: only when I ask")] as ["ask", string]] : []), ["tell", t("Look once a day and tell me")], ["fetch", t("Fetch them too, and ask before restarting")], ["off", t("Only when I ask")]], t("Asks GitHub for the newest version. Nothing about you or your sessions is sent.")),
+        button(t("Look for a new version"), t("Look now…"), "update"),
         button(t("Sessions that open at start"), t("Sessions at start…"), "startup", t("They open and connect each time GeekTerm starts.")),
         pick("reuse", t("When a session is already open"), [[false, t("Open another terminal")], [true, t("Show the one that is open")]]),
         yes("confirmClose", t("Ask before closing a connected terminal"), t("GeekTerm always asks before closing several.")),

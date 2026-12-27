@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GeekTerm can update itself. It asks first whether it may look for new versions. Then it looks once a day, or you do it under File > Check for Updates. A new version is only used when it is signed with the key of the project, and GeekTerm restarts only when you say so. If the new one cannot be put in place, the old one opens again and says so.
 - Network tools beside the terminal, under Terminal > Network Tools: ping, also until you stop it and with packets that may not be divided, traceroute, a check of TCP ports, DNS lookup with a server of your choice, and a subnet calculator for IPv4 and IPv6. The host of the terminal is filled in.
 
 ## 0.2.0

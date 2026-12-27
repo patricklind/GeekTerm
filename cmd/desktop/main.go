@@ -105,6 +105,8 @@ func main() {
 	d.app.RegisterService(application.NewService(d.tftp))
 	d.net = app.NewNetService(core)
 	d.app.RegisterService(application.NewService(d.net))
+	d.update = app.NewUpdateService(core, d.app.Updater, d.renew)
+	d.app.RegisterService(application.NewService(d.update))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
 	d.app.RegisterService(application.NewService(app.NewInventoryService(core)))
@@ -131,6 +133,7 @@ func main() {
 		action = ""
 	}
 	d.ready.Store(true)
+	d.update.Run()
 	if err := d.app.Run(); err != nil {
 		fatal(err)
 	}
@@ -144,6 +147,7 @@ type desktop struct {
 	workspace *app.Workspace
 	tftp      *app.TftpService
 	net       *app.NetService
+	update    *app.UpdateService
 	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
@@ -240,17 +244,23 @@ func (d *desktop) terminal(c *application.StreamConn) {
 	if w := c.Window(); w != nil {
 		id = w.ID()
 	}
-	d.count(id, 1)
+	if !d.count(id, 1) {
+		return // the program is closing, and may not be held back
+	}
 	defer d.count(id, -1)
 	d.core.Engine.Serve(c)
 }
 
-func (d *desktop) count(window uint, by int) {
+func (d *desktop) count(window uint, by int) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.quitting && by > 0 {
+		return false
+	}
 	if d.live[window] += by; d.live[window] == 0 {
 		delete(d.live, window)
 	}
+	return true
 }
 
 func (d *desktop) mayClose(window uint) bool {
@@ -293,7 +303,38 @@ func (d *desktop) confirm(title, action string, do func()) {
 	q.Show()
 }
 
+// renew quits, so that the new version can take the place of this one. The
+// helper that waits for it would open the old one again if quitting could still
+// be refused, so the question comes first.
+func (d *desktop) renew(do func() error, failed func(error)) {
+	now := func() {
+		d.setQuitting(true)
+		if err := do(); err != nil {
+			d.setQuitting(false)
+			failed(err)
+		}
+	}
+	d.mu.Lock()
+	busy := len(d.live) > 0
+	d.quitting = d.quitting || !busy // nothing may connect from here
+	d.mu.Unlock()
+	if !busy {
+		go now()
+		return
+	}
+	go d.confirm(d.tr("Genstart i den nye version?", "Restart in the new version?"), d.tr("Genstart", "Restart"), now)
+}
+
+func (d *desktop) setQuitting(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.quitting = on
+}
+
 func (d *desktop) shutdown() {
+	if d.update != nil {
+		d.update.Close()
+	}
 	if d.tftp != nil {
 		d.tftp.Stop()
 	}

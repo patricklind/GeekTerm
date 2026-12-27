@@ -8,7 +8,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 1. Before the first public release
 
-- [ ] 👤 Merge the pull request for `release-0.2.0` and push the tag `v0.2.0`. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
+- [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
+- [ ] 👤 Push the tag for the version. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
 - [ ] 👤 Publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
 - [ ] 👤 Certificate for Windows: sign the program and the installer
@@ -92,7 +93,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 Linux: build the desktop part, try it, and make packages
 - [ ] 💻 MSI for Group Policy
-- [ ] 💻 Look for updates, only when it is turned on, and check the signature
+- [ ] 💻 Use a new version that is ready when GeekTerm quits, and update an installation for all users on Windows
 - [ ] 💻 Choose the folder for settings in the program
 - [ ] 💻 Search for secrets in the code in GitHub Actions
 - [ ] 💻 Take `frontend/node_modules` out of the repository

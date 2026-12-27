@@ -63,6 +63,9 @@
 - [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
 - [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
 - [ ] Try the network tools by hand on Windows
+- [x] Updates: choice, signed description, exchange and restart
+- [x] Make the key that signs updates
+- [ ] Try an update between two real releases on macOS and Windows
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script
 - [ ] Keys that start another program

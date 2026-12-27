@@ -81,6 +81,7 @@ jobs:
           if-no-files-found: error
           path: |
             build/*.dmg
+            build/*-macos.zip
             build/*.cdx.json
 
   windows:
@@ -142,21 +143,36 @@ jobs:
     needs: [version, scan, macos, windows, start-on-arm]
     runs-on: ubuntu-latest
     permissions: { contents: write }
+    environment: release # holds UPDATE_KEY; only tags for versions may use it
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
       - uses: actions/download-artifact@v8
         with: { path: out }
-      - name: Draft release
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Files and notes
         run: |
           mkdir files
           mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe files/
           v=${GITHUB_REF_NAME#v}
+          for a in amd64 arm64; do mv "out/GeekTerm-windows/windows/$a/GeekTerm.exe" "files/GeekTerm-$v-windows-$a.exe"; done
           # A release without an installer for each system is stopped here.
           test -s "files/GeekTerm-$v.dmg"
           test -s "files/GeekTerm-$v-setup.exe"
-          (cd files && sha256sum * > SHA256SUMS)
           awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
-          case $v in 0.*|*-*) pre=--prerelease ;; *) pre= ;; esac
+      # What installed programs read to update themselves. A version for trying,
+      # such as 1.2.0-test, is not offered to them.
+      - name: Sign for updates
+        if: ${{ !contains(github.ref_name, '-') }}
+        env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}" }
+        run: go run ./packaging/release sign "${GITHUB_REF_NAME#v}" files notes.md
+      - name: Draft release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          (cd files && sha256sum * > SHA256SUMS)
+          # GitHub does not count a prerelease as the latest, which is where
+          # programs look for a new version.
+          case $v in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft $pre --title "GeekTerm $v" --notes-file notes.md files/*

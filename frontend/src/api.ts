@@ -61,7 +61,7 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
+export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
   confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
@@ -86,6 +86,7 @@ export interface ScriptEvent { run: string; term: string; name: string; state: "
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
 export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string }
+export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
 export interface DnsRecord { type: string; value: string; error: string }
@@ -125,6 +126,7 @@ const n = bind("InventoryService");
 const m = bind("ModemService");
 const d = bind("TftpService");
 const e = bind("NetService");
+const up = bind("UpdateService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -207,6 +209,11 @@ export const api = {
   stopMove: (id: string) => m<void>("Stop", id),
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
+  update: () => up<UpdateState>("State"),
+  checkUpdate: () => up<void>("Check"),
+  fetchUpdate: () => up<void>("Fetch"),
+  cancelUpdate: () => up<void>("Cancel"),
+  restartUpdate: () => up<void>("Restart"),
   startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
   stopNet: (id: string) => e<void>("Stop", id),
   lookup: (name: string, kind: string, server: string) => e<DnsRecord[]>("Lookup", name, kind, server),
