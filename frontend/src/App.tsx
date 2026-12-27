@@ -13,6 +13,7 @@ import { setLanguage, t, terr } from "./i18n";
 import { cleanPaste, fill, isRisky, keyOf, lineCount, literal, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, unescape, variables, type Layout, type Quick } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
+import { ConfigPanel, useReads } from "./configs";
 import { ScriptsPanel, useRuns } from "./scripts";
 import { Term, type LogState, type Mark, type Question, type Spec, type State } from "./term";
 import { ImportDialog } from "./transfer";
@@ -21,7 +22,7 @@ import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } fro
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dock = "" | "files" | "scratchpad" | "scripts";
+type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
 type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -64,8 +65,8 @@ export function App({ initial }: { initial: Preferences }) {
   // One panel at a time, or there would be no room for the terminal.
   const [dock, setDock] = useState<Dock>(""), [dockWidth, setDockWidth] = useState(() => kept("dock", 360));
   useEffect(() => keep("dock", dockWidth), [dockWidth]);
-  const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts";
-  const [runs, clearRuns] = useRuns();
+  const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts", configs = dock === "configs";
+  const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads();
   const [marked, setMarked] = useState<Highlight[]>([]); // until the window closes
   const keys = useRef<KeyMap[]>([]);
   const [keyList, setKeyList] = useState<KeyMap[]>([]);
@@ -423,12 +424,12 @@ export function App({ initial }: { initial: Preferences }) {
         if (!live.current.files && !pane?.files) return say(pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first"), true);
         return toggleDock("files");
       }
-      case "scratchpad": case "scripts": return toggleDock(a);
+      case "scratchpad": case "scripts": case "configs": return toggleDock(a);
       case "disconnect": return pane && disconnect(pane);
       case "break": return pane?.term.sendBreak();
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
-      case "backup": return void api.backup().then((p) => p && say(`${t("Backup saved")}: ${p}`), fail);
+      case "backup": return void api.backup().then((p) => { if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
       case "import": case "import-openssh": return void api.readImport(a === "import-openssh").then((v) => v && setDialog({ k: "import", v }), fail);
       case "export": return void exportFolder("");
       case "close": return tab ? close(tab.focus) : void Window.Close();
@@ -553,6 +554,7 @@ export function App({ initial }: { initial: Preferences }) {
 
   const layouts = useMemo(() => tabs.map((x) => ({ id: x.id, ...measure(x.layout) })), [tabs]);
   const pane = tab && panes[tab.focus];
+  const online = tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []));
   const pct = (n: number) => `${n * 100}%`;
   const openIds = new Map(Object.values(panes).flatMap((p) => ("sessionId" in p.term.spec ? [[p.term.spec.sessionId, p.state] as [string, string]] : [])).sort((a) => (a[1] === "connected" ? 1 : -1)));
   const marks = (ids: string[]) => ids.some((id) => panes[id]?.mark === "bell") ? "bell" : ids.some((id) => panes[id]?.mark) ? "output" : "";
@@ -571,6 +573,7 @@ export function App({ initial }: { initial: Preferences }) {
         <button title={t("Files")} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
         <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>
         <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>
+        <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" />{t("Configs")}</button>
         <button disabled={!pane} title={t("Split right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
         <button disabled={!pane} title={t("Split down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
         <button title={t("Settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
@@ -615,7 +618,8 @@ export function App({ initial }: { initial: Preferences }) {
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
           : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button data-area="" aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
         {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
-        {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []))} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
+        {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
+        {configs && <ConfigPanel reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} onClose={() => run("configs")} />}
         </div></>}
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>

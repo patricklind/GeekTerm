@@ -76,6 +76,9 @@ func (s *screen) write(b []byte) {
 			if n == 0 && len(b) < maxCode {
 				break
 			}
+			if n == 2 && b[1] == 'E' {
+				s.put('\n')
+			}
 			if n > 3 || (n == 3 && b[1] == '[') {
 				s.move(b[2:n-1], b[1], b[n-1])
 			}
@@ -96,6 +99,10 @@ func (s *screen) write(b []byte) {
 func (s *screen) move(num []byte, kind, what byte) {
 	if kind != '[' {
 		return
+	}
+	if what == 'H' || what == 'f' { // a place on the screen; only the column counts
+		_, col, _ := bytes.Cut(num, []byte(";"))
+		num, what = col, 'G'
 	}
 	n, err := strconv.Atoi(string(num))
 	if err != nil && len(num) > 0 {

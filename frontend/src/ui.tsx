@@ -7,7 +7,7 @@ const paths: Record<string, string> = {
   plus: "M8 3v10M3 8h10", folder: "M2 4.5h4l1.5 1.5H14v6.5H2z", terminal: "M3 4l4 4-4 4M8.5 12H13", bolt: "M9 2L4 9h4l-1 5 5-7H8z",
   sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12",
   up: "M8 13V3M4 7l4-4 4 4", refresh: "M13 8a5 5 0 11-1.5-3.6M13 2.5V5h-2.5", file: "M4 2h5l3 3v9H4zM9 2v3h3",
-  play: "M5 3l8 5-8 5z", note: "M3 2h10v12H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
+  diff: "M3 2h10v12H3zM8 4v4M6 6h4M6 11h4", play: "M5 3l8 5-8 5z", note: "M3 2h10v12H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
   close: "M4 4l8 8M12 4l-8 8", gear: "M8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4", list: "M2.5 4h11M2.5 8h11M2.5 12h11", chevron: "M6 4l4 4-4 4", server: "M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01", search: "M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14",
 };
 export const Icon = ({ name, fill }: { name: string; fill?: boolean }) => (
@@ -57,7 +57,7 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
     try { await onSubmit(other); } catch (x) { setErr(message(x)); } finally { setBusy(false); }
   };
   return (
-    <dialog ref={ref} className={wide ? "wide" : className} aria-labelledby={id} aria-describedby={describe ? `${id}b` : undefined} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); if (asking) setAsking(false); else leave(); }}>
+    <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`.trim()} aria-labelledby={id} aria-describedby={describe ? `${id}b` : undefined} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); if (asking) setAsking(false); else leave(); }}>
       <form onSubmit={go} autoComplete="off" onChange={() => { dirty.current = true; }} onInvalidCapture={lead}>
         <h2 id={id}>{title}</h2>
         <div className="body" id={`${id}b`}>{children}</div>

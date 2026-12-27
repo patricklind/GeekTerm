@@ -79,7 +79,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
 
 // ---- keys ----
 export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
-  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
+  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
   ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 

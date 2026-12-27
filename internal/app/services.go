@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/configs"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
@@ -47,6 +48,7 @@ type Core struct {
 	Engine   *terminal.Engine
 	Files    *files.Manager
 	Scripts  *script.Manager
+	Configs  *configs.Store
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
 }
@@ -106,6 +108,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 		}
 	}}
 	c.Engine.Ended = c.Files.End
+	c.Configs = &configs.Store{DB: db, Vault: credentials.Keychain{}}
 	c.Scripts = &script.Manager{Engine: c.Engine, Audit: c.Engine.Audit, Dir: func() string { return filepath.Join(dir, "output") }, Emit: func(e script.Event) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("script", e)

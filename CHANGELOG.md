@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Saved configurations of network equipment, in a panel next to the terminal: read them from one terminal or all, keep a version each time something has changed, see what differs between two, and search the newest of every device. They are encrypted, with the key in the system's keychain. See [docs/CONFIGURATIONS.md](docs/CONFIGURATIONS.md).
+- Record a script: do the work once in the terminal, and get a script that does the same. Passwords that the equipment does not show are not recorded.
 - A new settings window: eight pages, a search, a preview of colours and sizes before you save, and a way back to the standard values. New settings for colours in the terminal (nine schemes), size of everything, line height, spacing, cursor, bold, contrast, bell, mouse, scrolling, links, questions before pasting and closing, reconnecting, how long passwords are kept, the log folder, and values that every session starts from.
 - Easier to use: a new session can be saved and connected in one step, a credential profile can be made from there, and a page with settings of its own has a dot. A closed terminal has buttons to connect or edit the session. An empty window offers recent sessions, or to import. Files, scratchpad and scripts share one panel whose width can be changed.
 - Messages about a connection that fails say what to look at, for example that the port may be wrong or the name is not in DNS.

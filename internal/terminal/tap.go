@@ -27,6 +27,10 @@ var (
 // Tap lets a script read and write one connected terminal.
 type Tap struct {
 	Name, Host string
+	Session    string // its id, or "" for one that is not saved
+	Port       int
+	// What the session says of its equipment.
+	Kind, ConfigCommand string
 
 	t      *term
 	ctx    context.Context
@@ -71,7 +75,7 @@ func (e *Engine) Attach(ctx context.Context, id string) (*Tap, error) {
 		return nil, errors.New("a line is half typed in the terminal; press Enter or Ctrl+U there first")
 	}
 	c, cancel := context.WithCancelCause(ctx)
-	p := &Tap{Name: t.name, Host: t.host, t: t, ctx: c, cancel: cancel, screen: screen{width: min(t.cols, 500), limit: maxTap}, entered: -1, answered: -1}
+	p := &Tap{Name: t.name, Host: t.host, Session: t.sid, Port: t.eff.Port, Kind: t.eff.DeviceKind, ConfigCommand: t.eff.ConfigCommand, t: t, ctx: c, cancel: cancel, screen: screen{width: min(t.cols, 500), limit: maxTap}, entered: -1, answered: -1}
 	stop := context.AfterFunc(t.ctx, func() { cancel(errors.New("the connection was closed")) })
 	context.AfterFunc(c, func() {
 		stop()
@@ -151,8 +155,11 @@ var (
 // atSecret reports whether the cursor is at a question for a password that has
 // not been answered. The caller holds term.mu.
 func (p *Tap) atSecret(asks *regexp.Regexp) bool {
-	s := strings.TrimSpace(p.t.out.text())
-	if s == "" || p.t.out.lines <= p.answered || strings.ContainsAny(s[len(s)-1:], "#$%") {
+	return p.t.out.lines > p.answered && secretLine(strings.TrimSpace(p.t.out.text()), asks)
+}
+
+func secretLine(s string, asks *regexp.Regexp) bool {
+	if s == "" || strings.ContainsAny(s[len(s)-1:], "#$%") {
 		return false
 	}
 	// A prompt may have such a word in its name.
@@ -304,7 +311,7 @@ func (p *Tap) SendPassword(wait time.Duration) error {
 var (
 	// ErrLate is returned when nothing that was waited for came.
 	ErrLate = errors.New("it did not come in time")
-	errLost = errors.New("more than 4 MB came at once, and the first of it is gone")
+	errLost = errors.New("more came at once than there is room for, and the first of it is gone")
 )
 
 // until calls ok with term.mu held until it is true.
@@ -401,9 +408,28 @@ func (p *Tap) take(from int, s string) (string, bool) {
 }
 
 var (
-	pager = regexp.MustCompile(`(?i)^<?-{2,}\s*\(?more\b.{0,90}$|^\(more \d+%\)$|^press (any key|<?space>?)\b.{0,60}$|^-- \[q quit.{0,40}\]$|^lines \d+-\d+.{0,30}$|^:$`)
+	pager = regexp.MustCompile(`(?i)^<?-{2,}\s*\(?more\b.{0,90}$|^\(more \d+%\)$|^press (any key|<?space>?)\b.{0,60}$|^press q to quit\b.{0,90}$|^-- \[q quit.{0,40}\]$|^lines \d+-\d+.{0,30}$|^:$`)
 	pages = regexp.MustCompile(`(?i)\(END\)$`)
 )
+
+// Room sets how much output may be left unread.
+func (p *Tap) Room(n int) {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	p.limit = n
+}
+
+// AtPrompt gives an error unless the terminal stands at a prompt for commands,
+// and not at a question or in a program, where a command would be an answer.
+func (p *Tap) AtPrompt() error {
+	err := p.until(3*time.Second, func() bool {
+		return p.idle() && time.Since(p.t.out.at) >= quiet && isPrompt(strings.TrimSpace(Render(p.t.out.line))) && !p.secret()
+	})
+	if errors.Is(err, ErrLate) {
+		return errors.New("the terminal is not at a prompt for commands; finish what is open there, or press Enter")
+	}
+	return err
+}
 
 // Run sends a command, turns the pages, and returns what came before the
 // prompt was back, without the command itself.

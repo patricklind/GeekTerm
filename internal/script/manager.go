@@ -41,6 +41,17 @@ func (m *Manager) Start(term, name, src string) (string, error) {
 	if err := Check(src); err != nil {
 		return "", err
 	}
+	return m.Do(term, name, "script.started", m.Emit, func(tap *terminal.Tap, print func(string)) error {
+		j := &job{term: tap, name: tap.Name, host: tap.Host, now: time.Now,
+			print: print,
+			save:  func(name, text string) (string, error) { return terminal.SaveOutput(m.Dir(), name, text) }}
+		return j.exec(src)
+	})
+}
+
+// Do gives work a terminal, under the same rules as a script: it is alone with
+// it, and ends when the user types or stops it.
+func (m *Manager) Do(term, name, audit string, emit func(Event), work func(tap *terminal.Tap, print func(string)) error) (string, error) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	tap, err := m.Engine.Attach(ctx, term)
 	if err != nil {
@@ -55,15 +66,12 @@ func (m *Manager) Start(term, name, src string) (string, error) {
 	m.runs[id] = cancel
 	m.mu.Unlock()
 	if m.Audit != nil {
-		m.Audit("script.started", name+" "+tap.Name+" "+tap.Host)
+		m.Audit(audit, name+" "+tap.Name+" "+tap.Host)
 	}
 	go func() {
 		ev := Event{Run: id, Term: term, Name: name, State: "running"}
-		m.Emit(ev)
-		out := &printer{emit: func(s string) { m.Emit(Event{Run: id, Term: term, Name: name, State: "running", Line: s}) }}
-		j := &job{term: tap, name: tap.Name, host: tap.Host, now: time.Now,
-			print: out.add,
-			save:  func(name, text string) (string, error) { return terminal.SaveOutput(m.Dir(), name, text) }}
+		emit(ev)
+		out := &printer{emit: func(s string) { emit(Event{Run: id, Term: term, Name: name, State: "running", Line: s}) }}
 		end := make(chan error, 1)
 		go func() (err error) {
 			// A mistake in here must not take every terminal down.
@@ -73,7 +81,7 @@ func (m *Manager) Start(term, name, src string) (string, error) {
 					err = fmt.Errorf("the script could not go on: %v", r)
 				}
 			}()
-			return j.exec(src)
+			return work(tap, out.add)
 		}()
 		var err error
 		select {
@@ -101,7 +109,7 @@ func (m *Manager) Start(term, name, src string) (string, error) {
 		default:
 			ev.State, ev.Error = "failed", terminal.Printable(err.Error())
 		}
-		m.Emit(ev)
+		emit(ev)
 	}()
 	return id, nil
 }

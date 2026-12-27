@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 42 done, 38 partly, 29 not started, of 109.
+Status: 43 done, 38 partly, 29 not started, of 110.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -105,8 +105,9 @@ Status: 42 done, 38 partly, 29 not started, of 109.
 |  | Danish and English interface | Done |  | 1 |
 | Automation | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Tested against a simulated switch and a local shell, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
-|  | Script recorder and editor | Partly | Editor with a check before saving. No recorder | 5 |
+|  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
+|  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. Not by the clock | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. No dragging out of it, no resuming | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |

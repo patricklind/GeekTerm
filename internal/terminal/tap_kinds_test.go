@@ -57,6 +57,10 @@ func attachTo(t *testing.T, talk func(net.Conn)) (*client, *Tap) {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
+	// What the equipment begins with must not be taken for an answer.
+	if err := p.until(2*time.Second, func() bool { return p.t.out.lines > 0 }); err != nil {
+		t.Fatal(err)
+	}
 	return c, p
 }
 

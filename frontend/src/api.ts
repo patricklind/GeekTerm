@@ -24,6 +24,7 @@ export interface Settings {
   charDelayMs?: number; lineDelayMs?: number; pastePrompt?: string;
   antiIdleSec?: number; antiIdleText?: string;
   remoteCommand?: string;
+  deviceKind?: string; configCommand?: string;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
@@ -61,6 +62,12 @@ export interface Listing { path: string; entries: Entry[]; total: number }
 export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string }
 export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
+/** Saved configurations of equipment. */
+export interface Device { device: string; name: string; host: string; count: number; at: number; seen: number }
+export interface ConfigVersion { id: string; device: string; name: string; host: string; kind: string; at: number; seen: number; lines: number }
+export interface DiffRow { op: " " | "-" | "+" | "@"; a: number; b: number; text: string }
+export interface Difference { rows: DiffRow[]; added: number; removed: number; cut: boolean }
+export interface ConfigHit { id: string; device: string; name: string; line: number; text: string; section: string }
 export interface HostKey { host: string; type: string; fingerprint: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string }
 
@@ -73,6 +80,7 @@ const w = bind("WorkspaceService");
 const f = bind("FileService");
 const k = bind("KeyService");
 const r = bind("ScriptService");
+const g = bind("ConfigService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -101,6 +109,18 @@ export const api = {
   deleteScript: (id: string) => r<void>("Delete", id),
   startScript: (id: string, terms: string[]) => r<Record<string, string>>("Start", id, terms),
   stopScripts: (runs: string[]) => r<void>("Stop", runs),
+  recordScript: (term: string) => r<void>("Record", term),
+  stopRecording: (term: string) => r<string>("StopRecording", term),
+  equipment: () => g<{ id: string; name: string }[]>("Kinds"),
+  takeConfigs: (terms: string[]) => g<Record<string, string>>("Take", terms),
+  stopConfigs: (runs: string[]) => g<void>("Stop", runs),
+  devices: () => g<Device[]>("Devices"),
+  configVersions: (device: string) => g<ConfigVersion[]>("Versions", device),
+  configText: (id: string) => g<string>("Text", id),
+  compareConfigs: (a: string, b: string) => g<Difference>("Compare", a, b),
+  findInConfigs: (text: string) => g<{ hits: ConfigHit[]; skipped: string[] }>("Find", text),
+  deleteConfigs: (ids: string[]) => g<void>("Delete", ids),
+  exportConfig: (id: string) => g<string>("Export", id),
   sshKeys: () => k<KeyInfo[]>("List"),
   openKey: () => k<KeyInfo | null>("Open"),
   makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),

@@ -64,6 +64,7 @@ type Engine struct {
 	mu     sync.Mutex
 	closed bool
 	live   map[*term]chan struct{}
+	recs   map[string]*recorder // by terminal, also after it has closed
 
 	// Ended is told when a terminal that had an SSH connection is gone.
 	Ended func(id string)
@@ -181,8 +182,10 @@ type term struct {
 	auto      *auto  // nil without login steps
 	host      string // for questions
 	name      string
-	tap       *Tap // the script that has the terminal
-	sending   *Tap // the one whose text is being sent
+	sid       string    // of the session, or ""
+	rec       *recorder // follows what the user does
+	tap       *Tap      // the script that has the terminal
+	sending   *Tap      // the one whose text is being sent
 
 	id  string // guarded by Engine.mu, like ssh
 	ssh *ssh.Client
@@ -545,6 +548,9 @@ func (t *term) pump(conn connection.Conn) {
 			}
 			t.mu.Lock()
 			t.out.see(b[1 : n+1])
+			if t.rec != nil {
+				t.rec.see(b[1 : n+1])
+			}
 			if t.auto != nil {
 				t.auto.see(b[1 : n+1])
 			}
@@ -593,7 +599,7 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	}
 	t.log = newLogger(dir, s, t.eff)
 	t.mu.Lock()
-	t.host, t.name = s.Host, s.Name
+	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
 	c, err := t.dial(ctx, s)
 	if err == nil && s.ID != "" {

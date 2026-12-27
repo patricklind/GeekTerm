@@ -4,6 +4,15 @@ Open **Terminal > Scripts** or the Scripts button. Write a script, give it a nam
 
 Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network.
 
+## Record one
+
+Choose **Record**, do the work in the terminal, and choose **Stop recording**. The script is put in the editor for you to read, change and save.
+
+- Lines come from the screen, so corrections and completed words come out right.
+- An answer to a question for a password becomes `send_password()`. What the equipment does not repeat is not recorded, only a remark that something was typed. Passwords written *in* a command are on the screen, and are recorded; take them out.
+- Commands are run with `do()`, which stands at the top of the script. It stops the script when the equipment refuses a command, so that the next one does not land in the wrong place.
+- A single key is recorded as an answer to `[confirm]`, `(y/n)` and `[y/n]`. Other keys without Enter are not.
+
 ## Functions
 
 | Function | What it does |

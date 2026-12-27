@@ -31,6 +31,9 @@
 | Integration | Scripts on other kinds of equipment: prompts in brackets, a new name, a log after the prompt, twelve page questions, output that is too long, one password for one question, hostile codes | Simulated equipment over raw TCP; no real devices |
 | Interface | Settings (search, preview, cancel, only what changed is saved), saving and connecting, throwing away changes, closed terminals, one side panel, next area, dividers by keyboard, the smallest window | The real page in a browser with a simulated core, 2026-12-27. No screen reader has been tried |
 | Manual | Settings, a colour scheme, the command palette and a script | The application on macOS arm64 with a local terminal, 2026-12-27 |
+| Integration | Saved configurations: recognising equipment, refused, cut off and empty answers, versions, encryption, a lost key, comparison of 3000 random texts, a whole reading with paging | Simulated answers and a simulated switch over raw TCP; no real devices |
+| Integration | Recording a script: completion, several lines at once, passwords, questions, keys, text that is not shown | A simulated switch |
+| Manual | Saved configurations and a recording, by a script that works the interface inside the real app on macOS, against a simulated switch: first, same, changed, differences, search, and nothing readable in the database | Not on Windows or Linux; no real equipment |
 | Manual | A script written, run and saved to a file | The application on macOS arm64 with a local terminal, 2026-12-27 |
 | Windows | Vet, tests, start, install and uninstall | GitHub Actions (`.github/workflows/build.yml`). Passed on 2026-12-26: tests and start on x64 and ARM64, installer on x64 |
 

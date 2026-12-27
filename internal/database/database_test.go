@@ -66,3 +66,30 @@ func TestRefusesNewerSchemaAndCorruptFile(t *testing.T) {
 		t.Fatal("opened a corrupt file")
 	}
 }
+
+// A database from an older version keeps what is in it, and a copy is made first.
+func TestUpgrade(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "g.db")
+	db, err := Open(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DROP TABLE configs; PRAGMA user_version = 1; INSERT INTO app_settings VALUES('k','kept')"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if v, _ := db.Setting(ctx, "k"); v != "kept" {
+		t.Error(v)
+	}
+	if _, err := db.Exec("SELECT data FROM configs"); err != nil {
+		t.Error(err)
+	}
+	if l, _ := filepath.Glob(p + ".pre-v*.bak"); len(l) != 1 {
+		t.Error(l)
+	}
+}

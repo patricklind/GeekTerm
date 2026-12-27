@@ -99,6 +99,14 @@ func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (m
 	return failed, nil
 }
 
+// Record starts to write down what the user does in a terminal, as a script.
+func (s *ScriptService) Record(term string) error { return s.c.Engine.Record(term) }
+
+// StopRecording gives the script, which is not saved yet.
+func (s *ScriptService) StopRecording(term string) (string, error) {
+	return s.c.Engine.StopRecording(term)
+}
+
 func (s *ScriptService) Stop(runs []string) {
 	if len(runs) > 0 {
 		s.c.Scripts.Stop(runs...)

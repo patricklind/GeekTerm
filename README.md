@@ -18,7 +18,8 @@ An open source, fully local terminal and session manager for network engineers.
 - Files over SFTP in a panel next to the terminal, and SCP for equipment without it
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
-- Scripts that look like Python and run in one or all terminals ([guide](docs/SCRIPTING.md))
+- Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
+- Saved configurations of network equipment, encrypted, with comparison and search ([guide](docs/CONFIGURATIONS.md))
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
