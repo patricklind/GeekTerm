@@ -75,22 +75,7 @@ func readCSV(b []byte, name string) (*Plan, error) {
 	if !used["host"] {
 		return nil, errors.New("the first line must name the columns, and one of them must be host")
 	}
-	folders := map[string]string{}
-	folder := func(path string) string {
-		parent, at := "", ""
-		for i, n := range strings.Split(path, "/") {
-			if n = strings.TrimSpace(n); n == "" || i >= maxDepth {
-				continue
-			}
-			at += "/" + n
-			if folders[at] == "" {
-				folders[at] = fmt.Sprint("f", len(folders))
-				p.Folders = append(p.Folders, sessions.Folder{ID: folders[at], ParentID: parent, Name: n})
-			}
-			parent = folders[at]
-		}
-		return parent
-	}
+	folder := newTree(p)
 	for {
 		row, err := r.Read()
 		if errors.Is(err, io.EOF) {

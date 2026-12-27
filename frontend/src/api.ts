@@ -73,8 +73,9 @@ export interface Equipment { id: string; name: string; prompt: string; pager: st
 export interface NamedLayout { name: string; layout: string }
 export interface KeyMap { key: string; menu: string; text: string }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
+export interface Template { id: string; name: string; session: Session }
 export interface Preview { id: string; source: string; name: string; sessions: number; folders: number; existing: number; profiles: string[]; keys: string[]; columns: string[]; left: Left[] }
-export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
+export interface Choices { where: string; inherit: boolean; folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
 export interface Entry { name: string; size: number; mode: string; perm: string; modified: number; dir: boolean; link: boolean }
 export interface Listing { path: string; entries: Entry[]; total: number }
 export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string; /** It can go on from where it stopped. */ resume: boolean }
@@ -142,7 +143,7 @@ export const api = {
   below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
-  readImport: (openSSH: boolean) => s<Preview | null>("ReadImport", openSSH),
+  readImport: (from: "file" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
   export: (folder: string) => s<string>("Export", folder),
 
@@ -261,6 +262,9 @@ export const api = {
   deleteInventory: (id: string) => n<void>("Delete", id),
   fetchInventory: (id: string, master: string) => n<InventoryPreview>("Fetch", id, master),
   importInventory: (id: string, c: { add: string[]; change: string[] }) => n<number>("Import", id, c),
+  templates: () => y<Template[]>("Templates"),
+  saveTemplate: (x: Template) => y<void>("SaveTemplate", x),
+  deleteTemplate: (id: string) => y<void>("DeleteTemplate", id),
   proxies: () => y<Proxy[]>("Proxies"),
   /** before is what the window began with. */
   saveProxy: (p: Proxy, before: Proxy) => y<Proxy>("SaveProxy", p, before),

@@ -36,9 +36,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 Network tools through a jump host, and a lookup of who an address or a MAC address belongs to
 - [ ] 💻 Send a configuration to equipment, with a preview, a question first and a comparison afterwards
-- [ ] 💻 Import sessions from other terminal programs than OpenSSH, such as PuTTY
-- [ ] 💻 Merge imported sessions into folders that are already there
-- [ ] 💻 Session templates
+- [ ] 💻 Import sessions from more terminal programs than OpenSSH and PuTTY
+- [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved
 - [ ] 💻 FIDO2 security keys for SSH
 - [ ] 💻 Smart cards: PIV, PKCS #11, PKCS #12 and X.509
 - [ ] 💻 Kerberos login (GSSAPI)

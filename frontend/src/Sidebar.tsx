@@ -9,6 +9,7 @@ const H = 26, PAGE = 500;
 interface Page { items?: Item[]; wait: Promise<Item[]> }
 
 export interface SidebarActions {
+  saveTemplate: (id: string) => void;
   open(ids: Item[]): void;
   editSession(id: string | null, folderId: string): void;
   editFolder(f: Folder | null, parentId: string): void;
@@ -155,7 +156,7 @@ export function Sidebar({ tree, version, act, on, searchRef }: { on: Map<string,
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
         ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), run: () => several(all) }, start, { label: t("Delete…"), danger: true, run: () => remove(all) }]
         : [{ label: t("Connect"), run: () => act.open([it]) }, null, { label: t("Edit…"), run: () => act.editSession(it.id, it.folderId) },
-          { label: t("Duplicate"), run: () => api.cloneSession(it.id).catch(act.error) },
+          { label: t("Duplicate"), run: () => api.cloneSession(it.id).catch(act.error) }, { label: t("Save as template…"), run: () => act.saveTemplate(it.id) },
           { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, start, null,
           { label: t("Delete…"), danger: true, run: () => remove([it]) }] });
     } else if (r.id === "$all") {

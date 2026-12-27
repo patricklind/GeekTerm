@@ -2,9 +2,9 @@
 //
 // A file is not trusted to decide about security. What a session needs a
 // person's consent for (old algorithms, no encryption, tunnels, a program on
-// this computer, lending out the agent) is left out and listed, and imported
-// sessions get a folder of their own, so they never inherit the logins of
-// folders that were there before.
+// this computer, lending out the agent) is left out and listed. Imported
+// sessions get a folder of their own, or go in one that is there, but then
+// they only inherit its login when the user says so.
 package transfer
 
 import (
@@ -83,7 +83,7 @@ type login struct {
 
 // Plan is a file that has been read but not imported. IDs are the file's own.
 type Plan struct {
-	Source   string // openssh, geekterm or csv
+	Source   string // openssh, geekterm, putty or csv
 	Name     string // for the new folder
 	Folders  []sessions.Folder
 	Sessions []*sessions.Session
@@ -135,9 +135,12 @@ func Read(path string) (*Plan, error) {
 		return nil, err
 	}
 	b = bytes.TrimPrefix(b, []byte("\ufeff"))
+	registry := registryText(b)
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	var p *Plan
 	switch {
+	case registry != "":
+		p, err = readRegistry(registry, name)
 	case bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")):
 		p, err = readJSON(b, name)
 	case strings.EqualFold(filepath.Ext(path), ".csv"):
@@ -204,6 +207,9 @@ func (p *Plan) finish() error {
 		kept = append(kept, s)
 	}
 	p.Sessions = p.routed(kept)
+	if p.Source == "putty" {
+		p.prune()
+	}
 	switch {
 	case len(p.Sessions) == 0:
 		return errors.New("no sessions were found in the file")
@@ -436,7 +442,9 @@ func byName(ctx context.Context, prof *credentials.Store) (map[string]string, er
 
 // Choices are the user's answers to the preview.
 type Choices struct {
-	Folder       string `json:"folder"`
+	Folder       string `json:"folder"`  // the name of a new one
+	Where        string `json:"where"`   // "" for a new folder, "top", or the ID of a folder that is there
+	Inherit      bool   `json:"inherit"` // the login of that folder
 	SkipExisting bool   `json:"skipExisting"`
 	Profiles     bool   `json:"profiles"` // use profiles with the same name
 	Keys         bool   `json:"keys"`     // make profiles for key files
@@ -532,7 +540,23 @@ func (p *Plan) Apply(ctx context.Context, st *sessions.Store, prof *credentials.
 	if name == "" {
 		name = p.Name
 	}
-	return len(ss), st.Import(ctx, name, fs, ss)
+	into := sessions.Into{Name: name, Inherit: c.Inherit, Nameless: map[string]bool{}}
+	logins, err := prof.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, x := range logins {
+		if x.Username == "" && x.UsernameRef == "" {
+			into.Nameless[x.ID] = true
+		}
+	}
+	if c.Where != "" {
+		into.Name = ""
+		if c.Where != "top" {
+			into.Folder = c.Where
+		}
+	}
+	return len(ss), st.Import(ctx, into, fs, ss)
 }
 
 func profileName(l login) string {

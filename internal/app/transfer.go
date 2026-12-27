@@ -13,18 +13,25 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// ReadImport reads sessions from a file the user picks, or from the user's
-// OpenSSH configuration. It changes nothing. nil means cancelled.
-func (s *SessionService) ReadImport(ctx context.Context, openSSH bool) (*transfer.Preview, error) {
+// ReadImport reads sessions from a file the user picks, or, when from is
+// "openssh" or "putty", from what the user has there. It changes nothing. nil means cancelled.
+func (s *SessionService) ReadImport(ctx context.Context, from string) (*transfer.Preview, error) {
 	var path string
 	var err error
-	if openSSH {
+	switch from {
+	case "putty":
+		p, err := transfer.ReadPuTTY()
+		if err != nil {
+			return nil, err
+		}
+		return s.show(ctx, p)
+	case "openssh":
 		if path, err = transfer.OpenSSHConfig(); err == nil {
 			if _, e := os.Stat(path); errors.Is(e, os.ErrNotExist) {
 				err = fmt.Errorf("there is no OpenSSH configuration at %s", path)
 			}
 		}
-	} else {
+	default:
 		path, err = application.Get().Dialog.OpenFile().ShowHiddenFiles(true).PromptForSingleSelection()
 	}
 	if err != nil || path == "" {
@@ -38,6 +45,10 @@ func (s *SessionService) preview(ctx context.Context, path string) (*transfer.Pr
 	if err != nil {
 		return nil, err
 	}
+	return s.show(ctx, p)
+}
+
+func (s *SessionService) show(ctx context.Context, p *transfer.Plan) (*transfer.Preview, error) {
 	v, err := p.Preview(ctx, s.c.Sessions, s.c.Profiles)
 	if err != nil {
 		return nil, err
