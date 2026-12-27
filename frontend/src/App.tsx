@@ -17,6 +17,7 @@ import { type Offer, CommandBar, CommandsDialog, FillDialog, HighlightDialog, ty
 import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { FilesPanel } from "./files";
 import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { NetPanel } from "./nettools";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
 import { cleanPaste, fill, isRisky, keyOf, lineCount, literal, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, unescape, variables, type Layout, type Quick } from "./logic";
@@ -31,7 +32,7 @@ import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } fro
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[] }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
+type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
 type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -77,7 +78,7 @@ export function App({ initial }: { initial: Preferences }) {
   // One panel at a time, or there would be no room for the terminal.
   const [dock, setDock] = useState<Dock>(""), [dockWidth, setDockWidth] = useState(() => kept("dock", 360));
   useEffect(() => keep("dock", dockWidth), [dockWidth]);
-  const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts", configs = dock === "configs";
+  const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts", configs = dock === "configs", network = dock === "network";
   const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads();
   const [marked, setMarked] = useState<Highlight[]>([]); // until the window closes
   const keys = useRef<KeyMap[]>([]);
@@ -499,7 +500,7 @@ export function App({ initial }: { initial: Preferences }) {
         if (!live.current.files && !pane?.files) return say(pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first"), true);
         return toggleDock("files");
       }
-      case "scratchpad": case "scripts": case "configs": return toggleDock(a);
+      case "scratchpad": case "scripts": case "configs": case "network": return toggleDock(a);
       case "modem": {
         if (pane?.state !== "connected") return say(t("Connect to a server first"), true);
         if (moves[pane.run]) return say(t("A file is already on its way in this terminal"), true);
@@ -705,6 +706,7 @@ export function App({ initial }: { initial: Preferences }) {
         {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
         {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
         {configs && <ConfigPanel reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
+        {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} onClose={() => run("network")} />}
         </div></>}
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>UTF-8 · xterm</span>}</footer>

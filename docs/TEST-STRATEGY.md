@@ -54,6 +54,8 @@
 | Integration | Sessions at the start: order, once for each run, several windows, a deleted session, a damaged list; the language from the system's list | Go tests |
 | Manual | A session that opens and connects at the start, and Danish from the system, by a script that works the interface inside the real app on macOS, started twice | The other system languages by tests only; not on Windows |
 | Integration | TFTP server: both directions, block sizes, text mode, lost and repeated packets, networks, hostile names, links, long pauses, equipment that starts over, the address that answers, too many transfers | Simulated clients, and the `tftp` program in macOS |
+| Integration | Network tools: subnets, masks and parts, port lists, open and closed ports, DNS answers from a small server in the test, ping and traceroute to this computer with the real programs, stopping, the lock | `internal/nettools`, `internal/app/nettools_test.go`; also run on Windows by GitHub Actions |
+| Manual | All five network tools by a script inside the real app on macOS | 2026-12-27 |
 | Interface | Files through the terminal, the TFTP window, colours per session, command folders | The real page in a browser with a simulated core, 2026-12-27 |
 | Manual | The TFTP server on port 69 as an ordinary user: 3 MB fetched with macOS' `tftp` and compared, saving refused; the question when Zmodem starts | The application on macOS arm64, 2026-12-27. A Zmodem transfer from start to end was not tried there |
 | Windows | Vet, tests, start, install and uninstall | GitHub Actions (`.github/workflows/build.yml`). Passed on 2026-12-26: tests and start on x64 and ARM64, installer on x64 |

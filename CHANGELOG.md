@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Network tools beside the terminal, under Terminal > Network Tools: ping, also until you stop it and with packets that may not be divided, traceroute, a check of TCP ports, DNS lookup with a server of your choice, and a subnet calculator for IPv4 and IPv6. The host of the terminal is filled in.
+
 ## 0.2.0
 
 - Equipment profiles. When you say what a session or folder is, such as Cisco IOS, Junos or FortiOS, it gets ready commands in the command line and the command palette, and colours for its log messages, errors and interfaces. GeekTerm can also turn off the pauses in long output by itself, if you choose it. 13 kinds are known.

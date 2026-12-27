@@ -85,6 +85,11 @@ export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
+export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string }
+export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable"; ms: number }
+export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
+export interface DnsRecord { type: string; value: string; error: string }
+export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
 export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
@@ -119,6 +124,7 @@ const g = bind("ConfigService");
 const n = bind("InventoryService");
 const m = bind("ModemService");
 const d = bind("TftpService");
+const e = bind("NetService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -201,6 +207,10 @@ export const api = {
   stopMove: (id: string) => m<void>("Stop", id),
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
+  startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
+  stopNet: (id: string) => e<void>("Stop", id),
+  lookup: (name: string, kind: string, server: string) => e<DnsRecord[]>("Lookup", name, kind, server),
+  subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
   tftp: () => d<TftpState>("State"),
   tftpFolder: () => d<string>("Folder"),
   startTftp: (port: number, allow: string, write: boolean) => d<void>("Start", port, allow, write),

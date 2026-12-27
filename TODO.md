@@ -34,7 +34,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
-- [ ] 💻 Network tools: ping, traceroute, DNS lookup, port check and subnet calculator
+- [ ] 💻 Network tools through a jump host, and a lookup of who an address or a MAC address belongs to
 - [ ] 💻 Send a configuration to equipment, with a preview, a question first and a comparison afterwards
 - [ ] 💻 Import sessions from other terminal programs than OpenSSH, such as PuTTY
 - [ ] 💻 Merge imported sessions into folders that are already there

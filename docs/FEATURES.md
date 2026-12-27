@@ -126,6 +126,8 @@ Sessions from the equipment in NetBox and LibreNMS, which are only read: done, t
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. They work from this computer only, not through jump hosts.
+
 ## Also planned
 
 Optional AI that is off by default. It is not started.
