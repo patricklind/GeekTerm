@@ -205,7 +205,7 @@ func (m *Manager) Download(term, dir string, names []string, to string) error {
 		defer root.Close()
 		var list []item
 		for _, n := range names {
-			i, err := c.Stat(path.Join(dir, n))
+			i, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(path.Join(dir, n)) })
 			if err != nil {
 				return fmt.Errorf("%s: %w", n, plain(err))
 			}
