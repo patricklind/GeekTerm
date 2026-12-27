@@ -168,6 +168,7 @@ func (f *Folder) check() error {
 	}
 	f.Settings.LegacyAlgorithms, f.Settings.AllowPlaintext, f.Settings.Forwards = false, false, nil
 	f.Settings.ProxyCommand, f.Settings.RemoteCommand, f.Settings.Serial = "", "", nil
+	f.Settings.LoginSteps = nil
 	return f.Settings.validate()
 }
 
@@ -569,6 +570,56 @@ func (st *Store) Below(ctx context.Context, folderID string, limit int) ([]Item,
 		ORDER BY name COLLATE NOCASE, id LIMIT ?`, folderID, limit)
 }
 
+// Named finds one session by its name, or by the names of its folders and
+// itself with slashes between.
+func (st *Store) Named(ctx context.Context, name string) (*Item, error) {
+	list, err := st.items(ctx, "WHERE name=? COLLATE NOCASE LIMIT 1000", name)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 1 {
+		return &list[0], nil
+	}
+	folders, err := st.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]Folder{}
+	for _, f := range folders {
+		byID[f.ID] = f
+	}
+	path := func(i Item) string {
+		p := i.Name
+		for n, id := 0, i.FolderID; id != "" && n <= len(folders); n++ {
+			p, id = byID[id].Name+"/"+p, byID[id].ParentID
+		}
+		return p
+	}
+	if len(list) > 1 {
+		var where []string
+		for _, i := range list[:min(len(list), 5)] {
+			where = append(where, path(i))
+		}
+		return nil, fmt.Errorf("several sessions have this name; write the folder too: %s", strings.Join(where, ", "))
+	}
+	at := strings.LastIndexByte(name, '/')
+	if at < 0 {
+		return nil, ErrNotFound
+	}
+	if list, err = st.items(ctx, "WHERE name=? COLLATE NOCASE", name[at+1:]); err != nil {
+		return nil, err
+	}
+	want := "/" + strings.ToLower(strings.TrimPrefix(name, "/"))
+	list = slices.DeleteFunc(list, func(i Item) bool { return !strings.HasSuffix("/"+strings.ToLower(path(i)), want) })
+	switch len(list) {
+	case 0:
+		return nil, ErrNotFound
+	case 1:
+		return &list[0], nil
+	}
+	return nil, errors.New("several sessions have this name in folders with the same name")
+}
+
 func (st *Store) Clone(ctx context.Context, id string) (*Session, error) {
 	s, err := st.Get(ctx, id)
 	if err != nil {
@@ -602,6 +653,7 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 	}
 	e := resolve(layers)
 	e.LegacyAlgorithms, e.Forwards, e.RemoteCommand = s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand
+	e.LoginSteps = s.Settings.LoginSteps
 	if e.ProxyCommand = s.Settings.ProxyCommand; e.ProxyCommand != "" {
 		e.Proxy, e.ProxyCredentialID = "", "" // the session's own choice
 	}

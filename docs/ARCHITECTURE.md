@@ -16,7 +16,7 @@
 | `internal/terminal` | One terminal per stream: flow control, prompts, logging |
 | `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
-| `internal/files` | SFTP over the open connection of a terminal: listing, changes, one transfer at a time |
+| `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store |

@@ -16,6 +16,7 @@ const why = (what: string): string => ({
   login: t("Credential profiles that do not exist here."),
   antiIdle: t("Text sent when nothing is typed. Turn it on yourself."),
   remoteCommand: t("Commands to run instead of a shell. Add them yourself."),
+  loginSteps: t("Automatic login. Add the steps yourself."),
   jumpHost: t("Jump hosts that point at themselves or each other. These sessions connect directly."),
   route: t("Left out, because their jump host did not come along."),
   proxy: t("Connects through the proxy from the file."),

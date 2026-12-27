@@ -22,6 +22,7 @@ const (
 type chunk struct {
 	b     []byte
 	paste bool
+	wipe  bool // may be a secret; cleared when it has been sent
 }
 
 // watch follows the last line of the output.
@@ -51,8 +52,6 @@ func (w *watch) text() string {
 	return s[strings.LastIndexByte(s, '\r')+1:]
 }
 
-var asksSecret = regexp.MustCompile(`(?i)(pass(word|wd|phrase|code)|adgangskode|kodeord|kennwort|\bpin\b|secret|token|verification code|\botp\b).*[:?>]?\s*$`)
-
 // Answers the terminal gives by itself, such as its kind and the focus.
 var report = regexp.MustCompile("^(\x1b(\\[[?>0-9;]*[cnRIO]|[P\\]].*))+$")
 
@@ -61,6 +60,11 @@ var report = regexp.MustCompile("^(\x1b(\\[[?>0-9;]*[cnRIO]|[P\\]].*))+$")
 func (t *term) typed(b []byte) {
 	if report.Match(b) {
 		return
+	}
+	if t.auto != nil && t.auto.on {
+		t.auto.on = false
+		t.auto.cancel() // the user has taken over
+		go t.Notice("The automatic login stopped because you typed")
 	}
 	t.lastInput = time.Now()
 	for _, c := range b {
@@ -200,7 +204,7 @@ func (t *term) antiIdle(sec int, text string) {
 		wait := every - time.Since(t.lastInput)
 		if wait <= 0 {
 			wait = every
-			if !t.half && !t.pasting && len(t.input) == 0 && !asksSecret.MatchString(t.out.text()) {
+			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on) && !sessions.AsksSecret.MatchString(t.out.text()) {
 				t.input = append(t.input, chunk{b: keys})
 				t.inputSize += len(keys)
 				t.cond.Broadcast()

@@ -80,7 +80,7 @@ func TestPasteWaitsForThePrompt(t *testing.T) {
 		return s + "\nsw1#"
 	}
 	x := run(t, d, sessions.Effective{PastePrompt: "#>"})
-	x.queue(chunk{[]byte("a\rslow\rb\r"), true})
+	x.queue(chunk{b: []byte("a\rslow\rb\r"), paste: true})
 	wait(t, "the paste", func() bool { return d.text() == "a\rslow\rb\r" })
 	if gap := d.at[2].Sub(d.at[1]); gap < 300*time.Millisecond {
 		t.Errorf("the line after the slow one came after %v", gap)
@@ -90,7 +90,7 @@ func TestPasteWaitsForThePrompt(t *testing.T) {
 func TestPasteStopsWithoutPrompt(t *testing.T) {
 	d := &device{echo: func(s string) string { return s + "\nPassword: " }}
 	x := run(t, d, sessions.Effective{PastePrompt: "#"})
-	x.queue(chunk{[]byte("enable\rshow run\r"), true})
+	x.queue(chunk{b: []byte("enable\rshow run\r"), paste: true})
 	time.Sleep(500 * time.Millisecond)
 	if d.text() != "enable\r" {
 		t.Errorf("%q", d.text())
@@ -100,8 +100,8 @@ func TestPasteStopsWithoutPrompt(t *testing.T) {
 func TestSlowPasteCanBeStopped(t *testing.T) {
 	d := &device{}
 	x := run(t, d, sessions.Effective{CharDelayMs: 10, LineDelayMs: 200})
-	x.queue(chunk{[]byte("æb\rsecond\rthird\r"), true})
-	x.queue(chunk{[]byte("another\r"), true})
+	x.queue(chunk{b: []byte("æb\rsecond\rthird\r"), paste: true})
+	x.queue(chunk{b: []byte("another\r"), paste: true})
 	wait(t, "the first line", func() bool { return d.text() == "æb\r" })
 	if gap := d.at[1].Sub(d.at[0]); len(d.at) != 3 || gap < 10*time.Millisecond {
 		t.Errorf("%d writes, %v", len(d.at), gap)
@@ -113,7 +113,7 @@ func TestSlowPasteCanBeStopped(t *testing.T) {
 		t.Errorf("%q", d.text())
 	}
 	// In brackets the end must come even when stopped.
-	x.queue(chunk{[]byte("\x1b[200~one\rtwo\x1b[201~"), true})
+	x.queue(chunk{b: []byte("\x1b[200~one\rtwo\x1b[201~"), paste: true})
 	wait(t, "one", func() bool { return strings.HasSuffix(d.text(), "one\r") })
 	x.queue(chunk{b: []byte{27}})
 	wait(t, "the end", func() bool { return strings.HasSuffix(d.text(), "one\r\x1b[201~\x1b") })

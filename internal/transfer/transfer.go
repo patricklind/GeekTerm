@@ -44,6 +44,7 @@ const (
 	NoJump      = "jumpHost"      // a loop of jump hosts; the last one is dropped
 	NoRoute     = "route"         // sessions whose jump host is missing
 	NoSecret    = "secret"        // a column with passwords
+	NoSteps     = "loginSteps"    // would be sent to the equipment
 	NoIdle      = "antiIdle"      // text that would be sent by itself
 	NoRemote    = "remoteCommand" // would be run on the server
 	NoRow       = "invalid"
@@ -184,6 +185,10 @@ func (p *Plan) finish() error {
 		if c := set.RemoteCommand; c != "" {
 			p.left(NoRemote, s.Name, c)
 			set.RemoteCommand = ""
+		}
+		if len(set.LoginSteps) > 0 {
+			p.left(NoSteps, s.Name, "")
+			set.LoginSteps = nil
 		}
 		p.quiet(s.Name, set)
 		p.tell(s.Name, s.Settings)

@@ -36,9 +36,10 @@ type Options struct {
 	Listen      string
 	Mute        bool // accept the login, then never answer
 	Config      func(*ssh.ServerConfig)
-	Files       string // folder that SFTP starts in; no SFTP when empty
-	Program     string // an SFTP server to run instead of the built-in one
-	Silent      bool   // accept SFTP, then never answer
+	Files       string                                     // folder that SFTP starts in; no SFTP when empty
+	Program     string                                     // an SFTP server to run instead of the built-in one
+	Exec        func(command string, c ssh.Channel) uint32 // returns the exit status
+	Silent      bool                                       // accept SFTP, then never answer
 }
 
 func NewKey(t testing.TB) ssh.Signer {
@@ -242,6 +243,13 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request, o Options) {
 				continue
 			case "exec":
 				r.Reply(true, nil)
+				if o.Exec != nil {
+					code := o.Exec(string(r.Payload[4:]), c)
+					c.CloseWrite()
+					c.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, code))
+					c.Close()
+					return
+				}
 				fmt.Fprintf(c, "ran %s\r\n", r.Payload[4:])
 				c.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
 				c.Close()

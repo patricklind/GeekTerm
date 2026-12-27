@@ -71,6 +71,8 @@ type Settings struct {
 
 	RemoteCommand string `json:"remoteCommand,omitempty"` // SSH: instead of a shell
 
+	LoginSteps []LoginStep `json:"loginSteps,omitempty"` // answered after connecting
+
 	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
 }
 
@@ -134,6 +136,7 @@ type Effective struct {
 	AntiIdleSec       int               `json:"antiIdleSec"`
 	AntiIdleText      string            `json:"antiIdleText"`
 	RemoteCommand     string            `json:"remoteCommand"`
+	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
 	// ProfileFirst is set when the credential profile was chosen closer to the
 	// session than the user name, so a name in the profile wins.
@@ -279,6 +282,14 @@ func (s *Settings) validate() error {
 	if err := cleanText("command", s.RemoteCommand, 4096); err != nil {
 		return err
 	}
+	if len(s.LoginSteps) > maxLoginSteps {
+		return errors.New("there can be at most 20 login steps")
+	}
+	for i := range s.LoginSteps {
+		if err := s.LoginSteps[i].validate(); err != nil {
+			return err
+		}
+	}
 	for _, f := range s.Forwards {
 		if _, err := connection.ParseForward(f); err != nil {
 			return err
@@ -402,8 +413,9 @@ func (s *Session) validate() error {
 		s.Host, s.Settings = "", s.Settings.console()
 	case ProtocolSerial:
 		s.Host = strings.TrimSpace(s.Host)
-		line := s.Settings.Serial
+		line, steps := s.Settings.Serial, s.Settings.LoginSteps
 		s.Settings = s.Settings.console()
+		s.Settings.LoginSteps = steps
 		if s.Settings.Serial = line; line == nil {
 			s.Settings.Serial = &connection.Serial{}
 		}

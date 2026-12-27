@@ -1,4 +1,4 @@
-// The file panel: SFTP over the connection of the terminal in use.
+// The file panel: SFTP, or SCP for one file, over the connection of the terminal in use.
 import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, message, type Entry, type Transfer } from "./api";
@@ -6,7 +6,7 @@ import { locale, t, terr } from "./i18n";
 import { bytes, joinPath, parentPath, showHidden } from "./logic";
 import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
 
-type Ask = { k: "mkdir" } | { k: "rename" | "chmod"; e: Entry } | { k: "delete"; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | null;
+type Ask = { k: "mkdir" } | { k: "rename" | "chmod"; e: Entry } | { k: "delete"; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | { k: "scp" } | null;
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
 // Where each terminal's panel was, for when it is shown again.
 const places = new Map<string, string>();
@@ -122,9 +122,11 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button disabled={!dir} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
         <button disabled={!dir} onClick={() => setAsk({ k: "mkdir" })}>{t("New folder")}</button>
+        <button title={t("One file by its name, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
+      {err && !dir && <p className="note scp">{t("If the equipment only has SCP, one file can be moved by its name.")}</p>}
       <div className="list" ref={list} role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
         {shown.map((e, i) => (
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
@@ -148,6 +150,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
           else await api.permissions(term, dir, ask.e.name, parseInt(v, 8));
           setAsk(null); void go(dir, ask.k === "chmod" ? ask.e.name : v);
         }} />}
+      {ask?.k === "scp" && <ScpDialog title={title} term={term} onClose={() => setAsk(null)} />}
       {ask?.k === "delete" && <Modal title={ask.names.length === 1 ? t("Delete “{name}”?", { name: ask.names[0] }) : t("Delete {n} files and folders?", { n: ask.names.length })} submit={t("Delete")} danger onClose={() => setAsk(null)}
         onSubmit={async () => { try { await api.deleteFiles(term, dir, ask.names); } finally { void go(dir); } setAsk(null); }}>
         <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
@@ -168,6 +171,18 @@ function Job({ x }: { x: Transfer }) {
       <small>{x.state === "failed" ? terr(x.error) : `${text && !ended(x) ? `${text} · ` : ""}${bytes(x.done)}${ended(x) ? "" : ` / ${bytes(x.total)}`}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
       <small className="to">→ {showHidden(x.to)}</small>
     </div>
+  );
+}
+
+function ScpDialog({ title, term, onClose }: { title: string; term: string; onClose: () => void }) {
+  const [up, setUp] = useState(false), [path, setPath] = useState("");
+  const submit = async () => { if (await (up ? api.putScp : api.getScp)(term, path.trim())) onClose(); };
+  return (
+    <Modal title={`SCP: ${title}`} submit={up ? t("Choose a file and send…") : t("Download…")} disabled={!path.trim() || (!up && /[/:]$/.test(path.trim()))} onClose={onClose} onSubmit={submit}>
+      <Row label={t("Direction")}><select value={up ? "up" : ""} onChange={(e) => setUp(!!e.target.value)}><option value="">{t("From the server to this computer")}</option><option value="up">{t("From this computer to the server")}</option></select></Row>
+      <Row label={t("File on the server")} hint={up ? t("If it ends with / or :, the file keeps its name.") : undefined}><input data-first="" className="mono" value={path} placeholder={up ? "flash:" : "flash:/config.text"} onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>
+      {up && <p className="error">{t("A file with the same name is replaced without a question, as SCP cannot tell whether there is one.")}</p>}
+    </Modal>
   );
 }
 

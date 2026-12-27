@@ -24,7 +24,11 @@ export interface Settings {
   charDelayMs?: number; lineDelayMs?: number; pastePrompt?: string;
   antiIdleSec?: number; antiIdleText?: string;
   remoteCommand?: string;
+  loginSteps?: LoginStep[];
 }
+export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
+/** What the command line asked for. */
+export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
 export interface Change { ids: string[]; keys: string[]; settings: Settings; addTags: string[]; removeTags: string[] }
 export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
@@ -95,6 +99,8 @@ export const api = {
   chooseFiles: (folder: boolean) => f<string>("Choose", folder),
   compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
   upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
+  getScp: (term: string, from: string) => f<boolean>("GetSCP", term, from),
+  putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
   cancelTransfer: (id: string) => f<void>("Cancel", id),
   clearTransfers: (term: string) => f<void>("Clear", term),

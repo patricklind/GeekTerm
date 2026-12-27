@@ -125,7 +125,8 @@ func forgetReplaced(old, now *Profile) {
 // Delete refuses while a session or folder still points at the profile.
 func (s *Store) Delete(ctx context.Context, id string) error {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId')))
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId'))
+			OR EXISTS (SELECT 1 FROM json_each(settings,'$.loginSteps') WHERE json_extract(value,'$.credentialId')=?1))
 		+ (SELECT COUNT(*) FROM folders WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId')))`, id).Scan(&n); err != nil {
 		return err
 	}

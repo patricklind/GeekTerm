@@ -1,11 +1,11 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Item, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
+import { api, message, type Command, type Folder, type Item, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog, SeveralDialog } from "./dialogs";
 import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
 import { FilesPanel } from "./files";
 import { setLanguage, t, terr } from "./i18n";
-import { cleanPaste, isRisky, lineCount, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { cleanPaste, isRisky, lineCount, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, type Layout, type Quick } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { Term, type LogState, type Question, type Spec, type State } from "./term";
@@ -161,6 +161,15 @@ export function App({ initial }: { initial: Preferences }) {
     if (items.length < 6) return openItems(items);
     setConfirm({ title: t("Connect to {n} sessions?", { n: items.length }), submit: t("Connect"), run: () => openItems(items), body: <p className="note">{items.map((x) => x.name).join(", ")}</p> });
   }, fail);
+  // From the command line. A dialog may be waiting for a password, so nothing
+  // opens on top of it.
+  const [waiting, setWaiting] = useState<Opening[]>([]);
+  const openAsked = (o: Opening) => {
+    openItems(o.sessions);
+    for (const q of o.quick) openQuick(q);
+    if (o.errors.length) say(o.errors.map((x) => showHidden(terr(x))).join("\n"), true);
+  };
+  const openQuick = (q: Quick) => addTab(create({ quick: q }, q.host, q.user ? `${q.user}@${q.host}` : ""));
   const openLocal = () => addTab(create({ local: true }, t("Local terminal"), ""));
   const active = () => {
     const l = live.current, tab = l.tabs.find((x) => x.id === l.current);
@@ -233,6 +242,11 @@ export function App({ initial }: { initial: Preferences }) {
   const ask = tab && asks.find((a) => a.pane === tab.focus);
   const waits = (id: string) => asks.some((a) => a.pane === id);
   const busy = !!dialog || !!confirm || !!ask;
+  useEffect(() => {
+    if (busy || !waiting.length) return;
+    setWaiting([]);
+    waiting.forEach(openAsked);
+  }, [busy, waiting]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const focusTerm = () => { const { pane } = active(); if (!busyRef.current) pane?.term.focus(); };
@@ -251,6 +265,7 @@ export function App({ initial }: { initial: Preferences }) {
 
   // ---- menu commands ----
   const run = (a: string) => {
+    if (a.startsWith("open:")) return setWaiting((all) => [...all, JSON.parse(a.slice(5)) as Opening]);
     if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
     if (document.querySelector("dialog[open]")) return;
     const { tab, pane } = active();
@@ -323,7 +338,7 @@ export function App({ initial }: { initial: Preferences }) {
   }, []);
   // A menu choice that opened this window comes with its address.
   useEffect(() => {
-    const action = location.hash.slice(1);
+    const action = decodeURIComponent(location.hash.slice(1));
     if (!action) return;
     history.replaceState(null, "", "/");
     runRef.current(action);
@@ -447,7 +462,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "settings" && <SettingsDialog prefs={prefs} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
       {dialog?.k === "highlight" && <HighlightDialog prefs={prefs} onClose={() => setDialog(null)} />}
-      {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={(q) => addTab(create({ quick: q }, q.host, q.user ? `${q.user}@${q.host}` : ""))} />}
+      {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={openQuick} />}
       {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v) => { panes[ask.pane]?.term.reply(ask.id, ok, v); setAsks((a) => a.filter((x) => x !== ask)); }} />}
       {confirm && <Modal key={confirm.title} title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
     </div>

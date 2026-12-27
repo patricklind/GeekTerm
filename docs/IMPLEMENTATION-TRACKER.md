@@ -26,7 +26,10 @@
 - [ ] vttest run
 - [x] Files over SFTP (from phase 5)
 - [ ] Try dropping files from Finder and Explorer on the file panel
-- [ ] SCP, resuming a transfer, replacing a file without a gap
+- [x] SCP, automatic login, opening from the command line
+- [ ] Try SCP and automatic login on real switches
+- [ ] Try the command line on Windows
+- [ ] Resuming a transfer, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab

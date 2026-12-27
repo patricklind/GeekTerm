@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 32 done, 27 partly, 48 not started, of 107.
+Status: 34 done, 28 partly, 45 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -82,7 +82,7 @@ Status: 32 done, 27 partly, 48 not started, of 107.
 |  | Snapshots: named groups with layout | No |  | 2 |
 |  | List of open sessions with filter and multi-select | No |  | 2 |
 |  | Session lock | No |  | 2 |
-|  | Automated logon (expect and send) | No |  | 2 |
+|  | Automated logon (expect and send) | Done | Steps for each session; tried with simulated equipment only | 2 |
 |  | Import and export, CSV import, conflict choices | Partly | Known sessions are skipped or added again; no merging into existing folders | 6 |
 |  | Import from other terminal programs | Partly | OpenSSH configuration | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
@@ -104,12 +104,12 @@ Status: 32 done, 27 partly, 48 not started, of 107.
 | Automation | Python scripting | No |  | 5 |
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
 |  | Script recorder and editor | No |  | 5 |
-|  | Command line: open a session or address | No |  | 2 |
+|  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. No dragging out of it, no resuming | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |
 |  | TFTP server | No |  | 5 |
-|  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |
+|  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |

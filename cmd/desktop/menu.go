@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -34,6 +35,13 @@ func (d *desktop) send(action string) {
 	}
 	if w != nil {
 		w.EmitEvent("menu", action)
+		if strings.HasPrefix(action, "open:") {
+			w.Focus() // it comes from another program
+		}
+		return
+	}
+	if strings.HasPrefix(action, "open:") {
+		d.newWindow(action)
 		return
 	}
 	switch action {
@@ -121,7 +129,7 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Sæt log på pause eller fortsæt", "Pause or Resume Log", "", send("log-pause"))
 	item(t, "Vis logmappe", "Show Log Folder", "", func() { d.showLogs() })
 	t.AddSeparator()
-	item(t, "Filer (SFTP)", "Files (SFTP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
+	item(t, "Filer (SFTP og SCP)", "Files (SFTP and SCP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
 	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
 	item(t, "Fremhævning…", "Highlighting…", "", send("highlight"))

@@ -1,4 +1,5 @@
-// Package files moves files over the SSH connections of open terminals (SFTP).
+// Package files moves files over the SSH connections of open terminals, by SFTP
+// or SCP.
 // It never opens a connection or logs in by itself.
 package files
 
@@ -55,13 +56,13 @@ type Manager struct {
 	open  map[string]*channel
 	jobs  []*job
 	picks map[string][]string
+	lines map[string]*sync.Mutex // one transfer at a time for a terminal
 }
 
 type channel struct {
 	once sync.Once
 	c    *sftp.Client
 	err  error
-	line sync.Mutex // one transfer at a time
 }
 
 func (m *Manager) limit() time.Duration {
@@ -167,6 +168,7 @@ func (m *Manager) End(term string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.open, term)
+	delete(m.lines, term)
 	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
 		if j.t.Term == term {
 			j.cancel()

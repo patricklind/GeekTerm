@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Automatic login: wait for a text and answer it with a user name, a password, a one-time code or your own text. Works over SSH, Telnet, raw TCP and serial lines. Passwords come from a credential profile when they are asked for, and are never written in the step.
+- SCP for equipment without SFTP: one file by its name, in both directions.
+- Open sessions and addresses from the command line, also in a running GeekTerm. See `GeekTerm --help`.
 - Files over SFTP in a panel next to the terminal: look around, download, upload, new folder, rename, permissions and delete, with progress and cancel. Files and folders can be dropped on the panel. It uses the connection that is already open, so there is no second login.
 - Logs: your own file names with fields such as `{name}` and `{date}`, a new file every day, text before each line and at the start and end, and start, stop and pause from the menu. Logs are also finished properly when the application quits.
 - Slow pastes for equipment that loses characters: a pause after each line or character, or wait for the prompt. Esc or Ctrl+C stops one.

@@ -175,6 +175,8 @@ type term struct {
 	half      bool // a line has been typed but not sent
 	pasting   bool
 	stopPaste chan struct{}
+	auto      *auto  // nil without login steps
+	host      string // for questions
 
 	id  string // guarded by Engine.mu, like ssh
 	ssh *ssh.Client
@@ -252,6 +254,13 @@ func (e *Engine) Serve(s Stream) {
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
+	if steps := t.eff.LoginSteps; len(steps) > 0 {
+		c, stop := context.WithCancel(ctx)
+		t.mu.Lock()
+		t.auto = &auto{ctx: c, cancel: stop, on: true}
+		t.mu.Unlock()
+		go t.login(steps)
+	}
 	go t.write(conn)
 	go t.antiIdle(t.eff.AntiIdleSec, t.eff.AntiIdleText)
 	t.pump(conn)
@@ -261,7 +270,7 @@ func (e *Engine) Serve(s Stream) {
 		late := time.AfterFunc(exitWait, func() { conn.Close() })
 		text := conn.Wait()
 		late.Stop()
-		t.send(event{Type: "state", State: "closed", Text: Printable(text), Retry: text == connection.Lost})
+		t.send(event{Type: "state", State: "closed", Text: Printable(text), Retry: text == connection.Lost && !t.loginDoubt()})
 	}
 }
 
@@ -322,7 +331,7 @@ func (t *term) receive() {
 			continue
 		}
 		if b[0] == frameData || b[0] == framePaste {
-			t.queue(chunk{b[1:], b[0] == framePaste})
+			t.queue(chunk{b: b[1:], paste: b[0] == framePaste})
 			continue
 		}
 		var c control
@@ -473,8 +482,14 @@ func (t *term) write(conn connection.Conn) {
 			if !t.pace(conn, c.b) {
 				return
 			}
-		} else if _, err := conn.Write(c.b); err != nil {
-			return
+		} else {
+			_, err := conn.Write(c.b)
+			if c.wipe {
+				clear(c.b)
+			}
+			if err != nil {
+				return
+			}
 		}
 		t.mu.Lock()
 		t.inputSize -= len(c.b)
@@ -502,6 +517,9 @@ func (t *term) pump(conn connection.Conn) {
 			}
 			t.mu.Lock()
 			t.out.see(b[1 : n+1])
+			if t.auto != nil {
+				t.auto.see(b[1 : n+1])
+			}
 			t.inflight += n
 			t.mu.Unlock()
 			if t.s.Send(b[:n+1]) != nil {
@@ -541,6 +559,7 @@ func (t *term) connect(open control) (connection.Conn, error) {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
+	t.host = s.Host
 	c, err := t.dial(ctx, s)
 	if err == nil && s.ID != "" {
 		t.e.Sessions.Touch(ctx, s.ID)

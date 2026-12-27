@@ -59,13 +59,21 @@ func (s *FileService) Delete(ctx context.Context, term, dir string, names []stri
 	return s.c.Files.Delete(ctx, term, dir, names)
 }
 
+// folder asks where to save.
+func (s *FileService) folder(ctx context.Context) (string, error) {
+	to, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetDirectory(s.start(&s.to, "Downloads"))).PromptForSingleSelection()
+	if err == nil && to != "" {
+		s.used(&s.to, to)
+	}
+	return to, err
+}
+
 // Download asks for a folder and starts. It returns false when cancelled.
 func (s *FileService) Download(ctx context.Context, term, dir string, names []string) (bool, error) {
-	to, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetDirectory(s.start(&s.to, "Downloads"))).PromptForSingleSelection()
+	to, err := s.folder(ctx)
 	if err != nil || to == "" {
 		return false, err
 	}
-	s.used(&s.to, to)
 	return true, s.c.Files.Download(term, dir, names, to)
 }
 
@@ -95,6 +103,26 @@ func (s *FileService) Compare(ctx context.Context, term, dir, pick string) (*fil
 
 func (s *FileService) Upload(term, dir, pick string, replace bool) error {
 	return s.c.Files.Upload(term, dir, pick, replace)
+}
+
+// GetSCP asks for a folder and fetches one file by its name. It returns false
+// when cancelled.
+func (s *FileService) GetSCP(ctx context.Context, term, from string) (bool, error) {
+	to, err := s.folder(ctx)
+	if err != nil || to == "" {
+		return false, err
+	}
+	return true, s.c.Files.GetSCP(term, from, to)
+}
+
+// PutSCP asks for one file and sends it. It returns false when cancelled.
+func (s *FileService) PutSCP(ctx context.Context, term, to string) (bool, error) {
+	from, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.start(&s.from, ""))).PromptForSingleSelection()
+	if err != nil || from == "" {
+		return false, err
+	}
+	s.used(&s.from, filepath.Dir(from))
+	return true, s.c.Files.PutSCP(term, to, s.c.Files.Pick([]string{from}))
 }
 
 func (s *FileService) Transfers(term string) []files.Transfer { return s.c.Files.Transfers(term) }

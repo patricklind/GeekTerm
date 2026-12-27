@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -101,9 +102,8 @@ func (m *Manager) update(j *job, now bool, do func(*Transfer)) {
 }
 
 // begin queues a job. The terminal's jobs run one after the other.
-func (m *Manager) begin(term, name, to string, up bool, run func(*job, *sftp.Client) error) error {
-	ch, err := m.channel(term)
-	if err != nil {
+func (m *Manager) begin(how, term, name, to string, up bool, run func(*job) error) error {
+	if _, err := m.Client(term); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -123,21 +123,29 @@ func (m *Manager) begin(term, name, to string, up bool, run func(*job, *sftp.Cli
 		return false
 	})
 	m.jobs = append(m.jobs, j)
+	if m.lines == nil {
+		m.lines = map[string]*sync.Mutex{}
+	}
+	line := m.lines[term]
+	if line == nil {
+		line = &sync.Mutex{}
+		m.lines[term] = line
+	}
 	m.mu.Unlock()
-	kind := "sftp-download"
+	kind := how + "-download"
 	if up {
-		kind = "sftp-upload"
+		kind = how + "-upload"
 	}
 	m.audit(kind, name+" -> "+to)
 	m.update(j, true, func(*Transfer) {})
 	go func() {
 		defer cancel()
-		ch.line.Lock()
-		defer ch.line.Unlock()
+		line.Lock()
+		defer line.Unlock()
 		err := ctx.Err()
 		if err == nil {
 			m.update(j, true, func(t *Transfer) { t.State = "running" })
-			err = run(j, ch.c)
+			err = run(j)
 		}
 		m.update(j, true, func(t *Transfer) {
 			switch {
@@ -183,7 +191,12 @@ func (m *Manager) Download(term, dir string, names []string, to string) error {
 			return err
 		}
 	}
-	return m.begin(term, title(names), to, false, func(j *job, c *sftp.Client) error {
+	ch, err := m.channel(term)
+	if err != nil {
+		return err
+	}
+	c := ch.c
+	return m.begin("sftp", term, title(names), to, false, func(j *job) error {
 		// The root keeps everything inside the folder, whatever the names are.
 		root, err := os.OpenRoot(to)
 		if err != nil {
@@ -346,6 +359,8 @@ type meter struct {
 	idle *time.Timer
 	w    io.Writer
 	r    io.Reader
+	// ended tells that r had no more, and not the server.
+	ended bool
 }
 
 func (x *meter) count(n int, err error) (int, error) {
@@ -369,6 +384,8 @@ func (x *meter) Read(b []byte) (int, error) {
 	n, err := x.r.Read(b)
 	if err != io.EOF {
 		err = here(err)
+	} else {
+		x.ended = true
 	}
 	return x.count(n, err)
 }
@@ -489,7 +506,12 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 			return err
 		}
 	}
-	err = m.begin(term, title(names), dir, true, func(j *job, c *sftp.Client) error {
+	ch, err := m.channel(term)
+	if err != nil {
+		return err
+	}
+	c := ch.c
+	err = m.begin("sftp", term, title(names), dir, true, func(j *job) error {
 		var list []item
 		for n, p := range paths {
 			p, err := filepath.EvalSymlinks(p)

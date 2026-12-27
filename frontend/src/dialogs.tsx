@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, message, type Effective, type Folder, type HostKey, type Info, type Item, type OPEntry, type OPField, type Preferences, type Profile, type Serial, type Session, type Settings } from "./api";
+import { api, message, type Effective, type Folder, type HostKey, type Info, type Item, type LoginStep, type OPEntry, type OPField, type Preferences, type Profile, type Serial, type Session, type Settings } from "./api";
 import { t } from "./i18n";
 import { folderPaths, parseQuick, type Quick } from "./logic";
 import type { Question } from "./term";
-import { Modal, Row, Several } from "./ui";
+import { Icon, Modal, Row, Several } from "./ui";
 
 // ---- inheritable settings ----
 type Setter = (p: Partial<Settings>) => void;
@@ -142,6 +142,28 @@ function SerialSettings({ x, up, set }: { x: Session; up: (p: Partial<Session>) 
 }
 const PARITY: Record<string, string> = { none: "No parity", odd: "Odd", even: "Even", mark: "Mark", space: "Space" };
 
+const LOGIN: LoginStep[] = [{ wait: "username:", send: "username" }, { wait: "password:", send: "password" }];
+function LoginSteps({ s, set, inh, profiles }: { s: Settings; set: Setter; inh: Effective | null; profiles: Profile[] }) {
+  const steps = s.loginSteps ?? [], put = (l: LoginStep[]) => set({ loginSteps: l.length ? l : undefined });
+  const up = (i: number, p: Partial<LoginStep>) => put(steps.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const swap = (i: number) => put(steps.map((x, k) => (k === i ? steps[i - 1] : k === i - 1 ? steps[i] : x)));
+  const own = profiles.find((p) => p.id === (s.credentialId ?? inh?.credentialId))?.name;
+  return <>
+    <p className="note">{t("After connecting, GeekTerm waits for each text and answers it. It stops if a text does not come in 30 seconds, or when you type.")}</p>
+    <ol className="steps">{steps.map((x, i) => (
+      <li key={i}>
+        <label>{t("Wait for")}<input value={x.wait} maxLength={256} required={x.send !== "text"} placeholder={t("nothing")} onChange={(e) => up(i, { wait: e.target.value })} spellCheck={false} autoCapitalize="off" /></label>
+        <label>{t("Send")}<select value={x.send} onChange={(e) => up(i, { send: e.target.value as LoginStep["send"], text: undefined, credentialId: undefined })}><option value="text">{t("Text")}</option><option value="username">{t("User name")}</option><option value="password">{t("Password")}</option><option value="otp">{t("One-time code")}</option></select></label>
+        {x.send === "text"
+          ? <label>{t("Text")}<input className="mono" value={x.text ?? ""} maxLength={1024} placeholder="enable\r" onChange={(e) => up(i, { text: e.target.value })} spellCheck={false} autoCapitalize="off" /></label>
+          : <label>{t("From")}<select value={x.credentialId ?? ""} onChange={(e) => up(i, { credentialId: e.target.value || undefined })}><option value="">{own ? t("This session's login ({name})", { name: own }) : t("Ask when connecting")}</option>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        <span><button type="button" disabled={!i} title={t("Move up")} aria-label={`${t("Move up")}: ${i + 1}`} onClick={() => swap(i)}><Icon name="up" /></button><button type="button" title={t("Remove")} aria-label={`${t("Remove")}: ${i + 1}`} onClick={() => put(steps.filter((_, k) => k !== i))}><Icon name="close" /></button></span>
+      </li>))}</ol>
+    <p><button type="button" disabled={steps.length >= 20} onClick={() => put([...steps, { wait: "", send: "text", text: "" }])}>{t("Add a step")}</button> {!steps.length && <button type="button" onClick={() => put(LOGIN)}>{t("Add user name and password")}</button>}</p>
+    <p className="note">{t("Text is stored as it is, so never write a password in it. Names and passwords come from a credential profile when they are asked for, and Enter follows them.")} {String.raw`\r = Enter`}</p>
+  </>;
+}
+
 function useJumpName(id?: string) {
   const [n, set] = useState("");
   useEffect(() => { if (id && id !== "?") api.session(id).then((s) => set(s.name), () => set("?")); else set(""); }, [id]);
@@ -175,7 +197,7 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
       settings: { ...x.settings, forwards: x.settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
   };
-  const tabs: [number, string][] = [[0, t("Connection")], [1, t("Details")], ...(net ? [[2, t("Advanced")] as [number, string]] : []), [3, t("Log and input")]];
+  const tabs: [number, string][] = [[0, t("Connection")], [1, t("Details")], ...(net ? [[2, t("Advanced")] as [number, string]] : []), ...(net || serial ? [[4, t("Login")] as [number, string]] : []), [3, t("Log and input")]];
   return (
     <Modal title={x.id ? t("Edit session") : t("New session")} onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
@@ -195,6 +217,7 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
       </>}
+      {tab === 4 && (net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}
       {tab === 3 && <><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></>}
       {tab === 2 && net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
