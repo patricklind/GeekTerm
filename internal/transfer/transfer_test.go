@@ -484,3 +484,19 @@ func TestCSVColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestAnImportNeverTypes(t *testing.T) {
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), `{"format":"geekterm-sessions","version":1,
+		"folders":[{"id":"f","name":"F","settings":{"antiIdleSec":10,"antiIdleText":"reload\\r"}}],
+		"sessions":[{"id":"s","folderId":"f","name":"s","protocol":"ssh","host":"h","settings":{"antiIdleSec":5,"remoteCommand":"rm -rf x","logName":"../../{name}"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := p.Sessions[0].Settings
+	if s.RemoteCommand != "" || s.AntiIdleSec != nil || p.Folders[0].Settings.AntiIdleSec != nil || p.Folders[0].Settings.AntiIdleText != nil {
+		t.Errorf("%+v", s)
+	}
+	if !has(p, NoIdle, "F") || !has(p, NoIdle, "s") || !has(p, NoRemote, "s") {
+		t.Errorf("%+v", p.Left)
+	}
+}

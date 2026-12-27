@@ -3,6 +3,16 @@ import type { Folder, Tree } from "./api";
 import type { Spec } from "./term";
 
 // ---- split layout ----
+/** Sizes as people read them, with 1024 to a step. */
+export function bytes(n: number): string {
+  const units = ["B", "kB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1024; i++; }
+  return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+export const joinPath = (dir: string, name: string) => `${dir.replace(/\/+$/, "")}/${name}`;
+export const parentPath = (dir: string) => (dir ? dir.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/" : "");
+
 export type Layout = { pane: string } | { dir: "row" | "col"; ratio: number; a: Layout; b: Layout };
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Divider extends Rect { path: string; dir: "row" | "col"; span: number; start: number }

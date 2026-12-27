@@ -20,9 +20,13 @@
 - [x] SOCKS, HTTP and command proxies
 - [ ] A list of named proxies
 - [x] Keyword highlighting
-- [ ] Log file names with substitutions, rotation, pause
+- [x] Log file names with substitutions, rotation, pause
+- [x] Paced paste, anti-idle, a command instead of a shell, editing several sessions
 - [x] Button bar and command manager, with confirmation for risky commands
 - [ ] vttest run
+- [x] Files over SFTP (from phase 5)
+- [ ] Try dropping files from Finder and Explorer on the file panel
+- [ ] SCP, resuming a transfer, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab

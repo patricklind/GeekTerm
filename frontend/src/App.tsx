@@ -1,20 +1,21 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Item, type Preferences, type Preview, type Session, type Tree } from "./api";
-import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog } from "./dialogs";
+import { api, message, type Command, type Folder, type Item, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
+import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog, SeveralDialog } from "./dialogs";
 import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
-import { setLanguage, t } from "./i18n";
+import { FilesPanel } from "./files";
+import { setLanguage, t, terr } from "./i18n";
 import { cleanPaste, isRisky, lineCount, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
-import { Term, type Question, type Spec, type State } from "./term";
+import { Term, type LogState, type Question, type Spec, type State } from "./term";
 import { ImportDialog } from "./transfer";
 import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
+type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -50,6 +51,7 @@ export function App({ initial }: { initial: Preferences }) {
   const [commands, setCommands] = useState<Command[]>([]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [side, setSide] = useState(() => ({ open: true, width: 260 }));
+  const [files, setFiles] = useState(false);
   const [find, setFind] = useState(0); // counts requests; 0 is closed
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -57,8 +59,8 @@ export function App({ initial }: { initial: Preferences }) {
 
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && osDark);
   setLanguage(prefs.language);
-  const live = useRef({ panes, tabs, current, prefs, isDark, tree });
-  live.current = { panes, tabs, current, prefs, isDark, tree };
+  const live = useRef({ panes, tabs, current, prefs, isDark, tree, files });
+  live.current = { panes, tabs, current, prefs, isDark, tree, files };
 
   const say = useCallback((text: string, error = false) => setToast({ text, error }), []);
   const fail = useCallback((e: unknown) => say(message(e), true), [say]);
@@ -113,9 +115,11 @@ export function App({ initial }: { initial: Preferences }) {
         try { url = new URL(raw).href; } catch { return; }
         setConfirm({ title: t("Open link?"), submit: t("Open"), body: <p className="mono finger">{showHidden(url)}</p>, run: () => api.openURL(url) });
       },
+      log: (log) => patch({ log }),
+      files: (files) => patch({ files }),
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
     }, idle);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain };
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "" };
   };
   const addTab = (p: Pane) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -149,6 +153,12 @@ export function App({ initial }: { initial: Preferences }) {
   const openItems = (items: Item[]) => {
     for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)));
   };
+  const openFolder = (f: Folder) => api.below(f.id).then((items) => {
+    if (!items.length) return say(t("The folder has no sessions"));
+    if (items.length > 100) return say(t("The folder has more than 100 sessions. Select some of them instead."), true);
+    if (items.length < 6) return openItems(items);
+    setConfirm({ title: t("Connect to {n} sessions?", { n: items.length }), submit: t("Connect"), run: () => openItems(items), body: <p className="note">{items.map((x) => x.name).join(", ")}</p> });
+  }, fail);
   const openLocal = () => addTab(create({ local: true }, t("Local terminal"), ""));
   const active = () => {
     const l = live.current, tab = l.tabs.find((x) => x.id === l.current);
@@ -230,6 +240,13 @@ export function App({ initial }: { initial: Preferences }) {
 
   const exportFolder = (id: string) => api.export(id).then((p) => p && say(`${t("Sessions exported")}: ${p}`), fail);
 
+  // Tells how a transfer ended when its panel is not in sight.
+  useEffect(() => Events.On("transfer", (e) => {
+    const x = e.data as Transfer, l = live.current, p = Object.values(l.panes).find((y) => y.files === x.term), { pane } = active();
+    if (!p || (l.files && pane === p) || (x.state !== "done" && x.state !== "failed")) return;
+    say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed");
+  }), [say]);
+
   // ---- menu commands ----
   const run = (a: string) => {
     if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
@@ -241,6 +258,17 @@ export function App({ initial }: { initial: Preferences }) {
       case "new-session": return setDialog({ k: "session", v: newSession("") });
       case "quick": case "credentials": case "hostkeys": case "settings": return setDialog({ k: a });
       case "commands": case "highlight": return setDialog({ k: a });
+      case "log": case "log-pause": {
+        if (!pane) return;
+        if (pane.state !== "connected") return say(t("No connected terminals"), true);
+        if (a === "log") return pane.term.logging(pane.log === "off" ? "on" : "off");
+        return pane.log === "off" ? say(t("There is no log to pause"), true) : pane.term.logging(pane.log === "on" ? "pause" : "resume");
+      }
+      case "files": {
+        if (!live.current.files && !pane?.files) return say(pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first"), true);
+        if (live.current.files) focusTerm();
+        return setFiles((x) => !x);
+      }
       case "break": return pane?.term.sendBreak();
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.savePreferences({ ...p, commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
@@ -311,6 +339,8 @@ export function App({ initial }: { initial: Preferences }) {
       setConfirm({ title: t("Delete the folder “{name}” with everything in it?", { name: f.name }), submit: t("Delete"), danger: true, body: <p>{t("{n} sessions will be deleted.", { n })} {t("This cannot be undone.")}</p>, run: () => api.deleteFolder(f.id).then(done) });
     },
     exportFolder: (id: string) => void exportFolder(id),
+    openFolder: (f: Folder) => void openFolder(f),
+    editSeveral: (v: Item[], done: () => void) => setDialog({ k: "several", v, done }),
     menu: setMenu, error: fail,
   }), [fail]);
 
@@ -332,10 +362,20 @@ export function App({ initial }: { initial: Preferences }) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
   };
+  // A program that uses the mouse gets the click, unless Shift is held.
+  const middle = (e: React.MouseEvent, p: Pane) => {
+    if (e.button !== 1 || !prefs.middlePaste || (p.term.mouse && !e.shiftKey)) return;
+    e.preventDefault();
+    if (e.type === "auxclick") p.term.pasteClipboard().catch(fail);
+  };
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
     e.preventDefault();
+    if (prefs.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
     setMenu({ x: e.clientX, y: e.clientY, items: [
       { label: t("Copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Clear"), run: () => p.term.xterm.clear() }, { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
+      { label: p.log === "off" ? t("Start log") : t("Stop log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
+      ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
+      { label: t("Files"), off: !p.files, run: () => { p.term.focus(); setFiles(true); } }, null,
       { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Close terminal"), run: () => close(p.id) }] });
   };
 
@@ -354,6 +394,7 @@ export function App({ initial }: { initial: Preferences }) {
         <button onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
         <button onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
         <span className="grow" />
+        <button aria-pressed={files} disabled={!files && !pane?.files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
         <button disabled={!pane} title={t("Split right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
         <button disabled={!pane} title={t("Split down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
       </header>
@@ -378,7 +419,7 @@ export function App({ initial }: { initial: Preferences }) {
           <div className="panes" id="panes" role="tabpanel" ref={work}>
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, r]) => {
               const p = panes[id], on = l.id === current, many = Object.keys(l.rects).length > 1;
-              return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)}
+              return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
                 style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}><Host term={p.term} visible={on} />
                 {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}</div>;
             }))}
@@ -389,12 +430,15 @@ export function App({ initial }: { initial: Preferences }) {
           </div>
           {prefs.commandBar && <CommandBar commands={commands} can={canSend} send={sendCommand} edit={() => run("commands")} onClose={() => run("command-bar")} />}
         </section>
+        {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
+          : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
       </main>
-      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
+      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
       {toast && <div className={`toast${toast.error ? " bad" : ""}`} role={toast.error ? "alert" : "status"}><span>{toast.text}</span><button aria-label={t("Close")} onClick={() => setToast(null)}><Icon name="close" /></button></div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {dialog?.k === "session" && <SessionDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
+      {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}

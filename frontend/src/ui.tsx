@@ -1,11 +1,12 @@
 // Small shared building blocks.
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { message } from "./api";
 import { t } from "./i18n";
 
 const paths: Record<string, string> = {
   plus: "M8 3v10M3 8h10", folder: "M2 4.5h4l1.5 1.5H14v6.5H2z", terminal: "M3 4l4 4-4 4M8.5 12H13", bolt: "M9 2L4 9h4l-1 5 5-7H8z",
   sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12",
+  up: "M8 13V3M4 7l4-4 4 4", refresh: "M13 8a5 5 0 11-1.5-3.6M13 2.5V5h-2.5", file: "M4 2h5l3 3v9H4zM9 2v3h3",
   close: "M4 4l8 8M12 4l-8 8", chevron: "M6 4l4 4-4 4", server: "M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01", search: "M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14",
 };
 export const Icon = ({ name, fill }: { name: string; fill?: boolean }) => (
@@ -50,7 +51,13 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
   );
 }
 
-export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** Set where several sessions are edited: each row with a key must be chosen first. */
+export const Several = createContext<{ keys: Set<string>; toggle: (k: string) => void } | null>(null);
+
+export function Row({ label, hint, k, children }: { label: string; hint?: string; k?: string; children: ReactNode }) {
+  const many = useContext(Several);
+  if (many && k) return <div className="field"><label className="choose"><input type="checkbox" checked={many.keys.has(k)} onChange={() => many.toggle(k)} />{label}</label>
+    <fieldset aria-label={label} disabled={!many.keys.has(k)}>{children}{hint && <small>{hint}</small>}</fieldset></div>;
   return <label className="field"><span>{label}</span><div>{children}{hint && <small>{hint}</small>}</div></label>;
 }
 

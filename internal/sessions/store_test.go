@@ -320,3 +320,61 @@ func TestUnusedSettingsAreDropped(t *testing.T) {
 		t.Fatal(s.Settings, err)
 	}
 }
+
+func TestEditSeveral(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	user, port, on, bad := "old", 2222, true, "a\x00b"
+	a := &Session{Name: "a", Protocol: "ssh", Host: "a", Tags: []string{"x", "y"}, Settings: Settings{Username: &user, Port: &port, LegacyAlgorithms: true, Forwards: []string{"D 1080"}}}
+	b := &Session{Name: "b", Protocol: "ssh", Host: "b"}
+	if err := st.Save(ctx, a, b); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{a.ID, b.ID}
+	if err := st.Edit(ctx, Change{IDs: ids, Keys: []string{"username", "logEnabled"}, Settings: Settings{LogEnabled: &on, Port: &port}, AddTags: []string{"y", "z"}, RemoveTags: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = st.Get(ctx, a.ID)
+	b, _ = st.Get(ctx, b.ID)
+	if s := a.Settings; s.Username != nil || *s.Port != 2222 || !*s.LogEnabled || !s.LegacyAlgorithms || len(s.Forwards) != 1 || strings.Join(a.Tags, ",") != "y,z" {
+		t.Errorf("%+v %v", s, a.Tags)
+	}
+	if s := b.Settings; s.Port != nil || !*s.LogEnabled || s.LegacyAlgorithms {
+		t.Errorf("a setting that was not chosen was changed: %+v", s)
+	}
+	for name, c := range map[string]Change{
+		"legacy":    {IDs: ids, Keys: []string{"legacyAlgorithms"}, Settings: Settings{LegacyAlgorithms: true}},
+		"command":   {IDs: ids, Keys: []string{"remoteCommand"}},
+		"agent":     {IDs: ids, Keys: []string{"agentForwarding"}, Settings: Settings{AgentForwarding: &on}},
+		"invalid":   {IDs: ids, Keys: []string{"username"}, Settings: Settings{Username: &bad}},
+		"self jump": {IDs: ids, Keys: []string{"username", "jumpHostId"}, Settings: Settings{Username: &user, JumpHostID: &b.ID}},
+		"gone":      {IDs: append(ids, "nope"), Keys: []string{"username"}, Settings: Settings{Username: &user}},
+	} {
+		if st.Edit(ctx, c) == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if a, _ = st.Get(ctx, a.ID); a.Settings.Username != nil {
+		t.Error("a refused change was carried out in part")
+	}
+}
+
+func TestKeys(t *testing.T) {
+	if b, err := Keys(`a\r\x1b\\\e`); err != nil || string(b) != "a\r\x1b\\\x1b" {
+		t.Errorf("%q %v", b, err)
+	}
+	for _, s := range []string{`\`, `\q`, `\x1`, `\xzz`} {
+		if _, err := Keys(s); err == nil {
+			t.Errorf("%q was accepted", s)
+		}
+	}
+}
+
+func TestBelow(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	f, _ := st.SaveFolder(ctx, Folder{Name: "f"})
+	g, _ := st.SaveFolder(ctx, Folder{Name: "g", ParentID: f.ID})
+	st.Save(ctx, &Session{Name: "1", Protocol: "ssh", Host: "1", FolderID: f.ID}, &Session{Name: "2", Protocol: "ssh", Host: "2", FolderID: g.ID}, &Session{Name: "3", Protocol: "ssh", Host: "3"})
+	if l, err := st.Below(ctx, f.ID, 10); err != nil || len(l) != 2 {
+		t.Errorf("%v %v", l, err)
+	}
+}

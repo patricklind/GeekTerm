@@ -2,7 +2,7 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. Scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
@@ -12,9 +12,10 @@ An open source, fully local terminal and session manager for network engineers.
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
-- Tabs, split panes, several windows, find in terminal, session logs
+- Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH and CSV, and export and import of sessions
 - Tabs that come back after a restart, and reconnection when the network was lost
+- Files over SFTP in a panel next to the terminal
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
 - Danish and English, dark and light

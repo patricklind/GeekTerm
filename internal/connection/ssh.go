@@ -32,6 +32,7 @@ type Target struct {
 	LegacyAlgorithms bool
 	AgentForwarding  bool
 	Forwards         []string
+	Command          string // run instead of a shell
 
 	// How the first server is reached. At most one is set.
 	Proxy        string // see ParseProxy
@@ -146,7 +147,11 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 	if err = c.sess.RequestPty(term, rows, cols, ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}); err != nil {
 		return nil, fmt.Errorf("request terminal: %w", err)
 	}
-	if err = c.sess.Shell(); err != nil {
+	if t.Command != "" {
+		if err = c.sess.Start(t.Command); err != nil {
+			return nil, fmt.Errorf("start the command: %w", err)
+		}
+	} else if err = c.sess.Shell(); err != nil {
 		return nil, fmt.Errorf("start shell: %w", err)
 	}
 	return c, nil
@@ -165,6 +170,14 @@ func (d *Dialer) forwardAgent(cl *ssh.Client, s *ssh.Session, t *Target) error {
 		return err
 	}
 	return agent.RequestAgentForwarding(s)
+}
+
+// Client is the SSH connection to the target, or nil when it is of another kind.
+func Client(c Conn) *ssh.Client {
+	if s, ok := c.(*sshConn); ok && len(s.clients) > 0 {
+		return s.clients[len(s.clients)-1]
+	}
+	return nil
 }
 
 func (c *sshConn) Read(p []byte) (int, error)  { return c.out.Read(p) }

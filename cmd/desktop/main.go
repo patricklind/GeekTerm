@@ -73,6 +73,7 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
 	d.app.RegisterService(application.NewService(d.system))
 	d.workspace = app.NewWorkspace(context.Background(), core)
+	d.app.RegisterService(application.NewService(app.NewFileService(core)))
 	d.app.RegisterService(application.NewService(app.NewWorkspaceService(d.workspace)))
 	d.app.HandleStream("terminal", d.terminal)
 	d.app.Event.On("changed", func(e *application.CustomEvent) {
@@ -127,7 +128,15 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
 		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
-		DefaultContextMenuDisabled: true, UseApplicationMenu: true,
+		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
+	})
+	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		// The file panel names its terminal; elsewhere nothing happens.
+		if to, paths := e.Context().DropTargetDetails(), e.Context().DroppedFiles(); to != nil && len(paths) > 0 {
+			if term := to.Attributes["data-files"]; term != "" {
+				w.EmitEvent("dropped", map[string]string{"term": term, "pick": d.core.Files.Pick(paths)})
+			}
+		}
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.mayClose(w.ID()) {

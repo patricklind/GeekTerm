@@ -4,13 +4,13 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 23 done, 27 partly, 57 not started, of 107.
+Status: 32 done, 27 partly, 48 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
 |  | Local shell | Partly | macOS checked; Windows (PowerShell) written, not tried in the window; Linux untested | 1–2 |
-|  | Run a command instead of a shell on connect | No |  | 2 |
+|  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | No |  | 7 |
 |  | Serial ports | Partly | Speed, data bits, parity, stop bits and break. No flow control; tested with a simulated line, not with hardware | 2 |
@@ -54,30 +54,30 @@ Status: 23 done, 27 partly, 57 not started, of 107.
 |  | Other character sets, national replacement sets | No |  | 2 |
 |  | 80/132 column switching, fixed column count | No |  | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
-|  | Alt as Meta (Emacs mode) | No |  | 2 |
+|  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
 |  | Copy on select | Partly | Tried with a simulated core, not in the real window | 1 |
-|  | Paste with middle or right click | No |  | 2 |
+|  | Paste with middle or right click | Done | Settings, off by default; tried in the interface test only | 2 |
 |  | Copy with colours | No |  | 2 |
 |  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
-|  | Line and character send delay, wait for prompt | No |  | 2 |
-|  | Anti-idle text | No | SSH keepalive exists | 2 |
+|  | Line and character send delay, wait for prompt | Done | For pastes; the command line has its own pace | 2 |
+|  | Anti-idle text | Done | Not while a line is half written or a password is asked for | 2 |
 |  | Open links | Done | Always shows the real address first | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting from the toolbar | No |  | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
 |  | Graphical keymap editor | No |  | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
-| Logging | Session log to file, start on connect | Partly | No menu toggle | 2 |
-|  | Name substitution, daily rotation, pause and resume | No |  | 2 |
-|  | Custom text on connect, disconnect and each line | No |  | 2 |
+| Logging | Session log to file, start on connect | Done | Also from the menu | 2 |
+|  | Name substitution, daily rotation, pause and resume | Done |  | 2 |
+|  | Custom text on connect, disconnect and each line | Done |  | 2 |
 | Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
 |  | Quick Connect | Done |  | 1 |
 |  | Connect bar with autocomplete | Partly | Session search opens with Enter | 1 |
-|  | Open several sessions or a folder in tabs | Partly | Several sessions; not a folder | 2 |
+|  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
-|  | Edit several sessions at once | No |  | 2 |
+|  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
 |  | Automatic sessions at start, reopen last sessions | Partly | Tabs, panes and windows of the last run, connected or waiting for Enter; no fixed list of sessions | 2 |
 |  | Snapshots: named groups with layout | No |  | 2 |
 |  | List of open sessions with filter and multi-select | No |  | 2 |
@@ -106,7 +106,7 @@ Status: 23 done, 27 partly, 57 not started, of 107.
 |  | Script recorder and editor | No |  | 5 |
 |  | Command line: open a session or address | No |  | 2 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
-| Transfer | SFTP tab, drag and drop | No |  | 5 |
+| Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. No dragging out of it, no resuming | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |
 |  | TFTP server | No |  | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | No |  | 5, 7 |

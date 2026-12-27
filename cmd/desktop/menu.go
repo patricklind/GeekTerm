@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log/slog"
+	"os"
 	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -37,6 +39,18 @@ func (d *desktop) send(action string) {
 	switch action {
 	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search", "commands", "highlight", "import", "import-openssh", "export":
 		d.newWindow(action)
+	}
+}
+
+// showLogs opens the log folder in the file manager.
+func (d *desktop) showLogs() {
+	dir := d.core.Engine.LogDir()
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		err = d.app.Env.OpenFileManager(dir, false)
+	}
+	if err != nil {
+		slog.Error("open the log folder", "error", err)
 	}
 }
 
@@ -103,6 +117,11 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Forbind igen", "Reconnect", shortcut("Cmd+R", "Ctrl+Shift+R"), send("reconnect"))
 	item(t, "Send Break", "Send Break", "", send("break"))
 	t.AddSeparator()
+	item(t, "Start eller stop log", "Start or Stop Log", shortcut("Cmd+L", "Ctrl+Shift+G"), send("log"))
+	item(t, "Sæt log på pause eller fortsæt", "Pause or Resume Log", "", send("log-pause"))
+	item(t, "Vis logmappe", "Show Log Folder", "", func() { d.showLogs() })
+	t.AddSeparator()
+	item(t, "Filer (SFTP)", "Files (SFTP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
 	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
 	item(t, "Fremhævning…", "Highlighting…", "", send("highlight"))

@@ -4,17 +4,17 @@
 //
 // Frames start with a type byte.
 //
-//	frontend -> core:  0 input bytes | 1 JSON control
+//	frontend -> core:  0 typed bytes | 1 JSON control | 2 pasted bytes
 //	core -> frontend:  0 output bytes | 1 JSON event
 package terminal
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,11 +24,13 @@ import (
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"golang.org/x/crypto/ssh"
 )
 
 const (
 	frameData    = 0
 	frameControl = 1
+	framePaste   = 2
 
 	// window is how much output may be in flight before the frontend has
 	// drawn it. When it is used up we stop reading from the network, so SSH
@@ -57,10 +59,70 @@ type Engine struct {
 	LogDir   func() string
 
 	NoDefaultKeys bool // tests
+
+	mu     sync.Mutex
+	closed bool
+	live   map[*term]chan struct{}
+
+	// Ended is told when a terminal that had an SSH connection is gone.
+	Ended func(id string)
+}
+
+// SSH returns the connection of a terminal, for use beside its shell.
+func (e *Engine) SSH(id string) (*ssh.Client, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for t := range e.live {
+		if t.id != "" && t.id == id {
+			return t.ssh, nil
+		}
+	}
+	return nil, errors.New("the terminal is not connected")
+}
+
+// Close ends every terminal, so that logs get their last lines. It waits no
+// longer than the limit.
+func (e *Engine) Close(limit time.Duration) {
+	e.mu.Lock()
+	e.closed = true
+	var ends []chan struct{}
+	for t, end := range e.live {
+		t.cancel()
+		ends = append(ends, end)
+	}
+	e.mu.Unlock()
+	late := time.After(limit)
+	for _, end := range ends {
+		select {
+		case <-end:
+		case <-late:
+			return
+		}
+	}
+}
+
+// add registers a terminal; the result is called when it has ended.
+func (e *Engine) add(t *term) (func(), bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return nil, false
+	}
+	if e.live == nil {
+		e.live = map[*term]chan struct{}{}
+	}
+	end := make(chan struct{})
+	e.live[t] = end
+	return func() {
+		e.mu.Lock()
+		delete(e.live, t)
+		e.mu.Unlock()
+		close(end)
+	}, true
 }
 
 type control struct {
-	Type      string `json:"type"` // open, resize, ack, reply, break
+	Type      string `json:"type"` // open, resize, ack, reply, break, log
 	SessionID string `json:"sessionId"`
 	Local     bool   `json:"local"`
 	Quick     *struct {
@@ -74,13 +136,15 @@ type control struct {
 	ID     int      `json:"id"`
 	OK     bool     `json:"ok"`
 	Values []string `json:"values"`
+	Action string   `json:"action"` // log: on, off, pause, resume
 }
 
 type event struct {
-	Type     string               `json:"type"` // state, notice, question
+	Type     string               `json:"type"` // state, notice, question, log
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
 	Error    bool                 `json:"error,omitempty"`
+	Files    string               `json:"files,omitempty"` // names the terminal, if it can move files
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
@@ -97,12 +161,25 @@ type term struct {
 	resized    chan struct{}
 	cond       *sync.Cond
 	inflight   int
-	input      [][]byte
+	input      []chunk
 	inputSize  int
 	conn       connection.Conn
 	cols, rows int
 	replies    map[int]chan connection.Answer
 	nextID     int
+
+	eff       sessions.Effective // set before the connection is
+	log       *logger
+	out       watch
+	lastInput time.Time
+	half      bool // a line has been typed but not sent
+	pasting   bool
+	stopPaste chan struct{}
+
+	id  string // guarded by Engine.mu, like ssh
+	ssh *ssh.Client
+
+	promptWait time.Duration
 }
 
 func size(cols, rows int) (int, int) {
@@ -112,9 +189,14 @@ func size(cols, rows int) (int, int) {
 // Serve runs one terminal to completion.
 func (e *Engine) Serve(s Stream) {
 	ctx, cancel := context.WithCancel(s.Context())
-	t := &term{e: e, s: s, ctx: ctx, cancel: cancel, replies: map[int]chan connection.Answer{}, resized: make(chan struct{}, 1)}
+	t := &term{e: e, s: s, ctx: ctx, cancel: cancel, replies: map[int]chan connection.Answer{}, resized: make(chan struct{}, 1), promptWait: promptWait}
 	t.cond = sync.NewCond(&t.mu)
 	defer cancel()
+	done, ok := e.add(t)
+	if !ok {
+		return
+	}
+	defer done()
 	stop := context.AfterFunc(ctx, func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
@@ -139,7 +221,7 @@ func (e *Engine) Serve(s Stream) {
 	go t.resizer()
 
 	t.state("connecting", "", false)
-	conn, log, err := t.connect(open)
+	conn, err := t.connect(open)
 	if err != nil {
 		if ctx.Err() == nil {
 			t.send(event{Type: "state", State: "closed", Text: Printable(err.Error()), Error: true, Retry: connection.Unreachable(err)})
@@ -147,19 +229,32 @@ func (e *Engine) Serve(s Stream) {
 		return
 	}
 	defer conn.Close()
-	if log != nil {
-		defer log.Close()
-	}
+	defer t.log.finish()
 	t.mu.Lock()
-	t.conn = conn
+	t.conn, t.lastInput = conn, time.Now()
 	t.mu.Unlock()
 	if ctx.Err() != nil {
 		return
 	}
 	t.resize() // the window may have changed while connecting
-	t.state("connected", "", false)
+	if c := connection.Client(conn); c != nil {
+		id := rand.Text()
+		e.mu.Lock()
+		t.id, t.ssh = id, c
+		e.mu.Unlock()
+		if e.Ended != nil {
+			defer e.Ended(id)
+		}
+		t.send(event{Type: "state", State: "connected", Files: id})
+	} else {
+		t.state("connected", "", false)
+	}
+	if t.eff.LogEnabled {
+		t.logging("on")
+	}
 	go t.write(conn)
-	t.pump(conn, log)
+	go t.antiIdle(t.eff.AntiIdleSec, t.eff.AntiIdleText)
+	t.pump(conn)
 	if ctx.Err() == nil {
 		// The exit status arrives after the end of output, so closing at once
 		// would lose it. A remote that never sends one gets closed.
@@ -226,8 +321,8 @@ func (t *term) receive() {
 		if len(b) == 0 {
 			continue
 		}
-		if b[0] == frameData {
-			t.queue(b[1:])
+		if b[0] == frameData || b[0] == framePaste {
+			t.queue(chunk{b[1:], b[0] == framePaste})
 			continue
 		}
 		var c control
@@ -248,6 +343,13 @@ func (t *term) receive() {
 			t.inflight = max(0, t.inflight-max(0, c.Bytes))
 			t.cond.Broadcast()
 			t.mu.Unlock()
+		case "log":
+			t.mu.Lock()
+			up := t.conn != nil
+			t.mu.Unlock()
+			if up {
+				t.logging(c.Action)
+			}
 		case "break":
 			t.mu.Lock()
 			conn := t.conn
@@ -297,15 +399,54 @@ func (t *term) resizer() {
 	}
 }
 
-func (t *term) queue(b []byte) {
+// logging changes the session log and tells the frontend.
+func (t *term) logging(action string) {
+	path := ""
+	switch action {
+	case "on":
+		var err error
+		if path, err = t.log.start(); err != nil {
+			t.Notice("Session log: " + err.Error())
+		} else {
+			t.Notice("Logging to " + path)
+		}
+	case "off":
+		t.log.stop()
+	case "pause", "resume":
+		t.log.pause(action == "pause")
+	default:
+		return
+	}
+	t.send(event{Type: "log", State: t.log.state(), Text: path})
+}
+
+func (t *term) queue(c chunk) {
+	b := c.b
 	t.mu.Lock()
 	if t.conn == nil { // typed before the connection was up
 		t.mu.Unlock()
 		return
 	}
+	t.typed(b)
+	if !c.paste {
+		// Esc and Ctrl+C stop a slow paste, and are then sent themselves.
+		if t.pasting && len(b) == 1 && (b[0] == 3 || b[0] == 27) {
+			select {
+			case <-t.stopPaste:
+			default:
+				close(t.stopPaste)
+			}
+			t.input = slices.DeleteFunc(t.input, func(x chunk) bool {
+				if x.paste {
+					t.inputSize -= len(x.b)
+				}
+				return x.paste
+			})
+		}
+	}
 	full := t.inputSize+len(b) > maxInput
 	if !full {
-		t.input = append(t.input, b)
+		t.input = append(t.input, c)
 		t.inputSize += len(b)
 		t.cond.Broadcast()
 	}
@@ -325,19 +466,23 @@ func (t *term) write(conn connection.Conn) {
 			t.mu.Unlock()
 			return
 		}
-		b := t.input[0]
+		c := t.input[0]
 		t.input = t.input[1:]
 		t.mu.Unlock()
-		if _, err := conn.Write(b); err != nil {
+		if c.paste {
+			if !t.pace(conn, c.b) {
+				return
+			}
+		} else if _, err := conn.Write(c.b); err != nil {
 			return
 		}
 		t.mu.Lock()
-		t.inputSize -= len(b)
+		t.inputSize -= len(c.b)
 		t.mu.Unlock()
 	}
 }
 
-func (t *term) pump(conn connection.Conn, log *os.File) {
+func (t *term) pump(conn connection.Conn) {
 	for {
 		t.mu.Lock()
 		for t.inflight >= window && t.ctx.Err() == nil {
@@ -351,13 +496,12 @@ func (t *term) pump(conn connection.Conn, log *os.File) {
 		n, err := conn.Read(b[1:])
 		if n > 0 {
 			b[0] = frameData
-			if log != nil {
-				if _, werr := log.Write(b[1 : n+1]); werr != nil {
-					t.Notice("Session log stopped: " + werr.Error())
-					log = nil
-				}
+			if werr := t.log.write(b[1 : n+1]); werr != nil {
+				t.Notice("Session log stopped: " + werr.Error())
+				t.send(event{Type: "log", State: "off"})
 			}
 			t.mu.Lock()
+			t.out.see(b[1 : n+1])
 			t.inflight += n
 			t.mu.Unlock()
 			if t.s.Send(b[:n+1]) != nil {
@@ -370,18 +514,16 @@ func (t *term) pump(conn connection.Conn, log *os.File) {
 	}
 }
 
-func (t *term) connect(open control) (connection.Conn, *os.File, error) {
+func (t *term) connect(open control) (connection.Conn, error) {
 	ctx := t.ctx
-	if open.Local {
-		c, err := connection.Local("xterm-256color", t.cols, t.rows)
-		return c, nil, err
-	}
 	var s *sessions.Session
 	var err error
-	if open.Quick != nil {
+	if open.Local {
+		s = &sessions.Session{Name: "local", Protocol: sessions.ProtocolLocal}
+	} else if open.Quick != nil {
 		h, err := sessions.NormalizeHost(open.Quick.Host)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		s = &sessions.Session{Name: h, Host: h, Protocol: sessions.ProtocolSSH}
 		if open.Quick.Port != 0 {
@@ -389,48 +531,54 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 		}
 		s.Settings.Username = &open.Quick.User
 	} else if s, err = t.e.Sessions.Get(ctx, open.SessionID); err != nil {
-		return nil, nil, fmt.Errorf("session: %w", err)
+		return nil, fmt.Errorf("session: %w", err)
 	}
-	if s.Protocol == sessions.ProtocolLocal {
+	if t.eff, err = t.e.Sessions.Effective(ctx, s); err != nil {
+		return nil, err
+	}
+	dir := ""
+	if t.e.LogDir != nil {
+		dir = t.e.LogDir()
+	}
+	t.log = newLogger(dir, s, t.eff)
+	c, err := t.dial(ctx, s)
+	if err == nil && s.ID != "" {
 		t.e.Sessions.Touch(ctx, s.ID)
-		c, err := connection.Local("xterm-256color", t.cols, t.rows)
-		return c, nil, err
+	}
+	return c, err
+}
+
+func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
+	if s.Protocol == sessions.ProtocolLocal {
+		return connection.Local("xterm-256color", t.cols, t.rows)
 	}
 	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: t.e.Secrets, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	if s.Protocol == sessions.ProtocolSerial {
-		eff, err := t.e.Sessions.Effective(ctx, s)
-		if err != nil {
-			return nil, nil, err
-		}
 		line := connection.Serial{}
 		if s.Settings.Serial != nil {
 			line = *s.Settings.Serial
 		}
-		c, err := d.Serial(s.Host, line)
-		if err != nil {
-			return nil, nil, err
-		}
-		return c, t.opened(s, eff), nil
+		return d.Serial(s.Host, line)
 	}
 	if sessions.Plaintext(s.Protocol) && !s.Settings.AllowPlaintext {
-		return nil, nil, errors.New("this protocol is not encrypted and must be allowed in the session's settings")
+		return nil, errors.New("this protocol is not encrypted and must be allowed in the session's settings")
 	}
 	route, err := t.e.Sessions.Route(ctx, s)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var hops []connection.Target
 	for i, h := range route {
 		e := h.Effective
 		// Only the first server is reached from this computer.
 		if i > 0 && (e.ProxyCommand != "" || (e.Proxy != "" && h.Session.Settings.Proxy != nil)) {
-			return nil, nil, fmt.Errorf("%s has both a jump host and a proxy; set the proxy on the first jump host", h.Session.Name)
+			return nil, fmt.Errorf("%s has both a jump host and a proxy; set the proxy on the first jump host", h.Session.Name)
 		}
 		tg := connection.Target{Name: h.Session.Name, Host: h.Session.Host, Port: e.Port, Username: e.Username,
 			KeepaliveSec: e.KeepaliveSec, TimeoutSec: e.ConnectTimeoutSec, LegacyAlgorithms: e.LegacyAlgorithms}
 		if e.CredentialID != "" {
 			if tg.Profile, err = t.e.Profiles.Get(ctx, e.CredentialID); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			if e.ProfileFirst && (tg.Profile.Username != "" || tg.Profile.UsernameRef != "") {
 				tg.Username = ""
@@ -440,7 +588,7 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 			tg.Proxy, tg.ProxyCommand = e.Proxy, e.ProxyCommand
 			if e.ProxyCredentialID != "" {
 				if tg.ProxyProfile, err = t.e.Profiles.Get(ctx, e.ProxyCredentialID); err != nil {
-					return nil, nil, err
+					return nil, err
 				}
 			}
 		}
@@ -448,62 +596,10 @@ func (t *term) connect(open control) (connection.Conn, *os.File, error) {
 	}
 	last := &hops[len(hops)-1]
 	eff := route[len(route)-1].Effective
-	last.Forwards, last.AgentForwarding = eff.Forwards, eff.AgentForwarding
+	last.Forwards, last.AgentForwarding, last.Command = eff.Forwards, eff.AgentForwarding, eff.RemoteCommand
 
-	var c connection.Conn
 	if sessions.Plaintext(s.Protocol) {
-		c, err = d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
-	} else {
-		c, err = d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
+		return d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
 	}
-	if err != nil {
-		return nil, nil, err
-	}
-	return c, t.opened(s, eff), nil
-}
-
-// opened notes that a session is in use and starts its log, if it has one.
-func (t *term) opened(s *sessions.Session, eff sessions.Effective) *os.File {
-	if s.ID != "" {
-		t.e.Sessions.Touch(t.ctx, s.ID)
-	}
-	if !eff.LogEnabled || t.e.LogDir == nil {
-		return nil
-	}
-	log, err := openLog(t.e.LogDir(), s.Name)
-	if err != nil {
-		t.Notice("Session log: " + err.Error())
-		return nil
-	}
-	t.Notice("Logging to " + log.Name())
-	return log
-}
-
-// openLog creates a new file per connection. Session names are user data and
-// may contain path separators, so they are reduced to safe characters.
-func openLog(dir, name string) (*os.File, error) {
-	if dir == "" {
-		return nil, errors.New("no log folder")
-	}
-	safe := strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
-			return r
-		}
-		return '_'
-	}, name)
-	if r := []rune(safe); len(r) > 80 {
-		safe = string(r[:80])
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	base := filepath.Join(dir, safe+"_"+time.Now().Format("2006-01-02_150405.000"))
-	name = base + ".log"
-	for i := 2; ; i++ { // several can start in the same millisecond
-		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if !errors.Is(err, os.ErrExist) || i > 1000 {
-			return f, err
-		}
-		name = fmt.Sprintf("%s_%d.log", base, i)
-	}
+	return d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
 }
