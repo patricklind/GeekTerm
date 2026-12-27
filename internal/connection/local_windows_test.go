@@ -17,7 +17,8 @@ func TestLocalShell(t *testing.T) {
 	}
 	// The sum shows that the shell ran the line; an echo would show "40+2".
 	c.Write([]byte("echo \"sum=$(40+2) term=$env:TERM_PROGRAM\"; exit 4\r"))
-	expect(t, c, "sum=42 term=GeekTerm")
+	// PowerShell can need more than ten seconds to start on a busy build server.
+	expectIn(t, c, "sum=42 term=GeekTerm", time.Minute)
 	ended := make(chan string)
 	go func() { io.Copy(io.Discard, c); ended <- c.Wait() }()
 	select {

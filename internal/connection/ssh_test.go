@@ -74,13 +74,22 @@ func ctxT(t testing.TB) context.Context {
 
 func expect(t testing.TB, r io.Reader, want string) string {
 	t.Helper()
+	return expectIn(t, r, want, 10*time.Second)
+}
+
+func expectIn(t testing.TB, r io.Reader, want string, limit time.Duration) string {
+	t.Helper()
+	var mu sync.Mutex
 	var got bytes.Buffer
+	text := func() string { mu.Lock(); defer mu.Unlock(); return got.String() }
 	done := make(chan error, 1)
 	go func() {
 		b := make([]byte, 4096)
-		for !strings.Contains(got.String(), want) {
+		for !strings.Contains(text(), want) {
 			n, err := r.Read(b)
+			mu.Lock()
 			got.Write(b[:n])
+			mu.Unlock()
 			if err != nil {
 				done <- err
 				return
@@ -90,13 +99,13 @@ func expect(t testing.TB, r io.Reader, want string) string {
 	}()
 	select {
 	case err := <-done:
-		if err != nil && !strings.Contains(got.String(), want) {
-			t.Fatalf("waiting for %q: %v; got %q", want, err, got.String())
+		if err != nil && !strings.Contains(text(), want) {
+			t.Fatalf("waiting for %q: %v; got %q", want, err, text())
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("timeout waiting for %q", want)
+	case <-time.After(limit):
+		t.Fatalf("timeout waiting for %q; got %q", want, text())
 	}
-	return got.String()
+	return text()
 }
 
 func TestStoredPasswordShellResizeExit(t *testing.T) {
