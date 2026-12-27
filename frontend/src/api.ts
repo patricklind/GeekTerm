@@ -27,14 +27,16 @@ export interface Settings {
   charDelayMs?: number; lineDelayMs?: number; pastePrompt?: string;
   antiIdleSec?: number; antiIdleText?: string;
   remoteCommand?: string;
-  deviceKind?: string; configCommand?: string;
+  deviceKind?: string; configCommand?: string; noPager?: boolean;
+  /** What keys do, before those of the folder and of the program. */
+  maps?: KeyMap[];
   /** The colours of the terminal; empty follows the settings. */
   scheme?: string;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
 export interface KeyInfo { id: string; path: string; type: string; fingerprint: string; comment: string; public: string; encrypted: boolean; putty: boolean; cert: string }
-export interface Inventory { id: string; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string }
+export interface Inventory { id: string; kind: "" | "librenms"; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string }
 export interface InventoryPreview {
   id: string; unlock: string; folder: string; same: number; logins: string[];
   certificate: { fingerprint: string; subject: string; issuer: string; until: number; reason: string; changed: boolean; trusted: boolean } | null;
@@ -66,6 +68,8 @@ export interface Preferences { theme: "system" | "dark" | "light"; language: "sy
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
+/** A kind of equipment and what suits it. */
+export interface Equipment { id: string; name: string; prompt: string; pager: string; commands: string[]; marks: Highlight[] }
 export interface NamedLayout { name: string; layout: string }
 export interface KeyMap { key: string; menu: string; text: string }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
@@ -145,7 +149,7 @@ export const api = {
   stopScripts: (runs: string[]) => r<void>("Stop", runs),
   recordScript: (term: string) => r<void>("Record", term),
   stopRecording: (term: string) => r<string>("StopRecording", term),
-  equipment: () => g<{ id: string; name: string }[]>("Kinds"),
+  equipment: () => g<Equipment[]>("Kinds"),
   takeConfigs: (terms: string[]) => g<Record<string, string>>("Take", terms),
   stopConfigs: (runs: string[]) => g<void>("Stop", runs),
   devices: () => g<Device[]>("Devices"),

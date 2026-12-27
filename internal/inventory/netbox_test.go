@@ -44,12 +44,12 @@ func TestAddress(t *testing.T) {
 
 func TestFilter(t *testing.T) {
 	for in, want := range map[string]string{"": "", "?site=cph&status=active": "site=cph&status=active", "site=a&site=b": "site=a&site=b", "q=a b": "q=a+b"} {
-		if got, err := Filter(in); got != want || err != nil {
+		if got, err := Filter("", in); got != want || err != nil {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
 	}
 	for _, bad := range []string{"limit=1", "site", "format=csv", "a=%zz", "a=b\nc", "brief=1"} {
-		if _, err := Filter(bad); err == nil {
+		if _, err := Filter("", bad); err == nil {
 			t.Error(bad)
 		}
 	}

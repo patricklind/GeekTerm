@@ -1,6 +1,6 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type Session, type Transfer, type Tree, type LockState, type OwnScheme } from "./api";
+import { api, message, type Command, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Transfer, type Tree, type LockState, type OwnScheme } from "./api";
 import { KeysDialog } from "./keys";
 import { CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
@@ -13,8 +13,8 @@ import { endText, SchedulesDialog } from "./schedules";
 import { LockDialog } from "./lock";
 import { setOwn, themeOf } from "./schemes";
 import { isShut, useShut } from "./shut";
-import { CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
-import { isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
+import { type Offer, CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
+import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { FilesPanel } from "./files";
 import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { Palette } from "./palette";
@@ -28,7 +28,7 @@ import { Term, type LogState, type Mark, type Question, type Spec, type State } 
 import { ImportDialog } from "./transfer";
 import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[] }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
@@ -68,6 +68,7 @@ export function App({ initial }: { initial: Preferences }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
   const [commands, setCommands] = useState<Command[]>([]);
+  const [gear, setGear] = useState<Equipment[]>([]);
   const [owned, setOwned] = useState(0); // counts changes to the user's own colours
   const shut = useShut();
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -114,6 +115,7 @@ export function App({ initial }: { initial: Preferences }) {
     const loadKeys = () => api.keys().then(setKeyList, fail);
     void load();
     void loadKeys();
+    api.equipment().then(setGear, fail);
     const off = Events.On("changed", (e) => {
       if (e.data === "sessions") void reload();
       if (e.data === "commands") void load();
@@ -128,13 +130,13 @@ export function App({ initial }: { initial: Preferences }) {
   }, [reload, fail, say]);
   useEffect(() => {
     // Marked texts work without the user's own rules.
-    setRules({ highlight: true, highlights: [...marked, ...(prefs.highlight ? prefs.highlights : [])] });
+    setRules([...marked, ...(prefs.highlight ? prefs.highlights : [])], prefs.highlight ? Object.fromEntries(gear.map((k) => [k.id, k.marks])) : {});
     const root = document.documentElement, colours = themeOf(prefs, isDark);
     root.dataset.theme = isDark ? "dark" : "light";
     root.style.setProperty("--term", colours.background);
     root.style.setProperty("--term-text", colours.foreground);
     for (const p of Object.values(live.current.panes)) p.term.apply(prefs, isDark);
-  }, [prefs, isDark, marked, owned]);
+  }, [prefs, isDark, marked, owned, gear]);
 
   useEffect(() => { void Window.SetZoom(prefs.uiSize / 100).catch(() => {}); }, [prefs.uiSize]);
 
@@ -146,6 +148,7 @@ export function App({ initial }: { initial: Preferences }) {
 
   // ---- panes and tabs ----
   const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false): Pane => {
+    let mine: KeyMap[] = []; // keys of the session itself
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
       state: (state) => {
@@ -175,20 +178,22 @@ export function App({ initial }: { initial: Preferences }) {
       files: (files) => patch({ files }),
       term: (run) => patch({ run, offer: "" }),
       offer: (offer) => { patch({ offer }); setSpoken(`${title}: ${t("Waiting for you")}`); },
-      scheme: (scheme) => patch({ scheme }),
+      look: (scheme, kind, own) => { mine = own; patch({ scheme, kind, keys: own }); },
       waiting: (again) => patch({ again }),
       key: (e) => {
-        const name = keys.current.length ? keyOf(e) : "", k = name && keys.current.find((x) => x.key === name);
-        if (!k) return false;
+        const name = keys.current.length || mine.length ? keyOf(e) : "", k = name && (mine.find((x) => x.key === name) ?? keys.current.find((x) => x.key === name));
+        if (!k || k.menu === USUAL) return false;
         if (!k.menu) void term.type(unescape(k.text)).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: title }), true); });
-        else if (!e.repeat && isAction(k.menu)) runRef.current(k.menu);
+        else if (e.repeat) return true;
+        else if (k.menu === SCRIPT) void scriptRef.current(k.text, id);
+        else if (isAction(k.menu)) runRef.current(k.menu);
         return true;
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
     }, idle);
     term.el.setAttribute("role", "group");
     term.el.setAttribute("aria-label", title);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "" };
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [] };
   };
   const addTab = (p: Pane, front = true) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -354,6 +359,35 @@ export function App({ initial }: { initial: Preferences }) {
     return !secret;
   };
   const sendSaved = (c: Command, scope: Scope) => { if (variables(c.text).length) setDialog({ k: "fill", v: c, scope }); else sendCommand(c.text, c.enter, c.confirm, scope, {}); };
+  /** Started with a key, so there may be no panel to show how it goes. */
+  const runScript = async (name: string, id: string) => {
+    if (isShut()) return;
+    const p = live.current.panes[id];
+    try {
+      const x = (await api.scripts()).find((y) => y.name === name);
+      if (!x) return say(t("There is no script called {name}", { name }), true);
+      if (p?.state !== "connected" || !p.run) return say(t("No connected terminals"), true);
+      const go = async () => {
+        if (isShut()) return;
+        // Noted first, as a short script can end before the answer is here.
+        const had = byKey.current.has(p.run), undo = () => { if (!had) byKey.current.delete(p.run); };
+        byKey.current.add(p.run);
+        try {
+          const bad = Object.values(await api.startScript(x.id, [p.run]));
+          if (bad.length) { undo(); say(`${name}: ${terr(bad[0])}`, true); } else say(t("Running {name}", { name }));
+        } catch (e) { undo(); throw e; }
+      };
+      if (!isRisky(x.source.replace(/["'()\\]/g, "\n"))) return await go();
+      setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: true, body: <p>{t("The command may restart equipment or delete something.")}</p>, run: () => go().catch(fail) });
+    } catch (e) { fail(e); }
+  };
+  const byKey = useRef(new Set<string>()), scriptRef = useRef(runScript);
+  scriptRef.current = runScript;
+  useEffect(() => Events.On("script", (e) => {
+    const x = e.data as ScriptEvent;
+    if (x.state === "running" || !byKey.current.delete(x.term)) return;
+    if (x.state === "done") say(t("{name} is done", { name: x.name })); else say(`${x.name}: ${x.error ? terr(x.error) : t("Stopped")}`, true);
+  }), [say]);
   const canSend = (scope: Scope) => { const x = tabs.find((y) => y.id === current); return !!x && targets(tabs, panes, x, scope).length > 0; };
 
   // Keyboard focus follows the active pane.
@@ -601,6 +635,9 @@ export function App({ initial }: { initial: Preferences }) {
 
   const layouts = useMemo(() => tabs.map((x) => ({ id: x.id, ...measure(x.layout) })), [tabs]);
   const pane = tab && panes[tab.focus];
+  // The commands that suit the equipment come after the user's own.
+  const suits = gear.find((k) => k.id === pane?.kind);
+  const offered: Offer[] = suits ? [...commands, ...suits.commands.map((text) => ({ name: text, text, enter: true, confirm: false, folder: suits.name, gear: true }))] : commands;
   const online = tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []));
   const pct = (n: number) => `${n * 100}%`;
   const openIds = new Map(Object.values(panes).flatMap((p) => ("sessionId" in p.term.spec ? [[p.term.spec.sessionId, p.state] as [string, string]] : [])).sort((a) => (a[1] === "connected" ? 1 : -1)));
@@ -660,7 +697,7 @@ export function App({ initial }: { initial: Preferences }) {
                 : tree.recent.length > 0 && <><p>{t("Recent")}</p><ul className="recent">{tree.recent.slice(0, 6).map((i) => <li key={i.id}><button onClick={() => openItems([i])}><Icon name="server" />{i.name}{i.host !== i.name && <small>{i.host}</small>}</button></li>)}</ul></>}</div>}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
-          {prefs.commandBar && <CommandBar commands={commands} can={canSend} send={sendCommand} saved={sendSaved} edit={() => run("commands")} onClose={() => run("command-bar")} />}
+          {prefs.commandBar && <CommandBar commands={offered} can={canSend} send={sendCommand} saved={sendSaved} edit={() => run("commands")} onClose={() => run("command-bar")} />}
         </section>
         {dock && <><Splitter className="grip" label={t("Width of the panel")} across value={dockWidth} onPointerDown={resizeDock} move={(n) => setDockWidth((w) => clampDock(w - n * 20))} /><div className="dock" style={{ width: dockWidth }}>
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
@@ -688,7 +725,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
       {dialog?.k === "fill" && <FillDialog command={dialog.v} go={(v) => { const { v: c, scope } = dialog; setDialog(null); sendCommand(c.text, c.enter, c.confirm, scope, v); }} onClose={() => setDialog(null)} />}
-      {dialog?.k === "palette" && <Palette commands={canSend("pane") ? commands : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
+      {dialog?.k === "palette" && <Palette commands={canSend("pane") ? offered : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
         menu={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} command={(c) => { setDialog(null); sendSaved(c, "pane"); }} show={(id) => { setDialog(null); show(id); }} open={(i) => { setDialog(null); openItems([i]); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "modem" && <MoveDialog term={dialog.pane.run} title={dialog.pane.title} text={(x) => { dialog.pane.term.paste(x).catch(fail); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "tftp" && <TftpDialog onClose={() => setDialog(null)} />}

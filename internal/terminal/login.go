@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/configs"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
@@ -32,6 +34,7 @@ type auto struct {
 	at     time.Time // of the last output
 	secret time.Time // when a password was sent
 	failed error     // why it stopped before the end
+	extra  bool      // the login is over; only the pauses are left to turn off
 }
 
 func (a *auto) see(b []byte) {
@@ -68,14 +71,14 @@ func (a *auto) asked(s sessions.LoginStep) bool {
 func (t *term) loginDoubt() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.auto != nil && (t.auto.on || !t.auto.secret.IsZero() && time.Since(t.auto.secret) < doubt)
+	return t.auto != nil && (t.auto.on && !t.auto.extra || !t.auto.secret.IsZero() && time.Since(t.auto.secret) < doubt)
 }
 
 var errStepOver = errors.New("the question changed before the answer was ready")
 
 // login answers the equipment by the session's steps. It stops for good when
 // a text does not come, or when the user types.
-func (t *term) login(steps []sessions.LoginStep) {
+func (t *term) login(steps []sessions.LoginStep, pager bool) {
 	a := t.auto
 	defer func() {
 		t.mu.Lock()
@@ -107,6 +110,77 @@ func (t *term) login(steps []sessions.LoginStep) {
 			}
 			return
 		}
+	}
+	if pager {
+		t.mu.Lock()
+		a.extra = true
+		t.mu.Unlock()
+		t.noPager(a)
+	}
+}
+
+// loginLine is a line that asks for a name or a code, and what is typed there.
+var loginLine = regexp.MustCompile(`(?i)\b(user ?name|user|login|password|passcode|passphrase|code|response|pin)\b[^:]*:\s*\S*$`)
+
+// byHand reports whether what the user types only logs in, so the equipment
+// is still on its way to the first prompt. Anything else may be a command.
+func (a *auto) byHand(kind string, b []byte) bool {
+	end := bytes.IndexAny(b, "\r\n")
+	question := loginLine.MatchString(a.lastLine()) || kind == "asa" && lowPrompt.MatchString(a.lastLine())
+	if end == 0 && len(bytes.Trim(b, "\r\n")) == 0 {
+		if question {
+			a.seen = a.seen[:0] // the question is answered
+		}
+		return true
+	}
+	if !question || end >= 0 && len(bytes.Trim(b[end:], "\r\n")) > 0 {
+		return false
+	}
+	if end > 0 {
+		a.seen = a.seen[:0] // the question is answered
+	}
+	return true
+}
+
+var (
+	lowPrompt = regexp.MustCompile(`^\S+>[^#]*$`) // where only enable helps on ASA
+	asksName  = regexp.MustCompile(`(?i)^\W*(user ?name|login|user|response|choice|password)\W*$`)
+	oneWord   = regexp.MustCompile(`^(\S+|\(\S+\) \S*)$`) // some show the name as (name) #
+)
+
+// ready reports whether the line is the prompt of this kind of equipment,
+// more strictly than elsewhere, as nobody has asked for what is sent.
+func ready(kind, line string) bool {
+	if kind == "asa" && !strings.HasSuffix(line, "#") {
+		return false // it is refused before enable
+	}
+	return isPrompt(line) && line[len(line)-1] != '%' && // that is the shell under Junos
+		strings.ContainsRune(configs.ProfileOf(kind).Prompt, rune(line[len(line)-1])) &&
+		oneWord.MatchString(line) && !asksName.MatchString(line) && !sessions.AsksSecret.MatchString(line)
+}
+
+// noPager waits for the first prompt and turns the pauses off, however long the
+// login takes, as on a console where nobody has pressed Enter yet. If the user writes a command or a script begins first, nothing is sent.
+func (t *term) noPager(a *auto) {
+	for {
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-a.ctx.Done():
+			return
+		}
+		t.mu.Lock()
+		line := strings.TrimSpace(a.lastLine())
+		if a.ctx.Err() == nil && !t.half && !t.pasting && len(t.input) == 0 && time.Since(a.at) >= settled && ready(t.eff.DeviceKind, line) {
+			b := []byte(configs.Pager(t.eff.DeviceKind, line) + "\r")
+			a.on = false
+			t.input = append(t.input, chunk{b: b})
+			t.inputSize += len(b)
+			t.lastInput = time.Now()
+			t.cond.Broadcast()
+			t.mu.Unlock()
+			return
+		}
+		t.mu.Unlock()
 	}
 }
 

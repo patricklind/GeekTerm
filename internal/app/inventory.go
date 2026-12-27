@@ -20,9 +20,10 @@ const (
 	linkField      = sessions.InventoryField
 )
 
-// Inventory is a saved NetBox server.
+// Inventory is a saved server.
 type Inventory struct {
 	ID           string `json:"id"`
+	Kind         string `json:"kind"` // inventory.NMS, or "" for NetBox
 	Name         string `json:"name"`
 	URL          string `json:"url"`
 	TokenRef     string `json:"tokenRef"` // where the token is, never the token
@@ -45,7 +46,7 @@ type InventoryDevice struct {
 	Known  bool   `json:"known"` // there is a session with that name and address
 }
 
-// InventoryChange is a session that is not as NetBox has it.
+// InventoryChange is a session that is not as the server has it.
 type InventoryChange struct {
 	Session string `json:"session"`
 	Name    string `json:"name"`
@@ -86,8 +87,8 @@ type inventoryPlan struct {
 	changes    map[string]InventoryChange
 }
 
-// InventoryService makes sessions from the devices in NetBox. Nothing is
-// ever written there.
+// InventoryService makes sessions from the devices in NetBox and LibreNMS.
+// Nothing is ever written there.
 type InventoryService struct {
 	c    *Core
 	mu   sync.Mutex
@@ -105,10 +106,16 @@ func (s *InventoryService) check(ctx context.Context, x *Inventory) (err error) 
 	if err := plainText(x.Name, 64, false); err != nil {
 		return err
 	}
+	if x.Kind != "" && x.Kind != inventory.NMS {
+		return errors.New("unknown kind of server")
+	}
+	if x.Kind == inventory.NMS {
+		x.Machines = false // it has no other list
+	}
 	if x.URL, err = inventory.Address(x.URL); err != nil {
 		return err
 	}
-	if x.Filter, err = inventory.Filter(x.Filter); err != nil {
+	if x.Filter, err = inventory.Filter(x.Kind, x.Filter); err != nil {
 		return err
 	}
 	if x.TokenRef != "" {
@@ -164,6 +171,8 @@ func (s *InventoryService) Save(ctx context.Context, x, before Inventory, follow
 		list = append(list, x)
 	case i < 0:
 		return nil, errors.New("the source was deleted in another window")
+	case list[i].Kind != x.Kind:
+		return nil, errors.New("unknown kind of server")
 	case list[i] != before:
 		return nil, errors.New("the source was changed in another window; close it and open it again")
 	default:
@@ -249,7 +258,7 @@ func (s *InventoryService) token(ctx context.Context, ref, master string) (token
 	return strings.TrimSpace(v.Reveal()), "", nil
 }
 
-// Fetch asks NetBox, and tells what an import would do. Nothing is changed.
+// Fetch asks the server, and tells what an import would do. Nothing is changed.
 func (s *InventoryService) Fetch(ctx context.Context, id, master string) (*InventoryPreview, error) {
 	ctx, done, err := s.c.whileOpen(ctx)
 	if err != nil {
@@ -285,7 +294,7 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		return nil, err
 	}
 	_ = s.c.DB.Audit(ctx, "inventory.read", x.Name+" "+x.URL)
-	devices, err := inventory.Fetch(ctx, inventory.Source{URL: x.URL, Filter: x.Filter, Machines: x.Machines, Pin: x.Pin}, token)
+	devices, err := inventory.Fetch(ctx, inventory.Source{Kind: x.Kind, URL: x.URL, Filter: x.Filter, Machines: x.Machines, Pin: x.Pin}, token)
 	if err != nil {
 		if errors.As(err, &out.Certificate) {
 			return out, nil
@@ -319,7 +328,7 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		v := deviceSession(d, x.ByName)
 		skip := func(why string) { out.Skipped = append(out.Skipped, InventoryLeft{d.Name, why}) }
 		if v.Host == "" {
-			skip("it has no primary address in NetBox")
+			skip("it has no primary address there")
 			continue
 		}
 		if err := v.Check(); err != nil {
@@ -349,8 +358,13 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		out.New = append(out.New, InventoryDevice{d.Key, v.Name, v.Host, folder, strings.Join(info, " · "), known(v)})
 	}
 	for k, have := range linked {
+		// The two kinds can have the same address, so each looks for its own.
 		rest, ours := strings.CutPrefix(k, x.URL+"/")
-		if !ours || there[k] || !strings.HasPrefix(rest, "dcim/") && !x.Machines {
+		part := "dcim/"
+		if x.Kind == inventory.NMS {
+			part = "device/"
+		}
+		if !ours || there[k] || !strings.HasPrefix(rest, part) && !(x.Machines && strings.HasPrefix(rest, "virtualization/")) {
 			continue
 		}
 		for _, h := range have {
@@ -436,7 +450,7 @@ func subfolders(root string, folders []sessions.Folder) map[string]string {
 func deviceSession(d inventory.Device, byName bool) *sessions.Session {
 	v := &sessions.Session{Name: d.Name, Protocol: sessions.ProtocolSSH, Host: d.Address, Tags: slices.Compact(slices.Sorted(slices.Values(d.Tags))), Meta: map[string]string{linkField: d.Key}}
 	if byName {
-		v.Host = d.Name
+		v.Host = d.Host
 	}
 	about := []string{}
 	for _, t := range []string{d.Model, d.Role} {

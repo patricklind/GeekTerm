@@ -82,6 +82,9 @@ func (s *ScriptService) put(ctx context.Context, list []Script) error {
 // Start runs a script in each of the terminals. Those where it could not start
 // are returned with the reason.
 func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (map[string]string, error) {
+	if s.c.Locked() {
+		return nil, errLocked
+	}
 	list, err := s.List(ctx)
 	if err != nil {
 		return nil, err

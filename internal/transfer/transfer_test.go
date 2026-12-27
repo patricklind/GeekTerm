@@ -491,7 +491,7 @@ func TestCSVColumns(t *testing.T) {
 
 func TestAnImportNeverTypes(t *testing.T) {
 	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), `{"format":"geekterm-sessions","version":1,
-		"folders":[{"id":"f","name":"F","settings":{"antiIdleSec":10,"antiIdleText":"reload\\r","configCommand":"reload"}}],
+		"folders":[{"id":"f","name":"F","settings":{"antiIdleSec":10,"antiIdleText":"reload\\r","configCommand":"reload","noPager":true,"maps":[{"key":"Enter","menu":"","text":"reload\\r"}]}}],
 		"sessions":[{"id":"s","folderId":"f","name":"s","protocol":"ssh","host":"h","settings":{"configCommand":"write erase","deviceKind":"ios","antiIdleSec":5,"remoteCommand":"rm -rf x","loginSteps":[{"wait":"#","send":"text","text":"reload\\r"}],"logName":"../../{name}"}}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -500,7 +500,7 @@ func TestAnImportNeverTypes(t *testing.T) {
 	if s.RemoteCommand != "" || s.LoginSteps != nil || s.AntiIdleSec != nil || p.Folders[0].Settings.AntiIdleSec != nil || p.Folders[0].Settings.AntiIdleText != nil || s.ConfigCommand != nil || p.Folders[0].Settings.ConfigCommand != nil || *s.DeviceKind != "ios" {
 		t.Errorf("%+v", s)
 	}
-	if !has(p, NoIdle, "F") || !has(p, NoIdle, "s") || !has(p, NoRemote, "s") || !has(p, NoSteps, "s") || !has(p, NoConfig, "F") || !has(p, NoConfig, "s") {
+	if !has(p, NoIdle, "F") || !has(p, NoIdle, "s") || !has(p, NoRemote, "s") || !has(p, NoSteps, "s") || !has(p, NoConfig, "F") || !has(p, NoConfig, "s") || !has(p, NoPager, "F") || !has(p, NoKeys, "F") || p.Folders[0].Settings.NoPager != nil || p.Folders[0].Settings.Maps != nil {
 		t.Errorf("%+v", p.Left)
 	}
 }

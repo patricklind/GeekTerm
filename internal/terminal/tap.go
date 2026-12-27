@@ -65,6 +65,10 @@ func (e *Engine) Attach(ctx context.Context, id string) (*Tap, error) {
 	if t.tap != nil {
 		return nil, errors.New("something is already running in this terminal")
 	}
+	if t.auto != nil && t.auto.on && t.auto.extra { // a script turns the pages itself
+		t.auto.on = false
+		t.auto.cancel()
+	}
 	if t.auto != nil && t.auto.on {
 		return nil, errors.New("the automatic login has not finished")
 	}

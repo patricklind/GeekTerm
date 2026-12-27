@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/geekterm/geekterm/internal/sessions"
 )
 
 // Layout is a named set of tabs. Like the workspace it says which sessions,
@@ -18,11 +19,7 @@ type Layout struct {
 }
 
 // Key makes a key in a terminal send a text or choose something in the menu.
-type Key struct {
-	Key  string `json:"key"`  // such as Ctrl+Shift+KeyA, by the place on the keyboard
-	Menu string `json:"menu"` // empty for a text
-	Text string `json:"text"` // with \r, \n, \t, \e and \\
-}
+type Key = sessions.Key
 
 const maxScratchpad = 256 << 10
 
@@ -106,11 +103,6 @@ func (s *SystemService) DeleteLayout(ctx context.Context, name string) error {
 	return s.put(ctx, "layouts", slices.DeleteFunc(list, func(x Layout) bool { return x.Name == name }))
 }
 
-var (
-	keyName  = regexp.MustCompile(`^(Ctrl\+)?(Alt\+)?(Shift\+)?(Meta\+)?[A-Za-z0-9]{1,20}$`)
-	menuName = regexp.MustCompile(`^[a-z-]{1,30}$`)
-)
-
 func (s *SystemService) Keys(ctx context.Context) ([]Key, error) {
 	return setting[Key](ctx, s.c, "keys")
 }
@@ -118,27 +110,8 @@ func (s *SystemService) Keys(ctx context.Context) ([]Key, error) {
 // SaveKeys replaces the list that the user began with. If another window has
 // changed it since, nothing is saved.
 func (s *SystemService) SaveKeys(ctx context.Context, list, before []Key) error {
-	if len(list) > 200 {
-		return errors.New("too many keys")
-	}
-	seen := map[string]bool{}
-	for _, k := range list {
-		if !keyName.MatchString(k.Key) || (k.Menu != "" && !menuName.MatchString(k.Menu)) {
-			return errors.New("the key is not valid")
-		}
-		if seen[k.Key] {
-			return errors.New("the same key is used twice")
-		}
-		seen[k.Key] = true
-		if k.Menu == "" {
-			// A text of spaces is fine here.
-			if k.Text == "" {
-				return errors.New("a field is empty")
-			}
-			if err := plainText("x"+k.Text, 4096, false); err != nil {
-				return err
-			}
-		}
+	if err := sessions.CheckKeys(list); err != nil {
+		return err
 	}
 	if list == nil {
 		list = []Key{}
