@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
+import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template } from "./api";
 import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { t } from "./i18n";
@@ -236,7 +236,7 @@ const checkChosen = (s: Settings) => { if (s.jumpHostId === "?") throw new Error
 const META = ["platform", "site", "environment", "rack", "vrf"] as const;
 const META_LABEL = { platform: "Platform", site: "Site", environment: "Environment", rack: "Rack", vrf: "VRF" };
 
-export function SessionDialog({ initial, page = 0, folders, connect, onClose }: { initial: Session; page?: number; connect: (s: Session) => void; folders: Folder[]; onClose: () => void }) {
+export function SessionDialog({ initial, from = "", page = 0, folders, connect, onClose }: { initial: Session; from?: string; page?: number; connect: (s: Session) => void; folders: Folder[]; onClose: () => void }) {
   const [x, setX] = useState(initial);
   const [tab, setTab] = useState(page), [making, setMaking] = useState(false);
   const [tags, setTags] = useState(initial.tags.join(", "));
@@ -246,12 +246,26 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   const up = (p: Partial<Session>) => setX((o) => ({ ...o, ...p }));
   const set: Setter = (p) => setX((o) => ({ ...o, settings: { ...o.settings, ...p } }));
   const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
+  const [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState(from);
+  useEffect(() => { if (!initial.id) api.templates().then(setTemplates, fail); }, []);
   // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
   const otherHost = useRef("");
   const setProtocol = (protocol: string) => {
     if ((protocol === "serial") === serial) return up({ protocol });
     up({ protocol, host: otherHost.current });
     otherHost.current = x.host;
+  };
+  // What was typed since the last choice stays; only what came from a template goes.
+  const base = useRef(initial);
+  const begin = (id: string) => {
+    const y = templates.find((z) => z.id === id)?.session, was = base.current, next = { ...x, protocol: "ssh", host: "", description: "", tags: [], meta: {}, settings: {}, ...y };
+    const typed = <T extends object>(now: T, then: T) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== "?" && k !== "allowPlaintext" && k !== "legacyAlgorithms" && JSON.stringify(v) !== JSON.stringify(then[k as keyof T])));
+    const protocol = y || x.protocol === was.protocol ? next.protocol : x.protocol, same = (protocol === "serial") === serial;
+    const mine = x.host !== was.host ? x.host : "", other = otherHost.current;
+    if (!same) otherHost.current = mine;
+    base.current = next; setTemplate(id);
+    setX({ ...x, protocol, host: (same ? mine : other) || next.host, description: x.description !== was.description ? x.description : next.description, meta: { ...next.meta, ...typed(x.meta, was.meta) }, settings: { ...next.settings, ...typed(x.settings, was.settings) } });
+    if (tags === was.tags.join(", ")) setTags(next.tags.join(", "));
   };
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
   // A new session is most often wanted at once, one that is changed is not.
@@ -274,26 +288,27 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
       {err && <p className="error" role="alert">{err}</p>}
       <Pages tabs={tabs} at={tab} set={setTab} />
       <div data-page={0} hidden={tab !== 0}>
+        {!x.id && templates.length > 0 && <Row label={t("Template")}><select value={template} onChange={(e) => begin(e.target.value)}><option value="">{t("(none)")}</option>{templates.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Row>}
         <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
         {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
           <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
-        {serial && <SerialSettings x={x} up={up} set={set} />}
+        {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
-        {net && <BasicSettings login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
+        {net && <BasicSettings key={`basic${template}`} login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
       </div>
-      <div data-page={1} hidden={tab !== 1}>
+      <div key={`1${template}`} data-page={1} hidden={tab !== 1}>
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
         <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
-      <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
-      <div data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
-      <div data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
-      <div data-page={2} hidden={tab !== 2}>
+      <div key={`4${template}`} data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
+      <div key={`3${template}`} data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
+      <div key={`5${template}`} data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
+      <div key={`2${template}`} data-page={2} hidden={tab !== 2}>
       {net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
         {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}

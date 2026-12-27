@@ -25,7 +25,7 @@
 | `internal/update` | Finds new versions, checks their signature and fetches them; Wails exchanges the program |
 | `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets |
 | `internal/inventory` | Reads devices from NetBox and LibreNMS |
-| `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
+| `internal/transfer` | Import from OpenSSH, PuTTY, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store, and import and export of host keys |
 | `internal/database` | Opening, migrations, backup, audit events |

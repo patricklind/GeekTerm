@@ -32,6 +32,10 @@
 - [x] Resuming a transfer after a lost connection
 - [ ] Resuming after a restart, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
+- [x] Import from PuTTY and KiTTY, and into folders that are there
+- [x] Session templates
+- [x] Import, joined folders and templates corrected after a review (12 findings)
+- [ ] Try the import from PuTTY on Windows
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab
 - [x] Named layouts, list of open terminals, scratchpad, keys, copy with colours, highlighting of a selection

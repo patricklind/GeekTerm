@@ -13,7 +13,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
 - Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
-- Import from OpenSSH and CSV, and export and import of sessions
+- Import from OpenSSH, PuTTY and CSV, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it

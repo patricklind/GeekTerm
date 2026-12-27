@@ -86,8 +86,9 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | List of open sessions with filter and multi-select | Done | Connect, disconnect or close the chosen ones; the terminals of one window | 2 |
 |  | Session lock | Done | A password for the whole application, at once, after a time without use, and at start. Not per session | 2 |
 |  | Automated logon (expect and send) | Done | Steps for each session; tried with simulated equipment only | 2 |
-|  | Import and export, CSV import, conflict choices | Partly | Known sessions are skipped or added again; no merging into existing folders | 6 |
-|  | Import from other terminal programs | Partly | OpenSSH configuration | 6 |
+|  | Import and export, CSV import, conflict choices | Done | Known sessions are skipped or added again. They go in a new folder or join folders that are there | 6 |
+|  | Session templates | Done | Saved from a session, chosen for a new one | 6 |
+|  | Import from other terminal programs | Partly | OpenSSH, PuTTY and KiTTY. The files of PuTTY were written by the tests; the Windows registry has not been tried by hand | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
 |  | 1Password | Partly | Tested with a simulated CLI only | 3 |

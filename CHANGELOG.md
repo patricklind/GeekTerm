@@ -1,5 +1,11 @@
 # Changelog
 
+## Next
+
+- Import of the sessions of PuTTY and KiTTY, under File > Import from PuTTY, or from a file of the Windows registry editor under File > Import Sessions. Addresses, ports, users, keys, proxies, jump hosts and serial settings come along. Passwords are never read, and what needs your permission is left out and listed.
+- Imported sessions can go in a folder that you have, or at the top. Folders with the same name are joined. The login of your folder is not given to the hosts in the file unless you tick it.
+- Session templates. Right-click a session and choose Save as Template, and choose the template when you make a new session. They are under File > Templates.
+
 ## 0.3.0
 
 - GeekTerm can update itself. It asks first whether it may look for new versions. Then it looks once a day, or you do it under File > Check for Updates. A new version is only used when it is signed with the key of the project, and GeekTerm restarts only when you say so. If the new one cannot be put in place, the old one opens again and says so.
