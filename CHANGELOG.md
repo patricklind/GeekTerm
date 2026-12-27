@@ -1,12 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - GeekTerm can update itself. It asks first whether it may look for new versions. Then it looks once a day, or you do it under File > Check for Updates. A new version is only used when it is signed with the key of the project, and GeekTerm restarts only when you say so. If the new one cannot be put in place, the old one opens again and says so.
 - Network tools beside the terminal, under Terminal > Network Tools: ping, also until you stop it and with packets that may not be divided, traceroute, a check of TCP ports, DNS lookup with a server of your choice, and a subnet calculator for IPv4 and IPv6. The host of the terminal is filled in.
-
-## 0.2.0
-
 - Equipment profiles. When you say what a session or folder is, such as Cisco IOS, Junos or FortiOS, it gets ready commands in the command line and the command palette, and colours for its log messages, errors and interfaces. GeekTerm can also turn off the pauses in long output by itself, if you choose it. 13 kinds are known.
 - Sessions from LibreNMS, the same way as from NetBox: File > Get Equipment from NetBox or LibreNMS. It is only read.
 - Keys of their own for a session or a folder. A key can send a text, choose something in the menu, run one of your scripts, or do as usual where the folder has changed it.

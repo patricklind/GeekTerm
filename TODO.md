@@ -9,8 +9,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 1. Before the first public release
 
 - [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
-- [ ] 👤 Push the tag for the version. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
-- [ ] 👤 Publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
+- [ ] 👤 Approve the signing of 0.3.0 on GitHub, and publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
 - [ ] 👤 Certificate for Windows: sign the program and the installer
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
