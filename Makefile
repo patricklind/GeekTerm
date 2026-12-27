@@ -102,7 +102,7 @@ lab:
 	CGO_ENABLED=0 GOOS=linux go test -c -o build/lab/tftp.test ./internal/tftp && \
 	$(LAB) cp build/lab/tftp.test server:/tmp/tftp.test && \
 	$(LAB) exec -T -e LAB_TFTP=1 -w /tmp server ./tftp.test -test.run 'Lab|AddressAsked' && \
-	SSH_AUTH_SOCK= go test -count=1 -parallel 8 -run Lab ./internal/app
+	SSH_AUTH_SOCK= go test -count=1 -parallel 8 -run $${RUN:-Lab} ./internal/app
 
 lab-down:
 	LAB_PASSWORD=x $(LAB) down

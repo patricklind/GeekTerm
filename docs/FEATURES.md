@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 49 done, 35 partly, 26 not started, of 110.
+Status: 50 done, 34 partly, 26 not started, of 110.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ Status: 49 done, 35 partly, 26 not started, of 110.
 |  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
-|  | Automatic sessions at start, reopen last sessions | Partly | Tabs, panes and windows of the last run, connected or waiting for Enter; no fixed list of sessions | 2 |
+|  | Automatic sessions at start, reopen last sessions | Done | Tabs, panes and windows of the last run, connected or waiting for Enter, and a list of sessions that always open and connect | 2 |
 |  | Snapshots: named groups with layout | Done | Opened connected, or waiting for Enter. Nothing that was typed is kept | 2 |
 |  | List of open sessions with filter and multi-select | Done | Connect, disconnect or close the chosen ones; the terminals of one window | 2 |
 |  | Session lock | Done | A password for the whole application, at once, after a time without use, and at start. Not per session | 2 |
@@ -102,7 +102,7 @@ Status: 49 done, 35 partly, 26 not started, of 110.
 |  | Scratchpad | Done | One text for the whole application, stored unprotected | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
-|  | Danish and English interface | Done |  | 1 |
+|  | Danish and English interface | Done | Follows the language of the system, or a choice | 1 |
 | Automation | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Tested against a simulated switch and a local shell, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
 |  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
@@ -110,7 +110,7 @@ Status: 49 done, 35 partly, 26 not started, of 110.
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
-|  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | Everything except Kermit; tested with `sz`/`rz` over SSH and Telnet, not with equipment | 5 |
+|  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |

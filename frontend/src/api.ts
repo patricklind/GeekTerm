@@ -48,7 +48,7 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
+export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
   confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
@@ -89,7 +89,7 @@ export interface ScheduleResult { session: string; name: string; state: "first" 
 export interface ScheduleRun { due: number; started: number; ended: number; missed: boolean; error: string; results: ScheduleResult[] }
 export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; last: ScheduleRun | null }
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
-export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string }
+export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -228,7 +228,11 @@ export const api = {
   deleteProxy: (id: string) => y<void>("DeleteProxy", id),
   openURL: (u: string) => y<void>("OpenURL", u),
   pickKeyFile: () => y<string>("PickKeyFile"),
-  takeLayout: () => w<string>("Take"),
+  startup: () => y<Item[]>("Startup"),
+  setStartup: (ids: string[], on: boolean) => y<void>("SetStartup", ids, on),
+  moveStartup: (id: string, down: boolean) => y<void>("MoveStartup", id, down),
+  /** The tabs of the last run, and the sessions to connect at the start. */
+  takeLayout: () => w<{ layout: string; sessions: Item[]; error: string }>("Take"),
   saveLayout: (json: string) => w<void>("Save", json),
   backup: () => y<string>("Backup"),
 };

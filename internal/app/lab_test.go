@@ -278,6 +278,127 @@ func TestLabTransfers(t *testing.T) {
 	})
 }
 
+// Two Kermit programs that others wrote. The small server has one of them.
+func TestLabKermit(t *testing.T) {
+	programs := map[string]struct{ get, put string }{
+		"gkermit": {"gkermit -r", "gkermit -i -s"}, "gkermit -p e": {"gkermit -p e -r", "gkermit -p e -i -s"},
+		"gkermit -e 94": {"gkermit -e 94 -b 1 -r", "gkermit -e 94 -b 1 -i -s"},
+		"kermit":        {"kermit -r", "kermit -i -s"}, "kermit -b 2": {"kermit -C 'set block 2, set rec packet 200, receive, exit'", "kermit -C 'set block 2, set streaming off, set window 1, set file type binary, send %s, exit'"},
+	}
+	each(t, []string{"gkermit", "gkermit -p e", "gkermit -e 94", "kermit", "kermit -b 2"}, func(x *lab, s *screen, id string) {
+		t, p := x.t, programs[id]
+		if strings.Contains(s.run("command -v kermit || echo none"), "none") && strings.HasPrefix(id, "kermit") {
+			t.Skip("not there")
+		}
+		how := modem.K
+		if strings.Contains(id, "-p") {
+			how = modem.K7
+		}
+		dir, sizes := samples(t)
+		for _, size := range sizes {
+			name := fmt.Sprintf("f%d", size)
+			body, _ := os.ReadFile(filepath.Join(dir, name))
+			s.start(p.get)
+			began := time.Now()
+			if err := x.modem.send(s.term, how, []string{filepath.Join(dir, name)}); err != nil {
+				t.Fatal(err)
+			}
+			x.ended("done")
+			s.until("END0")
+			if got := s.run("sha256sum " + name + "; ls -l"); !strings.Contains(got, sum(body)) {
+				t.Fatalf("%s sent: %q", name, got)
+			}
+			up := time.Since(began)
+			in := t.TempDir()
+			if strings.Contains(p.put, "%s") {
+				s.start(fmt.Sprintf(p.put, name))
+			} else {
+				s.start(p.put + " " + name)
+			}
+			if err := x.modem.receive(s.term, how, "", in); err != nil {
+				t.Fatal(err)
+			}
+			x.ended("done")
+			s.until("END0")
+			if got, err := os.ReadFile(filepath.Join(in, name)); err != nil || !bytes.Equal(got, body) {
+				t.Fatalf("%s received: %d bytes, %v", name, len(got), err)
+			}
+			t.Log(name, up, time.Since(began)-up)
+		}
+		// Several at once, and a text file, which the program may change on the way.
+		text := []byte("hostname sw1\n! æøå\nend\n")
+		os.WriteFile(filepath.Join(dir, "run.cfg"), text, 0o600)
+		os.WriteFile(filepath.Join(dir, "more"), text, 0o600)
+		s.start(p.get)
+		x.modem.send(s.term, how, []string{filepath.Join(dir, "run.cfg"), filepath.Join(dir, "more")})
+		x.ended("done")
+		s.until("END0")
+		if got := s.run("cat run.cfg | sha256sum"); !strings.Contains(got, sum(text)) {
+			t.Errorf("%q", got)
+		}
+		in := t.TempDir()
+		s.start(strings.Fields(p.get)[0] + " -s run.cfg f128")
+		x.modem.receive(s.term, modem.K, "", in)
+		if e := x.ended("done"); len(e.Saved) != 2 {
+			t.Errorf("%+v", e)
+		}
+		s.until("END0")
+		if got, _ := os.ReadFile(filepath.Join(in, "run.cfg")); !bytes.Equal(got, text) {
+			t.Errorf("%q", got)
+		}
+	})
+}
+
+// Stopped here in both directions: the program there ends, and the shell works.
+func TestLabKermitStop(t *testing.T) {
+	each(t, []string{"gkermit", "kermit"}, func(x *lab, s *screen, id string) {
+		if strings.Contains(s.run("command -v "+id+" || echo none"), "none") {
+			x.t.Skip("not there")
+		}
+		noise := make([]byte, 90_000_000)
+		rand.New(rand.NewSource(1)).Read(noise)
+		for i := range 6 { // at different places in a packet
+			up := i%2 == 0
+			if up {
+				p := filepath.Join(x.t.TempDir(), fmt.Sprint("big", i))
+				os.WriteFile(p, noise, 0o600)
+				s.start(id + " -r")
+				x.modem.send(s.term, modem.K, []string{p})
+			} else {
+				s.run("head -c 90000000 /dev/urandom > rnd")
+				s.start(id + " -i -s rnd")
+				x.modem.receive(s.term, modem.K, "", x.t.TempDir())
+			}
+			time.Sleep(time.Duration(1500+i*37) * time.Millisecond)
+			x.stopAll()
+			x.ended("stopped")
+			time.Sleep(500 * time.Millisecond)
+			s.typed("\r")
+			if got := s.run("echo fine; pgrep -x " + id + " -t $(tty | cut -c6-)"); got != "fine\r\n" {
+				x.t.Errorf("%v %q", up, got)
+			}
+		}
+	})
+}
+
+// The receiver dies while a script is sent. The shell must run none of it.
+func TestLabKermitReceiverDies(t *testing.T) {
+	each(t, []string{"gkermit"}, func(x *lab, s *screen, id string) {
+		p := filepath.Join(x.t.TempDir(), "big.sh")
+		os.WriteFile(p, bytes.Repeat([]byte("; touch ran$RANDOM; touch ran\n"), 3_000_000), 0o600)
+		s.typed("(sleep 2; pkill -9 -t $(tty | cut -c6-) -x gkermit) & gkermit -r\r")
+		time.Sleep(200 * time.Millisecond)
+		if err := x.modem.send(s.term, modem.K, []string{p}); err != nil {
+			x.t.Fatal(err)
+		}
+		x.ended("failed")
+		s.typed("\r")
+		if got := s.run("ls ran* 2>/dev/null; echo ok"); got != "ok\r\n" {
+			x.t.Errorf("%q", got)
+		}
+	})
+}
+
 // Several files at once, and one that is there already.
 func TestLabSeveral(t *testing.T) {
 	each(t, []string{modem.Z}, func(x *lab, s *screen, _ string) {

@@ -1,5 +1,5 @@
-// Package modem moves files through the terminal itself, with XMODEM, YMODEM
-// and ZMODEM. It is what is left when there is no network: a boot loader on a
+// Package modem moves files through the terminal itself, with XMODEM, YMODEM,
+// ZMODEM and Kermit. It is what is left when there is no network: a boot loader on a
 // serial port, or a server behind three others.
 package modem
 
@@ -22,6 +22,10 @@ type Line interface {
 	// Unread gives back what came after the transfer.
 	Unread(b []byte)
 }
+
+// Parting is a Line that can be told what to say to stop the transfer. Without
+// it, Abort does that.
+type Parting interface{ Parting(b []byte) }
 
 // File is one to send.
 type File struct {
@@ -57,6 +61,8 @@ const (
 	XK = "xmodem-1k"
 	Y  = "ymodem"
 	Z  = "zmodem"
+	K  = "kermit"
+	K7 = "kermit-7" // for a line that only carries seven bits
 )
 
 var (
@@ -100,6 +106,8 @@ func Send(line Line, protocol string, files []File, tell Tell) error {
 		return l.ysend(files)
 	case Z:
 		return l.zsend(files)
+	case K, K7:
+		return l.ksend(files, protocol == K7)
 	}
 	return errors.New("unknown protocol")
 }
@@ -120,6 +128,8 @@ func Receive(line Line, protocol, name string, create Create, tell Tell) error {
 		return l.yreceive(create)
 	case Z:
 		return l.zreceive(create)
+	case K, K7:
+		return l.kreceive(create, protocol == K7)
 	}
 	return errors.New("unknown protocol")
 }

@@ -1,3 +1,4 @@
+import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Folder, type Item, type Tree } from "./api";
 import { t } from "./i18n";
@@ -21,6 +22,12 @@ export interface SidebarActions {
 }
 
 export function Sidebar({ tree, version, act, on, searchRef }: { on: Map<string, string>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
+  const [starts, setStarts] = useState(new Set<string>()); // open by themselves when GeekTerm starts
+  useEffect(() => {
+    const load = () => void api.startup().then((l) => setStarts(new Set(l.map((x) => x.id))), () => {});
+    load();
+    return Events.On("changed", (e) => { if (e.data === "startup") load(); });
+  }, []);
   const [open, setOpen] = useState(() => new Set(kept("open", ["$fav", "$recent", "$all"])));
   useEffect(() => keep("open", [...open]), [open]);
   const [query, setQuery] = useState("");
@@ -143,12 +150,13 @@ export function Sidebar({ tree, version, act, on, searchRef }: { on: Map<string,
       if (!it) return;
       const all = chosen(it);
       if (all.length === 1) setPicked(new Map([[it.id, it]]));
+      const on = all.every((x) => starts.has(x.id)), start = { label: on ? t("Do not open at start") : t("Open at start"), run: () => void api.setStartup(all.map((x) => x.id), !on).catch(act.error) };
       const flip = async () => { const s = await api.session(it.id); await api.saveSession({ ...s, favorite: !s.favorite }); };
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
-        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), run: () => several(all) }, { label: t("Delete…"), danger: true, run: () => remove(all) }]
+        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), run: () => several(all) }, start, { label: t("Delete…"), danger: true, run: () => remove(all) }]
         : [{ label: t("Connect"), run: () => act.open([it]) }, null, { label: t("Edit…"), run: () => act.editSession(it.id, it.folderId) },
           { label: t("Duplicate"), run: () => api.cloneSession(it.id).catch(act.error) },
-          { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, null,
+          { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, start, null,
           { label: t("Delete…"), danger: true, run: () => remove([it]) }] });
     } else if (r.id === "$all") {
       act.menu({ x: e.clientX, y: e.clientY, items: [{ label: t("New session here…"), run: () => act.editSession(null, "") }, { label: t("New folder"), run: () => act.editFolder(null, "") }] });

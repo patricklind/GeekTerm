@@ -61,7 +61,7 @@ var errModemStopped = errors.New("stopped")
 
 func knownProtocol(p string, up bool) error {
 	switch p {
-	case modem.X, modem.XK, modem.Y, modem.Z:
+	case modem.X, modem.XK, modem.Y, modem.Z, modem.K, modem.K7:
 		return nil
 	case raw:
 		if up {
@@ -89,7 +89,7 @@ func (s *ModemService) Send(ctx context.Context, term, protocol string) (bool, e
 	d := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.f.start(&s.f.from, "")))
 	var paths []string
 	var err error
-	if protocol == modem.Y || protocol == modem.Z {
+	if protocol != modem.X && protocol != modem.XK && protocol != raw {
 		paths, err = d.PromptForMultipleSelection()
 	} else {
 		var p string

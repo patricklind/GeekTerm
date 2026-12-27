@@ -787,10 +787,32 @@ const da: Record<string, string> = {
   "the schedule was changed in another window; close it and open it again": "Planen blev ændret i et andet vindue. Luk den, og åbn den igen",
   "the proxy was changed in another window; close it and open it again": "Proxyen blev ændret i et andet vindue. Luk den, og åbn den igen",
   "the session runs a command instead of a shell, and cannot be read by the clock": "Sessionen kører en kommando i stedet for en shell og kan ikke hentes efter en plan",
+  "Follow the system ({name})": "Følg systemet ({name})",
+  "Danish or English, whichever comes first in the languages of this computer.": "Dansk eller engelsk, alt efter hvad der står først i denne computers sprog.",
+  "Sessions that open at start": "Sessioner, der åbner ved start",
+  "Sessions at start…": "Sessioner ved start…",
+  "They open and connect each time GeekTerm starts.": "De åbner og forbinder, hver gang GeekTerm starter.",
+  "None chosen yet.": "Ingen valgt endnu.",
+  "Open at start": "Åbn ved start",
+  "Do not open at start": "Åbn ikke ved start",
+  "These open and connect each time GeekTerm starts, in this order, besides the tabs that come back. If GeekTerm is locked, they wait until it is opened.": "De åbner og forbinder, hver gang GeekTerm starter, i denne rækkefølge og ud over de faner, der kommer igen. Er GeekTerm låst, venter de, til den er låst op.",
+  "Add a session": "Tilføj en session",
+  "Search by name or address": "Søg efter navn eller adresse",
+  "at most {0} sessions can open at the start": "Højst {0} sessioner kan åbne ved start",
+  "Kermit, seven bits": "Kermit, syv bit",
+  "For lines that lose the eighth bit of every byte. Slower.": "Til linjer, der mister den ottende bit i hver byte. Langsommere.",
+  "For older equipment. Start RECEIVE in its Kermit first, for a file that is not text with SET FILE TYPE BINARY.": "Til ældre udstyr. Start RECEIVE i dets Kermit først, og brug SET FILE TYPE BINARY, hvis filen ikke er tekst.",
+  "For older equipment. Start SEND with the names of the files in its Kermit first.": "Til ældre udstyr. Start SEND med navnene på filerne i dets Kermit først.",
+  "the other end cancelled the transfer: {0}": "Den anden ende afbrød overførslen: {0}",
+  "the line only carries seven bits; choose Kermit, seven bits": "Linjen kan kun overføre syv bit. Vælg Kermit, syv bit",
+  "the other end cannot take the file over a line with seven bits": "Den anden ende kan ikke modtage filen over en linje med syv bit",
+  "the other end cannot send the file over a line with seven bits": "Den anden ende kan ikke sende filen over en linje med syv bit",
 };
-let lang = "da";
+let lang = "da", system = "en";
+/** What to use for "system", as the core has found it. */
+export const setSystemLanguage = (l: string) => { system = l; };
 export const locale = () => (lang === "da" ? "da-DK" : "en-GB");
-export const setLanguage = (l: string) => { lang = l; document.documentElement.lang = l; };
+export const setLanguage = (l: string) => { lang = l === "system" ? system : l; document.documentElement.lang = lang; };
 export function t(key: string, args: Record<string, string | number> = {}): string {
   let v = (lang === "da" && da[key]) || key;
   for (const k in args) v = v.replaceAll(`{${k}}`, () => String(args[k]));

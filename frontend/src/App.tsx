@@ -6,6 +6,7 @@ import { CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDi
 import { SettingsDialog } from "./settings";
 import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
+import { StartupDialog } from "./startup";
 import { ProxiesDialog } from "./proxies";
 import { endText, SchedulesDialog } from "./schedules";
 import { LockDialog } from "./lock";
@@ -30,7 +31,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
-type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "proxies" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -188,33 +189,39 @@ export function App({ initial }: { initial: Preferences }) {
     term.el.setAttribute("aria-label", title);
     return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "" };
   };
-  const addTab = (p: Pane) => {
+  const addTab = (p: Pane, front = true) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
     setTabs((all) => [...all, { id: p.id, layout: { pane: p.id }, focus: p.id }]);
-    setCurrent(p.id);
+    setCurrent((c) => (front ? p.id : c || p.id));
   };
   // The tabs of the last run come back, but nothing that was typed in them.
   const [restored, setRestored] = useState(false);
-  const revive = (json: string, connect: boolean) => {
+  const revive = (json: string, connect: (spec: Spec) => boolean) => {
     const s = readLayout(json, uid);
-    const made = Object.fromEntries(Object.entries(s.panes).map(([id, p]) => [id, create(p.spec, p.title, p.detail, p.plain, id, !connect)]));
+    const made = Object.fromEntries(Object.entries(s.panes).map(([id, p]) => [id, create(p.spec, p.title, p.detail, p.plain, id, !connect(p.spec))]));
     setPanes((all) => ({ ...made, ...all }));
     return s;
   };
   const openLayout = (json: string, connect: boolean) => {
-    const s = revive(json, connect);
+    const s = revive(json, () => connect);
     if (!s.tabs.length) return;
     setTabs((all) => [...all, ...s.tabs]);
     setCurrent(s.current);
   };
   const layoutNow = () => saveLayout({ current, tabs, panes: Object.fromEntries(Object.values(panes).map((p) => [p.id, { ...p, spec: p.term.spec }])) });
   useEffect(() => {
-    api.takeLayout().then((json) => {
-      if (!json) return;
-      const s = revive(json, live.current.prefs.restore === "connect");
-      if (!s.tabs.length) return;
-      setTabs((all) => [...s.tabs, ...all]);
-      setCurrent((c) => c || s.current);
+    api.takeLayout().then(({ layout: json, sessions: begin, error }) => {
+      if (error) say(terr(error), true);
+      // One that is among the tabs is connected there, and not opened again.
+      const left = new Map(begin.map((i) => [i.id, i]));
+      if (json) {
+        const s = revive(json, (spec) => ("sessionId" in spec && left.delete(spec.sessionId)) || live.current.prefs.restore === "connect");
+        if (s.tabs.length) {
+          setTabs((all) => [...s.tabs, ...all]);
+          setCurrent((c) => c || s.current);
+        }
+      }
+      for (const i of left.values()) addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)), false);
     }).catch(fail).finally(() => { setRestored(true); });
   }, []);
   const stored = useRef("");
@@ -442,7 +449,7 @@ export function App({ initial }: { initial: Preferences }) {
         return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
       }
       case "new-session": return setDialog({ k: "session", v: newSession("") });
-      case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "schedules": case "settings": return setDialog({ k: a });
+      case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "schedules": case "startup": case "settings": return setDialog({ k: a });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
       case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
@@ -673,6 +680,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
+      {dialog?.k === "startup" && <StartupDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "proxies" && <ProxiesDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "schedules" && <SchedulesDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}

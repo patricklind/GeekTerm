@@ -24,6 +24,7 @@ type Raw struct {
 	shut bool
 	wake func() bool
 
+	bye   []byte     // what stops the transfer, if it is not the usual
 	stuck chan error // a write that did not end when it was stopped
 }
 
@@ -98,6 +99,10 @@ func (r *Raw) Unread(b []byte) {
 	r.buf = slices.Concat(b, r.buf)
 }
 
+// Parting keeps what to say if the transfer is stopped. Only the one that uses
+// the line calls it.
+func (r *Raw) Parting(b []byte) { r.bye = b }
+
 // Write sends in small pieces, so that little is sent after it was stopped.
 func (r *Raw) Write(b []byte) error {
 	for len(b) > 0 {
@@ -132,6 +137,10 @@ func (r *Raw) abort() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if r.bye != nil {
+			_, _ = t.conn.Write(r.bye)
+			return
+		}
 		modem.Abort(plainWriter{t.conn})
 	}()
 	select {

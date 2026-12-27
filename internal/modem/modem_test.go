@@ -116,7 +116,7 @@ func TestTransfers(t *testing.T) {
 	for i := range all {
 		all[i] = byte(i)
 	}
-	for _, protocol := range []string{X, XK, Y, Z} {
+	for _, protocol := range []string{X, XK, Y, Z, K, K7} {
 		for _, body := range [][]byte{nil, []byte("x"), all[:128], all[:1024], all, noise(1, 100_001)} {
 			t.Run(fmt.Sprint(protocol, len(body)), func(t *testing.T) {
 				got, sent, received := move(t, protocol, []File{file("run æ.cfg", body)}, nil, nil)
@@ -142,7 +142,7 @@ func TestTransfers(t *testing.T) {
 }
 
 func TestSeveralFiles(t *testing.T) {
-	for _, protocol := range []string{Y, Z} {
+	for _, protocol := range []string{Y, Z, K, K7} {
 		got, sent, received := move(t, protocol, []File{file("a", []byte("one")), file(strings.Repeat("long", 60), nil), file("c", noise(3, 5000))}, nil, nil)
 		if sent != nil || received != nil || len(got) != 3 || got[0].String() != "one" || got[2].Len() != 5000 || !got[2].done {
 			t.Fatal(protocol, sent, received, len(got))
@@ -156,7 +156,7 @@ func TestSeveralFiles(t *testing.T) {
 // Damage must never go unnoticed, and is repaired when there is not too much.
 func TestNoisyLine(t *testing.T) {
 	body := noise(7, 60_000)
-	for _, protocol := range []string{X, XK, Y, Z} {
+	for _, protocol := range []string{X, XK, Y, Z, K, K7} {
 		for seed := range uint64(25) {
 			noisy := func(r *rand.Rand, b []byte) []byte {
 				switch r.IntN(25) {
@@ -178,7 +178,7 @@ func TestNoisyLine(t *testing.T) {
 			ra, rb := rand.New(rand.NewPCG(seed, 2)), rand.New(rand.NewPCG(seed, 3))
 			hurt := func(b []byte) []byte { return noisy(ra, b) }
 			back := func(b []byte) []byte { return noisy(rb, b) }
-			if protocol != Z && protocol != Y {
+			if protocol == X || protocol == XK {
 				back = nil
 			}
 			got, sent, received := move(t, protocol, []File{file("f", body)}, hurt, back)
@@ -190,7 +190,7 @@ func TestNoisyLine(t *testing.T) {
 					t.Fatal("left open")
 				}
 			}
-			if protocol == Z && (sent != nil || received != nil) {
+			if protocol != X && protocol != XK && protocol != Y && (sent != nil || received != nil) {
 				t.Error(protocol, seed, sent, received)
 			}
 		}
@@ -237,7 +237,7 @@ func TestRemoteCommandIsRefused(t *testing.T) {
 }
 
 func TestCancelledAndSilent(t *testing.T) {
-	for _, p := range []string{X, Y, Z} {
+	for _, p := range []string{X, Y, Z, K, K7} {
 		for _, up := range []bool{false, true} {
 			do := func(l Line) error {
 				if up {
@@ -245,7 +245,11 @@ func TestCancelledAndSilent(t *testing.T) {
 				}
 				return Receive(l, p, "a", func(Offer) (Sink, error) { return &taken{}, nil }, quiet)
 			}
-			if _, err := talk(t, strings.Repeat("\x18", 10), do); !errors.Is(err, ErrCancelled) {
+			cancel := strings.Repeat("\x18", 10)
+			if p == K || p == K7 {
+				cancel = string(kpack('E', 0, nil, 1)) + "\r"
+			}
+			if _, err := talk(t, cancel, do); !errors.Is(err, ErrCancelled) {
 				t.Error(p, up, err)
 			}
 			if _, err := talk(t, "Copy starts. Send now\r\n", do); !errors.Is(err, ErrSilent) {
@@ -352,7 +356,7 @@ func FuzzReceive(f *testing.F) {
 	f.Add([]byte("**\x18B00000000000000\r\n"), byte(3))
 	f.Add([]byte("\x01\x00\xff"), byte(2))
 	f.Fuzz(func(t *testing.T, b []byte, p byte) {
-		protocol := []string{X, XK, Y, Z}[p%4]
+		protocol := []string{X, XK, Y, Z, K, K7}[p%6]
 		if len(b) == 0 {
 			return
 		}

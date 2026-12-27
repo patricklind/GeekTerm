@@ -20,7 +20,7 @@
 | `internal/configs` | Reads, encrypts, keeps and compares the configurations of equipment, through `terminal.Tap` |
 | `internal/script` | Runs the user's scripts (Starlark) in connected terminals, through `terminal.Tap` |
 | `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time, which can go on in a new terminal to the same server |
-| `internal/modem` | Xmodem, Ymodem and Zmodem over any line; it knows nothing about terminals or files |
+| `internal/modem` | Xmodem, Ymodem, Zmodem and Kermit over any line; it knows nothing about terminals or files |
 | `internal/tftp` | The TFTP server |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |

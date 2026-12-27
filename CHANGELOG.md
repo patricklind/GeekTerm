@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sessions that open and connect by themselves each time GeekTerm starts, in the order you choose, besides the tabs that come back. Choose them with a right click on a session, or under Settings > General.
+- Files with Kermit, in both directions, for equipment that has nothing newer, and a slower kind for lines that only carry seven bits.
+- The language follows the computer: Danish or English, whichever comes first in its list, and otherwise English. A language that was chosen before is kept.
 - Configurations of network equipment can be read by the clock, under Terminal > Scheduled Reading: choose the days, a time, and a folder or some sessions. It runs while GeekTerm is open and not locked. GeekTerm connects by itself, only reads, never answers a question, and tells what changed and what failed.
 - Proxies with a name, under File > Proxies. One can be used by any number of sessions and folders, and is changed in one place.
 - Host keys can be imported from a `known_hosts` file and exported to one. You see each server and its fingerprint first. A key that differs from the one you have is only replaced if you tick that server, and a revoked key never comes back.
