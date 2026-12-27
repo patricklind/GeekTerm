@@ -97,6 +97,19 @@ function LogSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective
   </>;
 }
 
+/** What the equipment is, for saving its configuration. */
+function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const [kinds, setKinds] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { api.equipment().then(setKinds, () => {}); }, []);
+  const name = (id?: string) => kinds.find((k) => k.id === id)?.name ?? id;
+  return <>
+    <Row k="deviceKind" label={t("Kind of equipment")} hint={t("Decides how the configuration is read. GeekTerm finds out by asking for the version if nothing is chosen.")}>
+      <select value={s.deviceKind ?? "$inherit"} onChange={(e) => set({ deviceKind: e.target.value === "$inherit" ? undefined : e.target.value })}>
+        <option value="$inherit">{inheritedText(inh, "deviceKind", inh?.deviceKind ? name(inh.deviceKind) : t("Find out"))}</option><option value="">{t("Find out")}</option>{s.deviceKind && !name(s.deviceKind) && <option value={s.deviceKind}>{s.deviceKind}</option>}{kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Row>
+    <Row k="configCommand" label={t("Command that shows the configuration")} hint={t("Only if the usual one does not fit. It is sent as it is written.")}><input className="mono" maxLength={256} value={s.configCommand ?? ""} placeholder={inh?.configCommand || "show running-config"} onChange={(e) => set({ configCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+  </>;
+}
+
 function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settings; set: Setter; inh: Effective | null }) {
   return <>
     <Row k="lineDelayMs" label={t("Pause after each pasted line (ms)")}><input type="number" min={0} max={60000} value={s.lineDelayMs ?? ""} placeholder={inheritedText(inh, "lineDelayMs")} onChange={(e) => set({ lineDelayMs: num(e.target.value) })} /></Row>
@@ -201,7 +214,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.configCommand, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
   return <>
@@ -222,6 +235,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
+        {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
       <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
       <div data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
@@ -243,7 +257,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   </>;
 }
 
-const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const;
+const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "configCommand"] as const;
 /** Settings that are out of the way until they are wanted; open when some are set. */
 function Fold({ name, s, keys, open, children }: { name: string; s?: Settings; keys?: readonly (keyof Settings)[]; open?: boolean; children: ReactNode }) {
   const n = s && keys ? keys.filter((k) => s[k] !== undefined).length : 0;
@@ -264,6 +278,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
     </Modal>
   );
@@ -292,6 +307,7 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
         <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
         <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
         <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>
+        <Fold name={t("Equipment")}><DeviceSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Pasting and anti-idle")}><InputSettings s={s} set={set} inh={MIXED} /></Fold>
       </Several.Provider>
     </Modal>

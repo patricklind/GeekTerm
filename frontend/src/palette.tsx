@@ -7,7 +7,7 @@ import { t } from "./i18n";
 import { matches } from "./logic";
 import { Modal } from "./ui";
 
-const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["key-map", "Keys"], ["new-folder", "New folder"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
+const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["configs", "Configurations"], ["key-map", "Keys"], ["new-folder", "New folder"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
   ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"]];
 interface Entry { id: string; kind: string; name: string; detail: string; run: () => void }
 const FIRST = 8, MOST = 20; // terminals before anything is typed; and of each kind

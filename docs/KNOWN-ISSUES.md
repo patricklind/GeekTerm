@@ -27,6 +27,10 @@
 - Telnet and raw TCP are not encrypted. An automatic login over them can be read on the network.
 - The steps of an automatic login stop if the equipment keeps writing, such as log messages without a pause. They have been tried with simulated equipment only.
 - On Windows the answers to `--help` and mistakes on the command line are shown in a message box, and opening from the command line has not been tried there.
+- Reading configurations has been tried with simulated equipment only. On NX-OS and Aruba there is no fixed last line, so a configuration that is cut off in the middle can be saved. See [CONFIGURATIONS.md](CONFIGURATIONS.md) for changes that cannot be seen.
+- Saved configurations can only be opened with the key in the keychain of the computer that saved them, also from a backup of the database.
+- Configurations are saved when the user asks, not by the clock.
+- A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.
 - Screen readers are not told how many rows the session list has.

@@ -17,6 +17,7 @@
 | `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/keys` | SSH key files: reading OpenSSH and PuTTY formats, certificates, making and saving keys, putting a public key on a server |
+| `internal/configs` | Reads, encrypts, keeps and compares the configurations of equipment, through `terminal.Tap` |
 | `internal/script` | Runs the user's scripts (Starlark) in connected terminals, through `terminal.Tap` |
 | `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |

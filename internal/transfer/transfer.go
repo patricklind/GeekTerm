@@ -45,6 +45,7 @@ const (
 	NoRoute     = "route"         // sessions whose jump host is missing
 	NoSecret    = "secret"        // a column with passwords
 	NoSteps     = "loginSteps"    // would be sent to the equipment
+	NoConfig    = "configCommand" // a command for reading the configuration
 	NoIdle      = "antiIdle"      // text that would be sent by itself
 	NoRemote    = "remoteCommand" // would be run on the server
 	NoRow       = "invalid"
@@ -214,6 +215,10 @@ func (p *Plan) quiet(name string, s *sessions.Settings) {
 		p.left(NoIdle, name, text)
 	}
 	s.AntiIdleSec, s.AntiIdleText = nil, nil
+	if s.ConfigCommand != nil && *s.ConfigCommand != "" {
+		p.left(NoConfig, name, *s.ConfigCommand)
+	}
+	s.ConfigCommand = nil
 }
 
 // tell lists settings that come along and that a person may want to know of.

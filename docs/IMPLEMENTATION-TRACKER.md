@@ -39,7 +39,8 @@
 - [x] Settings window with search, preview, colour schemes and values for all sessions
 - [x] Simpler interface after a review of usability, design and accessibility
 - [x] Script engine corrected after a security review (21 findings)
-- [ ] Script recorder
+- [x] Script recorder
+- [x] Saved configurations: read, encrypted versions, comparison, search
 - [ ] Keys per session, and keys that run a script or a program
 - [ ] Session lock
 

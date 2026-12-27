@@ -27,6 +27,7 @@ export function useRuns(): [Run[], () => void] {
 
 const EXAMPLE = `# ${"show version"}\nout = run("show version")\nprint(out)\nsave(session.name + "_" + now() + ".txt", out)\n`;
 const none: Script = { id: "", name: "", source: "" };
+let taping = ""; // the terminal that is being recorded
 // What is being written is kept while the panel is closed.
 let kept: { at: Script; name: string; source: string } | null = null;
 
@@ -37,6 +38,8 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
   const titles = useRef<Record<string, string>>({});
   for (const x of terms) titles.current[x.run] = x.title;
   const dirty = name !== at.name || source !== (at.id ? at.source : EXAMPLE);
+  const [tape, setTape] = useState(taping);
+  const record = (on: string) => { taping = on; setTape(on); };
   const state = useRef({ at, name, source });
   state.current = { at, name, source };
   const load = () => api.scripts().then((l) => { setList(l); return l; });
@@ -86,6 +89,16 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
     e.preventDefault();
     document.execCommand("insertText", false, "\n" + indent);
   };
+  const begin = () => guard(async () => { await api.recordScript(now); record(now); started(); });
+  const finish = () => guard(async () => {
+    const id = tape;
+    record("");
+    const got = await api.stopRecording(id);
+    if (!got) return setErr(t("Nothing was recorded."));
+    const use = () => { setAt(none); setName(""); setSource(got); };
+    if (dirty) setAsk({ title: t("Discard the changes to the script?"), submit: t("Discard"), danger: true, body: t("The recording takes its place."), run: use });
+    else use();
+  });
   const live = runs.filter((r) => r.state === "running");
   const states = { running: t("Running"), done: t("Finished"), failed: t("Failed"), stopped: t("Stopped") };
   const help: [string, string][] = [['run("show version", timeout=60)', t("sends a command, turns the pages and gives the answer")], ['send("conf t\\n")', t("types a text; {n} is Enter", { n: "\\n" })], ['wait(["#", ">"], timeout=30)', t("waits for one of the texts; gives None if it does not come")],
@@ -96,6 +109,8 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
       <div className="where"><select aria-label={t("Script")} value={at.id} onChange={(e) => pick(e.target.value)}><option value="">{t("New script")}</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         <button disabled={!at.id} onClick={() => setAsk({ title: t("Delete the script “{name}”?", { name: at.name }), submit: t("Delete"), danger: true, body: t("This cannot be undone."), run: async () => { await api.deleteScript(at.id); open(none); await load(); } })}>{t("Delete")}</button></div>
       <div className="where"><input aria-label={t("Name")} placeholder={t("Name")} maxLength={64} value={name} spellCheck={false} onChange={(e) => setName(e.target.value)} /><button disabled={!dirty || !name.trim() || busy} onClick={() => void guard(async () => { await save(); })}>{t("Save")}</button></div>
+      <div className="acts">{tape ? <><b className="rec" role="status">● {t("Recording {name}", { name: titles.current[tape] ?? "" })}</b><button className="primary" disabled={busy} onClick={() => void finish()}>{t("Stop recording")}</button></>
+        : <button disabled={!now || busy} title={t("Do it once in the terminal, and get a script that does the same. Passwords are not recorded, but what you write in a command is.")} onClick={() => void begin()}>{t("Record")}</button>}</div>
       <textarea data-area="" className="mono" aria-label={t("Script")} value={source} spellCheck={false} autoCapitalize="off" onKeyDown={tab} onChange={(e) => setSource(e.target.value)} />
       {err && <p className="error" role="alert">{err.split("\n").map((l, i) => <span key={i}>{l}<br /></span>)}</p>}
       <div className="where"><select aria-label={t("Run in")} value={every ? "all" : ""} onChange={(e) => setEvery(e.target.value === "all")}><option value="">{t("This terminal")}</option><option value="all">{t("All connected terminals ({n})", { n: terms.length })}</option></select>

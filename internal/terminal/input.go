@@ -72,6 +72,9 @@ func (t *term) typed(b []byte) {
 		t.tap.drop()
 	}
 	t.lastInput = time.Now()
+	if t.rec != nil {
+		t.rec.typed(b, t.out.text())
+	}
 	for _, c := range b {
 		switch c {
 		case '\r', '\n', 3, 4, 21: // Enter, Ctrl+C, Ctrl+D, Ctrl+U

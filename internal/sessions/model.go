@@ -61,6 +61,11 @@ type Settings struct {
 	AntiIdleSec  *int    `json:"antiIdleSec,omitempty"`
 	AntiIdleText *string `json:"antiIdleText,omitempty"`
 
+	// The kind of equipment, and a command of the user's own that shows its
+	// configuration; see the package configs.
+	DeviceKind    *string `json:"deviceKind,omitempty"`
+	ConfigCommand *string `json:"configCommand,omitempty"`
+
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
 	// must be decided for each session.
@@ -135,6 +140,8 @@ type Effective struct {
 	PastePrompt       string            `json:"pastePrompt"`
 	AntiIdleSec       int               `json:"antiIdleSec"`
 	AntiIdleText      string            `json:"antiIdleText"`
+	DeviceKind        string            `json:"deviceKind"`
+	ConfigCommand     string            `json:"configCommand"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -181,6 +188,8 @@ func resolve(layers []layer) Effective {
 	pick(&e.PastePrompt, e.Origin, "pastePrompt", layers, func(s *Settings) *string { return s.PastePrompt })
 	pick(&e.AntiIdleSec, e.Origin, "antiIdleSec", layers, func(s *Settings) *int { return s.AntiIdleSec })
 	pick(&e.AntiIdleText, e.Origin, "antiIdleText", layers, func(s *Settings) *string { return s.AntiIdleText })
+	pick(&e.DeviceKind, e.Origin, "deviceKind", layers, func(s *Settings) *string { return s.DeviceKind })
+	pick(&e.ConfigCommand, e.Origin, "configCommand", layers, func(s *Settings) *string { return s.ConfigCommand })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -206,6 +215,9 @@ func (s Settings) Common() Settings {
 }
 
 func (s *Settings) Check() error { return s.validate() }
+
+// A kind that a newer version knows is kept, and looked for when it is used.
+var deviceKind = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
 
 func cleanText(label, s string, max int) error {
 	if len(s) > max {
@@ -268,6 +280,17 @@ func (s *Settings) validate() error {
 			}
 		}
 	}
+	if s.DeviceKind != nil && !deviceKind.MatchString(*s.DeviceKind) {
+		return errors.New("unknown kind of equipment")
+	}
+	if s.ConfigCommand != nil {
+		if err := cleanText("command", *s.ConfigCommand, 256); err != nil {
+			return err
+		}
+		if strings.ContainsAny(*s.ConfigCommand, "\n\t") {
+			return errors.New("the command must be one line")
+		}
+	}
 	for _, x := range []struct {
 		v   *int
 		max int
@@ -309,7 +332,8 @@ func (s *Settings) validate() error {
 // console keeps the settings that do not need a network.
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
-		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText}
+		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

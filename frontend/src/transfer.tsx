@@ -14,6 +14,7 @@ const why = (what: string): string => ({
   option: t("Settings that GeekTerm does not have."),
   key: t("Key files that are missing, or more than one for the same host."),
   login: t("Credential profiles that do not exist here."),
+  configCommand: t("A command for reading the configuration. Write it yourself."),
   antiIdle: t("Text sent when nothing is typed. Turn it on yourself."),
   remoteCommand: t("Commands to run instead of a shell. Add them yourself."),
   loginSteps: t("Automatic login. Add the steps yourself."),

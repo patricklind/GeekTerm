@@ -224,3 +224,8 @@ func createLog(path string, more bool) (*os.File, error) {
 		name = fmt.Sprintf("%s_%d%s", base, i, ext)
 	}
 }
+
+// FileName makes a name that is safe for a file on every system.
+func FileName(s string) string {
+	return strings.TrimSuffix(logName("{name}", map[string]string{"name": s}), ".log")
+}

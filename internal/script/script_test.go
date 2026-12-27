@@ -100,6 +100,13 @@ func TestMistakes(t *testing.T) {
 	}
 }
 
+// What a recording looks like must be a script that can run.
+func TestRecordedScript(t *testing.T) {
+	if err := Check("send(\"copy run start\\n\")\nif wait(\"Name [x]?\") == None:\n    fail(\"no question: Name [x]?\")\nsend(\"\\x03\")\n# end\n"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestStop(t *testing.T) {
 	for _, src := range []string{"while True:\n    sleep(0.001)", "sleep(60)"} {
 		ctx, cancel := context.WithCancelCause(context.Background())

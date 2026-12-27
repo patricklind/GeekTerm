@@ -9,7 +9,7 @@ Updated 2026-12-27, version 0.1.0.
 | 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, serial (no hardware test yet), proxies, highlighting, commands, keys, scratchpad, restored and named layouts, reconnection, import and export, automatic login, opening from the command line built; the rest not started |
 | 3 | Credential providers | 1Password, Bitwarden, KeePassXC, HashiCorp Vault, keychain, agent, SSH key tools and certificates built. The password managers are tested with simulated CLIs only |
 | 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
-| 5 | Scripting, automation, file transfer, configuration management | SFTP and SCP built; scripts built, tested with simulated equipment; configuration management not started |
+| 5 | Scripting, automation, file transfer, configuration management | SFTP and SCP built; scripts built, tested with simulated equipment; saved configurations with comparison and search built, tested with simulated equipment; pushing configurations not started |
 | 6 | Plugins, themes, migration, optional AI | Not started |
 | 7 | Remaining features, performance, security testing | Not started |
 | 8 | Signed installers, releases | Unsigned packages; a `v*` tag makes a draft release; done for 0.1.0, whose checksums and Mac signature were checked |
