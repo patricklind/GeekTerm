@@ -64,6 +64,9 @@ var (
 	ErrCancelled = errors.New("the other end cancelled the transfer")
 	// ErrSkipped names files that the receiver did not take. The rest have been sent.
 	ErrSkipped = errors.New("the other end did not want these files; it may have them already")
+	// ErrUnsaid is for a file that is sent, and taken packet by packet, when
+	// the other end did not say that it was done.
+	ErrUnsaid  = errors.New("all of the file was sent, but the other end did not confirm the end of it; check the file")
 	errGarbled = errors.New("too many errors on the line")
 	errBad     = errors.New("damaged")
 	errStep    = errors.New("the two ends have lost each other")
@@ -130,7 +133,7 @@ func Abort(line Line) {
 // Told reports whether what comes after err is the other end's own words, to
 // be shown. While ZMODEM sends, it may be an echo of the file.
 func Told(err error, protocol string, up bool) bool {
-	return errors.Is(err, ErrSkipped) || errors.Is(err, ErrCancelled) && !(up && protocol == Z)
+	return errors.Is(err, ErrSkipped) || errors.Is(err, ErrUnsaid) || errors.Is(err, ErrCancelled) && !(up && protocol == Z)
 }
 
 // giveBack leaves out what only was a part of the protocol.
@@ -463,7 +466,77 @@ func (l *link) blocks(f File, crc, big bool) error {
 		num, done = num+1, done+int64(got)
 		l.tell(f.Name, done, f.Size)
 	}
-	return l.answered([]byte{eot}, false)
+	return l.finish()
+}
+
+// finish tells the receiver that the file has ended. It has taken all of it by
+// then, and may leave before its last answer is on its way: rz does. What
+// comes is then a shell's prompt, and to a shell the same byte means that the
+// user logs out, so it is not sent again to anyone who writes text.
+func (l *link) finish() error {
+	const quiet = 3 * time.Second
+	for range maxTries {
+		if err := l.clear(); err != nil {
+			return err
+		}
+		if err := l.line.Write([]byte{eot}); err != nil {
+			return err
+		}
+		var text []byte
+		letters := 0
+		for sent, last := time.Now(), time.Now().Add(15*time.Second); ; {
+			until := last
+			if letters > 1 {
+				if q := time.Now().Add(quiet); q.Before(last) {
+					until = q
+				}
+			}
+			c, err := l.before(until)
+			if errors.Is(err, ErrSilent) {
+				break
+			} else if err != nil {
+				return err
+			}
+			if c == ack && letters < 2 {
+				return nil
+			} else if c == ack {
+				l.in = append(text, l.in...)
+				return nil
+			}
+			if c == nak { // it still listens, whatever it wrote
+				letters = 0
+				break
+			} else if c == can {
+				if next, err := l.byte(time.Second); err == nil && next == can {
+					l.in = append(text, bytes.TrimLeft(l.in, "\x18\b")...)
+					return ErrCancelled
+				} else if err == nil {
+					l.in = append([]byte{next}, l.in...)
+				}
+				continue
+			} else if c == 'C' && letters == 0 && time.Since(sent) > 2*time.Second {
+				// Asked again, unless it begins a word.
+				next, err := l.byte(100 * time.Millisecond)
+				if errors.Is(err, ErrSilent) {
+					break
+				} else if err != nil {
+					return err
+				}
+				l.in = append([]byte{next}, l.in...)
+			}
+			if c >= ' ' && c < 0x7f {
+				letters++
+			}
+			if letters > 0 {
+				text = append(text, c)
+			}
+		}
+		if letters > 1 {
+			l.in = append(text, l.in...) // for the screen
+			return ErrUnsaid
+		}
+	}
+	return errGarbled
 }
 
 const forUser = 60 * time.Second // to start the other end
@@ -518,10 +591,13 @@ func parseAbout(b []byte) Offer {
 }
 
 func (l *link) ysend(files []File) error {
-	wait := forUser
+	wait, unsaid := forUser, false
 	for i := 0; ; i++ {
 		if i == len(files) {
-			return l.yend()
+			if err := l.yend(); err != nil || !unsaid {
+				return err
+			}
+			return ErrUnsaid
 		}
 		crc, err := l.ready(wait)
 		if err != nil {
@@ -545,8 +621,13 @@ func (l *link) ysend(files []File) error {
 		if crc, err = l.ready(wait); err != nil {
 			return err
 		}
-		if err := l.blocks(f, crc, true); err != nil {
+		// If more are to be sent, the receiver tells by asking for the next.
+		if err := l.blocks(f, crc, true); errors.Is(err, ErrUnsaid) {
+			unsaid = true
+		} else if err != nil {
 			return err
+		} else {
+			unsaid = false
 		}
 	}
 }

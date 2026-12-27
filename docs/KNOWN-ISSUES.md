@@ -39,7 +39,11 @@
 - On Windows the answers to `--help` and mistakes on the command line are shown in a message box, and opening from the command line has not been tried there.
 - Reading configurations has been tried with simulated equipment only. On NX-OS and Aruba there is no fixed last line, so a configuration that is cut off in the middle can be saved. See [CONFIGURATIONS.md](CONFIGURATIONS.md) for changes that cannot be seen.
 - Saved configurations can only be opened with the key in the keychain of the computer that saved them, also from a backup of the database.
-- Configurations are saved when the user asks, not by the clock.
+- Scheduled reading needs GeekTerm to be open and not locked. There is no service in the background.
+- Equipment that needs `enable` or another step after the login can only be read by the clock if automatic login of the session does that step.
+- Host keys whose names are scrambled (`HashKnownHosts`), patterns and certificate authorities are not imported. Names for other servers on the same line are.
+- After Xmodem and Ymodem, GeekTerm may say that the end was not confirmed although the file is whole. `rz` sometimes leaves before its last answer arrives.
+- A scheduled reading that fails, for example since a VPN is not connected, is not tried again until the next time.
 - A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.

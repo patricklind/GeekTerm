@@ -31,6 +31,7 @@ type auto struct {
 	seen   []byte    // since the last answer
 	at     time.Time // of the last output
 	secret time.Time // when a password was sent
+	failed error     // why it stopped before the end
 }
 
 func (a *auto) see(b []byte) {
@@ -91,7 +92,7 @@ func (t *term) login(steps []sessions.LoginStep) {
 				break
 			}
 			if time.Since(from) > t.promptWait {
-				t.Notice("The automatic login stopped. This did not appear: " + s.Wait)
+				t.stopLogin(a, errors.New("This did not appear: "+s.Wait), ". ")
 				return
 			}
 			select {
@@ -102,11 +103,18 @@ func (t *term) login(steps []sessions.LoginStep) {
 		}
 		if err := t.answer(a, s); err != nil {
 			if a.ctx.Err() == nil {
-				t.Notice("The automatic login stopped: " + err.Error())
+				t.stopLogin(a, err, ": ")
 			}
 			return
 		}
 	}
+}
+
+func (t *term) stopLogin(a *auto, err error, between string) {
+	t.mu.Lock()
+	a.failed = err
+	t.mu.Unlock()
+	t.Notice("The automatic login stopped" + between + err.Error())
 }
 
 func (t *term) answer(a *auto, s sessions.LoginStep) error {

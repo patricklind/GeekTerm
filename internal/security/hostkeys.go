@@ -33,15 +33,26 @@ type HostKeys struct {
 	mu       sync.Mutex
 }
 
-func (h *HostKeys) check(file, addr string, remote net.Addr, key ssh.PublicKey) (Verdict, []string, error) {
-	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		return Unknown, nil, nil
+// open reads the files, GeekTerm's own first.
+func (h *HostKeys) open() (out []ssh.HostKeyCallback, err error) {
+	for _, f := range append([]string{h.Path}, h.ReadOnly...) {
+		if _, err := os.Stat(f); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		cb, err := knownhosts.New(f)
+		if err != nil {
+			if f != h.Path {
+				continue // an unreadable OpenSSH file must not grant or block trust
+			}
+			return nil, fmt.Errorf("read %s: %w", f, err)
+		}
+		out = append(out, cb)
 	}
-	cb, err := knownhosts.New(file)
-	if err != nil {
-		return Unknown, nil, fmt.Errorf("read %s: %w", file, err)
-	}
-	err = cb(addr, remote, key)
+	return out, nil
+}
+
+func ask(cb ssh.HostKeyCallback, addr string, key ssh.PublicKey) (Verdict, []string, error) {
+	err := cb(addr, noAddr, key)
 	var ke *knownhosts.KeyError
 	var re *knownhosts.RevokedError
 	switch {
@@ -70,13 +81,18 @@ var noAddr net.Addr = &net.TCPAddr{IP: net.IPv4zero}
 func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	files, err := h.open()
+	if err != nil {
+		return Unknown, nil, err
+	}
+	return judge(files, addr, key)
+}
+
+func judge(files []ssh.HostKeyCallback, addr string, key ssh.PublicKey) (Verdict, []string, error) {
 	verdict, recorded := Unknown, []string(nil)
-	for _, f := range append([]string{h.Path}, h.ReadOnly...) {
-		v, old, err := h.check(f, addr, noAddr, key)
+	for _, cb := range files {
+		v, old, err := ask(cb, addr, key)
 		if err != nil {
-			if f != h.Path {
-				continue // an unreadable OpenSSH file must not grant or block trust
-			}
 			return Unknown, nil, err
 		}
 		if v == Revoked {
@@ -122,23 +138,30 @@ func (h *HostKeys) Prefer(addr string, algs []string) []string {
 
 // Trust records key for addr, replacing whatever GeekTerm had recorded.
 func (h *HostKeys) Trust(addr string, key ssh.PublicKey) error {
-	// These have a meaning in known_hosts and could make the entry match more.
-	if addr == "" || strings.ContainsAny(addr, " \t\r\n,*?!|#@") {
+	if !plainHost(addr) {
 		return fmt.Errorf("%q cannot be recorded as a host", addr)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.rewrite(addr, knownhosts.Line([]string{addr}, key))
+	return h.rewrite(map[string]bool{knownhosts.Normalize(addr): true}, knownhosts.Line([]string{addr}, key))
+}
+
+// plainHost refuses what has a meaning in known_hosts and could make the entry
+// match more.
+func plainHost(addr string) bool {
+	return addr != "" && !strings.ContainsAny(addr, " \t\r\n,*?!|#@")
 }
 
 // Forget removes GeekTerm's record for addr.
 func (h *HostKeys) Forget(addr string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.rewrite(addr, "")
+	return h.rewrite(map[string]bool{knownhosts.Normalize(addr): true})
 }
 
-func (h *HostKeys) rewrite(addr, add string) error {
+// rewrite removes the lines of some hosts, by their name in the file, and adds
+// others. A mark that a key is revoked is no such line, and stays.
+func (h *HostKeys) rewrite(drop map[string]bool, add ...string) error {
 	b, err := os.ReadFile(h.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -147,14 +170,16 @@ func (h *HostKeys) rewrite(addr, add string) error {
 	for l := range strings.Lines(string(b)) {
 		l = strings.TrimRight(l, "\r\n")
 		host, _, _ := strings.Cut(l, " ")
-		if l != "" && host != knownhosts.Normalize(addr) {
+		if l != "" && !drop[host] {
 			out = append(out, l)
 		}
 	}
-	if add != "" {
-		out = append(out, add)
-	}
-	body := strings.Join(out, "\n")
+	return h.replace(append(out, add...))
+}
+
+// replace writes the file so that a failure leaves the old one.
+func (h *HostKeys) replace(lines []string) error {
+	body := strings.Join(lines, "\n")
 	if body != "" {
 		body += "\n"
 	}
@@ -162,16 +187,32 @@ func (h *HostKeys) rewrite(addr, add string) error {
 		return err
 	}
 	tmp := h.Path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+	if err := writeSynced(tmp, body); err != nil {
+		return err
+	}
+	// One that cannot be read would stop every connection.
+	if _, err := knownhosts.New(tmp); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, h.Path)
+}
+
+// writeSynced also waits for the disk: a power cut must not lose the marks.
+func writeSynced(path, body string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(body)
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 type HostKeyEntry struct {
 	Host        string `json:"host"`
 	Type        string `json:"type"`
 	Fingerprint string `json:"fingerprint"`
+	Revoked     bool   `json:"revoked"` // the key is refused
 }
 
 // List returns the entries GeekTerm itself has recorded.
@@ -184,11 +225,11 @@ func (h *HostKeys) List() ([]HostKeyEntry, error) {
 	}
 	out := []HostKeyEntry{}
 	for len(b) > 0 {
-		_, hosts, key, _, rest, err := ssh.ParseKnownHosts(b)
+		mark, hosts, key, _, rest, err := ssh.ParseKnownHosts(b)
 		if err != nil {
 			break
 		}
-		out = append(out, HostKeyEntry{strings.Join(hosts, ","), key.Type(), ssh.FingerprintSHA256(key)})
+		out = append(out, HostKeyEntry{strings.Join(hosts, ","), key.Type(), ssh.FingerprintSHA256(key), mark == markRevoked})
 		b = rest
 	}
 	return out, nil

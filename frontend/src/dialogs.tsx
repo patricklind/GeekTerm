@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Folder, type HostKey, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Serial, type Session, type Settings } from "./api";
+import { api, message, type Effective, type Folder, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
 import { allSchemes, schemeName } from "./schemes";
 import { t } from "./i18n";
+import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
 import { folderPaths, parseQuick, type Quick } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
@@ -128,19 +129,20 @@ function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settin
   </>;
 }
 
-const PROXY = String.raw`(socks5|socks4|https?)://[^\s\/@?#]+/?`;
 function ProxySettings({ s, set, inh, profiles, note }: { note?: string; s: Settings; set: Setter; inh: Effective | null; profiles: Profile[] }) {
-  const mode = s.proxy === undefined ? "$inherit" : s.proxy === "" ? "" : "$set";
+  const [saved, setSaved] = useState<Proxy[]>([]);
+  useEffect(() => { api.proxies().then(setSaved, () => {}); }, []);
+  const known = isSaved(s.proxy), mode = s.proxy === undefined ? "$inherit" : s.proxy === "" || known ? s.proxy : "$set";
   return <>
-    <Row k="proxy" label={t("Proxy")} hint={mode === "$set" ? note : undefined}>
-      <select value={mode} onChange={(e) => { const v = e.target.value; set(v === "$inherit" ? { proxy: undefined, proxyCredentialId: undefined } : v === "" ? { proxy: "", proxyCredentialId: undefined } : { proxy: "socks5://" }); }}>
-        <option value="$inherit">{inheritedText(inh, "proxy")}</option><option value="">{t("None")}</option><option value="$set">{t("Use a proxy")}</option>
+    <Row k="proxy" label={t("Proxy")} hint={mode !== "$inherit" && mode !== "" ? note : undefined}>
+      <select value={mode} onChange={(e) => { const v = e.target.value; set({ proxy: v === "$inherit" ? undefined : v === "$set" ? "socks5://" : v, proxyCredentialId: undefined }); }}>
+        <option value="$inherit">{inheritedText(inh, "proxy", inh?.proxy ? proxyName(inh.proxy, saved) : "")}</option><option value="">{t("None")}</option>
+        {known && !saved.some((p) => proxyRef(p.id) === s.proxy) && <option value={s.proxy}>{proxyName(s.proxy!, saved)}</option>}
+        {saved.map((p) => <option key={p.id} value={proxyRef(p.id)}>{p.name} ({p.address})</option>)}<option value="$set">{t("Another address…")}</option>
       </select>
-      {mode === "$set" && <input className="mono" required pattern={PROXY} title="socks5://, socks4://, http://, https://" aria-label={t("Proxy address")} value={s.proxy} placeholder="socks5://proxy.example:1080" onChange={(e) => set({ proxy: e.target.value.trim().replace(/^\w+:/, (x) => x.toLowerCase()) || "socks5://" })} spellCheck={false} autoCapitalize="off" />}
+      {mode === "$set" && <AddressInput value={s.proxy!} set={(v) => set({ proxy: v || "socks5://" })} />}
     </Row>
-    {mode === "$set" && <Row label={t("Login to the proxy")} hint={/^https:/.test(s.proxy!) ? undefined : t("Only an https:// proxy encrypts the login.")}>
-      <select value={s.proxyCredentialId ?? ""} onChange={(e) => set({ proxyCredentialId: e.target.value || undefined })}><option value="">{t("Ask if needed")}</option>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-    </Row>}
+    {mode === "$set" && <LoginRow address={s.proxy!} value={s.proxyCredentialId ?? ""} set={(v) => set({ proxyCredentialId: v || undefined })} profiles={profiles} />}
   </>;
 }
 
@@ -465,25 +467,6 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
 }
 
 // ---- the rest ----
-export function HostKeysDialog({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<HostKey[] | null>(null), [drop, setDrop] = useState<HostKey | null>(null), [err, setErr] = useState("");
-  const load = () => api.hostKeys().then(setList, (e) => setErr(message(e)));
-  useEffect(() => { void load(); }, []);
-  if (drop) return (
-    <Modal key="drop" title={t("Forget the key of {host}?", { host: drop.host })} submit={t("Forget")} danger describe onClose={() => setDrop(null)} onSubmit={async () => { await api.forgetHostKey(drop.host); setDrop(null); await load(); }}>
-      <p>{t("The next connection asks you to compare the fingerprint again.")}</p>
-    </Modal>
-  );
-  return (
-    <Modal key="list" title={t("Host keys")} onClose={onClose} wide>
-      {err && <p className="error" role="alert">{err}</p>}
-      {list?.length === 0 && <p className="note">{t("No host keys saved")}</p>}
-      <ul className="list">{list?.map((k) => <li key={k.host + k.type}><span><b>{k.host}</b><small className="mono">{k.type} {k.fingerprint}</small></span><button type="button" aria-label={`${t("Forget")}: ${k.host}`} onClick={() => setDrop(k)}>{t("Forget")}</button></li>)}</ul>
-      <p className="note">{t("Keys in ~/.ssh/known_hosts are also used, but are not shown or changed here.")}</p>
-    </Modal>
-  );
-}
-
 export function QuickDialog({ onClose, onConnect }: { onClose: () => void; onConnect: (q: Quick) => void }) {
   const [v, setV] = useState("");
   const q = parseQuick(v);

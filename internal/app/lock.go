@@ -110,6 +110,7 @@ func (c *Core) LockApp() error {
 	g.locked = true
 	g.mu.Unlock()
 	if !was {
+		c.plans.halt(errLockedRun)
 		c.Lock()
 		changed(lockKey)
 	}

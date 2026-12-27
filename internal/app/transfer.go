@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/transfer"
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -55,6 +56,10 @@ func (s *SessionService) Import(ctx context.Context, id string, c transfer.Choic
 	if s.plan == nil || s.planID != id {
 		return 0, errors.New("another file has been read since; choose the file again")
 	}
+	var err error
+	if c.Proxies, err = setting[sessions.Proxy](ctx, s.c, "proxies"); err != nil {
+		return 0, err
+	}
 	n, err := s.plan.Apply(ctx, s.c.Sessions, s.c.Profiles, c)
 	if err != nil {
 		return 0, err
@@ -69,7 +74,11 @@ func (s *SessionService) Import(ctx context.Context, id string, c transfer.Choic
 // Export asks for a destination and writes a folder, or everything when
 // folderID is "". It returns the path, or "" when cancelled.
 func (s *SessionService) Export(ctx context.Context, folderID string) (string, error) {
-	b, _, err := transfer.Export(ctx, s.c.Sessions, s.c.Profiles, folderID)
+	proxies, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	if err != nil {
+		return "", err
+	}
+	b, _, err := transfer.Export(ctx, s.c.Sessions, s.c.Profiles, proxies, folderID)
 	if err != nil {
 		return "", err
 	}

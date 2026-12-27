@@ -46,6 +46,10 @@
 - [x] File transfers and TFTP corrected after a security review (11 findings) and a network review (17 findings)
 - [x] Tests against other programs in local containers (`make lab`)
 - [x] Own colour schemes, with import and export
+- [x] Named proxies
+- [x] Import and export of host keys
+- [x] Configurations by the clock
+- [x] Scheduled reading, host keys, proxies and Xmodem corrected after a review (9 findings)
 - [ ] Keys per session, and keys that run a script or a program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)

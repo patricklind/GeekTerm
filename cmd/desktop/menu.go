@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "schedules", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -98,6 +98,7 @@ func (d *desktop) menu() *application.Menu {
 	})
 	item(f, "SSH-nøgler…", "SSH Keys…", "", send("keys"))
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
+	item(f, "Proxyer…", "Proxies…", "", send("proxies"))
 	f.AddSeparator()
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
 	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
@@ -152,6 +153,7 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
 	item(t, "Scripts", "Scripts", "", send("scripts"))
 	item(t, "Konfigurationer", "Configurations", "", send("configs"))
+	item(t, "Planlagt hentning…", "Scheduled Reading…", "", send("schedules"))
 	item(t, "Vis mappe med filer fra scripts", "Show Folder with Script Files", "", func() { d.showFolder(d.core.Scripts.Dir()) })
 	item(t, "Tastaturgenveje…", "Keyboard Shortcuts…", "", send("key-map"))
 	item(t, "Fremhævning…", "Highlighting…", "", send("highlight"))

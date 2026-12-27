@@ -43,7 +43,7 @@ type ModemEvent struct {
 	Name     string   `json:"name"` // of the file on its way
 	Done     int64    `json:"done"`
 	Size     int64    `json:"size"`  // -1 when it is not known
-	State    string   `json:"state"` // running, done, failed, stopped
+	State    string   `json:"state"` // running, done (with an error, it is not confirmed), failed, stopped
 	Error    string   `json:"error"`
 	Saved    []string `json:"saved"` // names of the files that are whole
 	Folder   string   `json:"folder"`
@@ -231,13 +231,17 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 		if cause := context.Cause(tap.Context()); err != nil && cause != nil {
 			err = cause
 		}
+		note := ""
+		if errors.Is(err, modem.ErrUnsaid) {
+			err, note = nil, err.Error()
+		}
 		line.Close(err == nil || modem.Told(err, ev.Protocol, ev.Up))
 		tap.Close()
 		cancel(nil)
 		s.mu.Lock()
 		delete(s.runs, ev.ID)
 		s.mu.Unlock()
-		ev.State = "done"
+		ev.State, ev.Error = "done", note
 		if err == nil || !ev.Up {
 			for _, n := range names {
 				ev.Saved = append(ev.Saved, filepath.Base(n))

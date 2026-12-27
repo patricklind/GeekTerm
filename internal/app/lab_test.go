@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/connection"
+	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/files"
 	"github.com/geekterm/geekterm/internal/modem"
 	"github.com/geekterm/geekterm/internal/sessions"
@@ -542,5 +543,68 @@ func TestLabResume(t *testing.T) {
 				again.run("rm -rf " + far)
 			})
 		}
+	}
+}
+
+// A saved login, a server that is trusted, and nobody to answer.
+func TestLabUnattended(t *testing.T) {
+	x := newLab(t)
+	ref, err := NewCredentialService(x.c).StoreInKeychain(x.pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &credentials.Profile{Name: "lab", Username: "lab", PasswordRef: ref}
+	if err := x.c.Profiles.Save(x.ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	command := "cat /etc/passwd"
+	id := x.session("saved", sessions.ProtocolSSH, "127.0.0.1", 22022, func(s *sessions.Settings) {
+		s.CredentialID, s.ConfigCommand, s.Username = &p.ID, &command, nil
+	})
+	without := x.session("not saved", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
+	s := NewConfigService(x.c)
+	run := func() map[string]ScheduleResult {
+		t.Helper()
+		l, err := s.Schedules(x.ctx)
+		if err != nil || len(l) != 1 {
+			t.Fatal(l, err)
+		}
+		if err := s.RunSchedule(x.ctx, l[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if l, _ = s.Schedules(x.ctx); !l[0].Running {
+				out := map[string]ScheduleResult{}
+				for _, r := range l[0].Last.Results {
+					out[r.Name] = r
+				}
+				return out
+			}
+		}
+		t.Fatal("it did not end")
+		return nil
+	}
+	if err := s.SaveSchedule(x.ctx, Schedule{Name: "lab", At: "02:00", Days: []int{1}, Sessions: []string{id, without}}, Schedule{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(); !strings.Contains(r["saved"].Error, "not known yet") || !strings.Contains(r["not saved"].Error, "not known yet") {
+		t.Fatalf("a server that is not known: %+v", r)
+	}
+	if l, _ := x.c.HostKeys.List(); len(l) != 0 {
+		t.Fatal("it was trusted with nobody there")
+	}
+	x.open(x.jump) // the user compares the fingerprint
+	if r := run(); r["saved"].State != "first" || !strings.Contains(r["not saved"].Error, "login that is not saved") {
+		t.Fatalf("%+v", r)
+	}
+	if r := run(); r["saved"].State != "same" {
+		t.Fatalf("%+v", r)
+	}
+	v, err := s.Versions(x.ctx, id)
+	if err != nil || len(v) != 1 {
+		t.Fatal(v, err)
+	}
+	if text, err := s.Text(x.ctx, v[0].ID); err != nil || !strings.HasPrefix(text, "root:") || !strings.Contains(text, "\nlab:") {
+		t.Errorf("%q %v", text, err)
 	}
 }

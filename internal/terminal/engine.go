@@ -60,6 +60,8 @@ type Engine struct {
 	HostKeys *security.HostKeys
 	Audit    func(kind, detail string)
 	LogDir   func() string
+	// Proxy finds a saved proxy.
+	Proxy func(ctx context.Context, id string) (*sessions.Proxy, error)
 
 	NoDefaultKeys bool // tests
 
@@ -212,6 +214,7 @@ type term struct {
 	ssh   *ssh.Client
 
 	promptWait time.Duration
+	alone      *unattended // nil when there is a window
 }
 
 func size(cols, rows int) (int, int) {
@@ -223,6 +226,7 @@ func (e *Engine) Serve(s Stream) {
 	ctx, cancel := context.WithCancel(s.Context())
 	t := &term{e: e, s: s, ctx: ctx, cancel: cancel, replies: map[int]chan connection.Answer{}, resized: make(chan struct{}, 1), promptWait: promptWait}
 	t.cond = sync.NewCond(&t.mu)
+	t.alone, _ = s.(*unattended)
 	defer cancel()
 	done, ok := e.add(t)
 	if !ok {
@@ -281,15 +285,19 @@ func (e *Engine) Serve(s Stream) {
 	if client != nil && e.Ended != nil {
 		defer e.Ended(id)
 	}
-	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
-	if t.eff.LogEnabled {
-		t.logging("on")
-	}
+	// Before anyone hears of the terminal, so that nothing gets it until the
+	// login is over.
 	if steps := t.eff.LoginSteps; len(steps) > 0 {
 		c, stop := context.WithCancel(ctx)
 		t.mu.Lock()
 		t.auto = &auto{ctx: c, cancel: stop, on: true}
 		t.mu.Unlock()
+	}
+	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
+	if t.eff.LogEnabled {
+		t.logging("on")
+	}
+	if steps := t.eff.LoginSteps; len(steps) > 0 {
 		go t.login(steps)
 	}
 	go t.write(conn)
@@ -330,6 +338,9 @@ func Printable(s string) string {
 func (t *term) Notice(text string) { t.send(event{Type: "notice", Text: Printable(text)}) }
 
 func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answer, error) {
+	if t.alone != nil {
+		return connection.Answer{}, t.alone.refuse(q)
+	}
 	q.Text = Printable(q.Text)
 	for i := range q.Fields {
 		q.Fields[i].Label = Printable(q.Fields[i].Label)
@@ -618,7 +629,9 @@ func (t *term) show(b []byte) bool {
 	if t.tap != nil {
 		t.tap.see(text)
 	}
-	t.inflight += len(text)
+	if t.alone == nil { // nobody acknowledges
+		t.inflight += len(text)
+	}
 	asks := t.calls.See(text)
 	if t.tap != nil {
 		asks = ""
@@ -665,10 +678,17 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
 	c, err := t.dial(ctx, s)
-	if err == nil && s.ID != "" {
+	if err == nil && s.ID != "" && t.alone == nil {
 		t.e.Sessions.Touch(ctx, s.ID)
 	}
 	return c, err
+}
+
+func (e *Engine) savedProxy(ctx context.Context, id string) (*sessions.Proxy, error) {
+	if e.Proxy == nil {
+		return nil, sessions.ErrNoProxy
+	}
+	return e.Proxy(ctx, id)
 }
 
 func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
@@ -709,8 +729,16 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		}
 		if i == 0 {
 			tg.Proxy, tg.ProxyCommand = e.Proxy, e.ProxyCommand
-			if e.ProxyCredentialID != "" {
-				if tg.ProxyProfile, err = t.e.Profiles.Get(ctx, e.ProxyCredentialID); err != nil {
+			login := e.ProxyCredentialID
+			if id, ok := sessions.SavedProxy(e.Proxy); ok {
+				p, err := t.e.savedProxy(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				tg.Proxy, login = p.Address, p.CredentialID
+			}
+			if login != "" {
+				if tg.ProxyProfile, err = t.e.Profiles.Get(ctx, login); err != nil {
 					return nil, err
 				}
 			}
@@ -720,6 +748,12 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 	last := &hops[len(hops)-1]
 	eff := route[len(route)-1].Effective
 	last.Forwards, last.AgentForwarding, last.Command = eff.Forwards, eff.AgentForwarding, eff.RemoteCommand
+	if t.alone != nil { // what the user did not ask for just now
+		last.Forwards, last.AgentForwarding = nil, false
+		if last.Command != "" {
+			return nil, errors.New("the session runs a command instead of a shell, and cannot be read by the clock")
+		}
+	}
 
 	if sessions.Plaintext(s.Protocol) {
 		return d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
