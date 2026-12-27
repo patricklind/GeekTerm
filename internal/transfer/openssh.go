@@ -510,7 +510,7 @@ func (r *reader) login(name string, keys []string, agent string, tokens map[byte
 	case strings.HasPrefix(agent, "$") && !strings.HasPrefix(agent, "${"):
 		l.agent = os.Getenv(agent[1:])
 	case agent != "":
-		l.agent = r.expand(agent, tokens)
+		l.agent = filepath.FromSlash(r.expand(agent, tokens))
 	}
 	for _, k := range keys {
 		k = r.expand(k, tokens)
@@ -529,7 +529,7 @@ func (r *reader) login(name string, keys []string, agent string, tokens map[byte
 			r.p.left(NoKey, name, k)
 			continue
 		}
-		l.key = k
+		l.key = filepath.Clean(k)
 	}
 	return l
 }
