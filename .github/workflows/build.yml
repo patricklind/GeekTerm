@@ -151,8 +151,11 @@ jobs:
         run: |
           mkdir files
           mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe files/
-          (cd files && sha256sum * > SHA256SUMS)
           v=${GITHUB_REF_NAME#v}
+          # A release without an installer for each system is stopped here.
+          test -s "files/GeekTerm-$v.dmg"
+          test -s "files/GeekTerm-$v-setup.exe"
+          (cd files && sha256sum * > SHA256SUMS)
           awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
           case $v in 0.*|*-*) pre=--prerelease ;; *) pre= ;; esac

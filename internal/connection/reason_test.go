@@ -38,7 +38,7 @@ func TestReasons(t *testing.T) {
 			t.Error(got)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second)) // Windows may refuse before a short one is over
 	defer cancel()
 	_, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if got := explain(addr, err); !strings.Contains(got.Error(), "does not answer") {

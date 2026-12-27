@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
+import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
+import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { folderPaths, parseQuick, type Quick } from "./logic";
+import { folderPaths, parseQuick, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 
@@ -89,9 +90,9 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }:
   </>;
 }
 
-function Tri({ label, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily"; s: Settings; set: Setter; inh: Effective | null }) {
+function Tri({ label, hint, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k];
-  return <Row k={k} label={label}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
+  return <Row k={k} label={label} hint={hint}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
     <option value="">{inheritedText(inh, k, inh?.[k] ? t("On") : t("Off"))}</option><option value="true">{t("On")}</option><option value="false">{t("Off")}</option></select></Row>;
 }
 
@@ -107,10 +108,10 @@ function AdvancedSettings({ s, set, inh, port, ssh = true, agent = ssh }: { ssh?
 }
 
 /** A text that can be inherited, left out or written. */
-function Own({ label, hint, k, placeholder, s, set, inh }: { label: string; hint?: string; placeholder?: string; k: "logLine" | "logHeader" | "logFooter" | "pastePrompt"; s: Settings; set: Setter; inh: Effective | null }) {
+function Own({ label, hint, k, placeholder, first = "", s, set, inh }: { first?: string; label: string; hint?: string; placeholder?: string; k: "logLine" | "logHeader" | "logFooter" | "pastePrompt"; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k], [own, setOwn] = useState(!!v);
   return <Row k={k} label={label} hint={hint}>
-    <select value={v ? "$set" : v === undefined ? "$inherit" : own ? "$set" : ""} onChange={(e) => { setOwn(e.target.value === "$set"); set({ [k]: e.target.value === "$inherit" ? undefined : "" }); }}>
+    <select value={v ? "$set" : v === undefined ? "$inherit" : own ? "$set" : ""} onChange={(e) => { setOwn(e.target.value === "$set"); set({ [k]: e.target.value === "$inherit" ? undefined : e.target.value === "$set" ? first : "" }); }}>
       <option value="$inherit">{inheritedText(inh, k)}</option><option value="">{t("None")}</option><option value="$set">{t("Own text")}</option></select>
     {(v || (own && v !== undefined)) && <input className="mono" aria-label={label} maxLength={256} value={v} placeholder={placeholder} onChange={(e) => { setOwn(true); set({ [k]: e.target.value }); }} spellCheck={false} autoCapitalize="off" />}
   </Row>;
@@ -128,15 +129,22 @@ function LogSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective
   </>;
 }
 
-/** What the equipment is, for saving its configuration. */
-function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
-  const [kinds, setKinds] = useState<{ id: string; name: string }[]>([]);
+/** The kinds of equipment that GeekTerm knows, and what suits each. */
+function useEquipment() {
+  const [kinds, setKinds] = useState<Equipment[]>([]);
   useEffect(() => { api.equipment().then(setKinds, () => {}); }, []);
+  return kinds;
+}
+
+/** What the equipment is, for saving its configuration and for what suits it. */
+function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const kinds = useEquipment(), kind = kinds.find((k) => k.id === (s.deviceKind ?? inh?.deviceKind));
   const name = (id?: string) => kinds.find((k) => k.id === id)?.name ?? id;
   return <>
-    <Row k="deviceKind" label={t("Kind of equipment")} hint={t("Decides how the configuration is read. GeekTerm finds out by asking for the version if nothing is chosen.")}>
+    <Row k="deviceKind" label={t("Kind of equipment")} hint={kind ? t("Gives commands for {name} in the command line and the command palette, and its own colours if highlighting is on. Decides also how the configuration is read.", { name: kind.name }) : t("Choose it to get commands and colours that suit it. To read the configuration, GeekTerm otherwise finds out by asking for the version.")}>
       <select value={s.deviceKind ?? "$inherit"} onChange={(e) => set({ deviceKind: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "deviceKind", inh?.deviceKind ? name(inh.deviceKind) : t("Find out"))}</option><option value="">{t("Find out")}</option>{s.deviceKind && !name(s.deviceKind) && <option value={s.deviceKind}>{s.deviceKind}</option>}{kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Row>
+    <Tri k="noPager" label={t("Long output without pauses")} hint={kind && !kind.pager ? t("{name} has no command that does this for one login only.", { name: kind.name }) : kind ? t("Sends {command} when the first prompt comes. It only counts for that login.", { command: kind.pager }) : t("Needs the kind of equipment to be chosen.")} s={s} set={set} inh={inh} />
     <Row k="configCommand" label={t("Command that shows the configuration")} hint={t("Only if the usual one does not fit. It is sent as it is written.")}><input className="mono" maxLength={256} value={s.configCommand ?? ""} placeholder={inh?.configCommand || "show running-config"} onChange={(e) => set({ configCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
   </>;
 }
@@ -149,10 +157,11 @@ function LookSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effectiv
 }
 
 function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settings; set: Setter; inh: Effective | null }) {
+  const kind = useEquipment().find((k) => k.id === (s.deviceKind ?? inh?.deviceKind));
   return <>
     <Row k="lineDelayMs" label={t("Pause after each pasted line (ms)")}><input type="number" min={0} max={60000} value={s.lineDelayMs ?? ""} placeholder={inheritedText(inh, "lineDelayMs")} onChange={(e) => set({ lineDelayMs: num(e.target.value) })} /></Row>
     <Row k="charDelayMs" label={t("Pause after each pasted character (ms)")}><input type="number" min={0} max={1000} value={s.charDelayMs ?? ""} placeholder={inheritedText(inh, "charDelayMs")} onChange={(e) => set({ charDelayMs: num(e.target.value) })} /></Row>
-    <Own label={t("Wait for the prompt between pasted lines")} hint={t("The characters a prompt can end with, such as #>. If none comes in 30 seconds, the rest is dropped. Esc stops a slow paste.")} k="pastePrompt" placeholder="#>" s={s} set={set} inh={inh} />
+    <Own label={t("Wait for the prompt between pasted lines")} hint={t("The characters a prompt can end with, such as #>. If none comes in 30 seconds, the rest is dropped. Esc stops a slow paste.")} k="pastePrompt" placeholder="#>" first={kind?.prompt} s={s} set={set} inh={inh} />
     {idle && <><Row k="antiIdleSec" label={t("Anti-idle (seconds)")} hint={t("Sends the text when nothing has been typed for this long. 0 is off. Not while a line is half written or a password is asked for.")}><input type="number" min={0} max={86400} value={s.antiIdleSec ?? ""} placeholder={inheritedText(inh, "antiIdleSec")} onChange={(e) => set({ antiIdleSec: num(e.target.value) })} /></Row>
     <Row k="antiIdleText" label={t("Anti-idle text")} hint={String.raw`\r = Enter, \e = Esc, \x00 = NUL`}><input className="mono" maxLength={256} value={s.antiIdleText ?? ""} placeholder={inheritedText(inh, "antiIdleText")} onChange={(e) => set({ antiIdleText: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row></>}
   </>;
@@ -256,8 +265,9 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.configCommand, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
+    [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
   return <>
     <Modal title={x.id ? t("Edit session") : t("New session")} submit={x.id ? t("Save") : t("Save and connect")} also={x.id ? t("Save and connect") : t("Save")} guard onPage={setTab} onClose={onClose} onSubmit={save} wide>
@@ -282,6 +292,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
       </div>
       <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
       <div data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
+      <div data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
       <div data-page={2} hidden={tab !== 2}>
       {net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
@@ -300,7 +311,17 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   </>;
 }
 
-const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "configCommand"] as const;
+/** Keys of the session or folder itself, and which come from further out. */
+function KeySettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const own = s.maps ?? [], more = (inh?.maps ?? []).filter((x) => !own.some((y) => y.key === x.key));
+  return <>
+    <p className="note">{t("Keys that do something else here than in other terminals. They count from the next time it connects.")}</p>
+    <KeyList own list={own} set={(l) => set({ maps: l.length ? l : undefined })} />
+    {more.length > 0 && <p className="note">{t("From the folder: {keys}", { keys: more.map((x) => keyText(x.key)).join(", ") })}</p>}
+  </>;
+}
+
+const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "noPager", "configCommand"] as const;
 /** Settings that are out of the way until they are wanted; open when some are set. */
 function Fold({ name, s, keys, open, children }: { name: string; s?: Settings; keys?: readonly (keyof Settings)[]; open?: boolean; children: ReactNode }) {
   const n = s && keys ? keys.filter((k) => s[k] !== undefined).length : 0;
@@ -324,6 +345,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Colours")} s={initial.settings} keys={["scheme"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Own keys")} s={initial.settings} keys={["maps"]}><KeySettings s={f.settings} set={set} inh={inh} /></Fold>
     </Modal>
   );
 }

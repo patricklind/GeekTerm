@@ -22,7 +22,7 @@
 | `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time, which can go on in a new terminal to the same server |
 | `internal/modem` | Xmodem, Ymodem, Zmodem and Kermit over any line; it knows nothing about terminals or files |
 | `internal/tftp` | The TFTP server |
-| `internal/inventory` | Reads devices from NetBox |
+| `internal/inventory` | Reads devices from NetBox and LibreNMS |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store, and import and export of host keys |

@@ -62,10 +62,12 @@ func (t *term) typed(b []byte) {
 	if report.Match(b) {
 		return
 	}
-	if t.auto != nil && t.auto.on {
+	if t.auto != nil && t.auto.on && !(t.auto.extra && t.auto.byHand(t.eff.DeviceKind, b)) {
 		t.auto.on = false
 		t.auto.cancel() // the user has taken over
-		go t.Notice("The automatic login stopped because you typed")
+		if !t.auto.extra {
+			go t.Notice("The automatic login stopped because you typed")
+		}
 	}
 	if t.tap != nil {
 		t.tap.cancel(ErrTaken)
@@ -215,7 +217,7 @@ func (t *term) antiIdle(sec int, text string) {
 		wait := every - time.Since(t.lastInput)
 		if wait <= 0 {
 			wait = every
-			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on) && t.tap == nil && !sessions.AsksSecret.MatchString(t.out.text()) {
+			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on || t.auto.extra) && t.tap == nil && !sessions.AsksSecret.MatchString(t.out.text()) {
 				t.input = append(t.input, chunk{b: keys})
 				t.inputSize += len(keys)
 				t.cond.Broadcast()

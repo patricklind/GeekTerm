@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/configs"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/modem"
@@ -171,6 +172,9 @@ type event struct {
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
+	// How it looks and what its keys do.
+	Kind string         `json:"kind,omitempty"`
+	Keys []sessions.Key `json:"keys,omitempty"`
 }
 
 type term struct {
@@ -287,18 +291,20 @@ func (e *Engine) Serve(s Stream) {
 	}
 	// Before anyone hears of the terminal, so that nothing gets it until the
 	// login is over.
-	if steps := t.eff.LoginSteps; len(steps) > 0 {
+	steps := t.eff.LoginSteps
+	pager := t.eff.NoPager && t.alone == nil && configs.Pager(t.eff.DeviceKind, "") != ""
+	if len(steps) > 0 || pager {
 		c, stop := context.WithCancel(ctx)
 		t.mu.Lock()
-		t.auto = &auto{ctx: c, cancel: stop, on: true}
+		t.auto = &auto{ctx: c, cancel: stop, on: true, extra: len(steps) == 0}
 		t.mu.Unlock()
 	}
 	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
-	if steps := t.eff.LoginSteps; len(steps) > 0 {
-		go t.login(steps)
+	if len(steps) > 0 || pager {
+		go t.login(steps, pager)
 	}
 	go t.write(conn)
 	go t.antiIdle(t.eff.AntiIdleSec, t.eff.AntiIdleText)
@@ -668,12 +674,15 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	if t.eff, err = t.e.Sessions.Effective(ctx, s); err != nil {
 		return nil, err
 	}
+	if s.Protocol == sessions.ProtocolLocal {
+		t.eff.NoPager = false // from a folder; the shell here is no equipment
+	}
 	dir := ""
 	if t.e.LogDir != nil {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
-	t.send(event{Type: "look", Text: t.eff.Scheme})
+	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps})
 	t.mu.Lock()
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()

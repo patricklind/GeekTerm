@@ -69,7 +69,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Open links | Done | Always shows the real address first | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting of a selected text | Done | From the right-click menu, in all terminals of the window until it closes | 2 |
-| Keyboard | Key mapping per session: text, script, menu, program | Partly | Text and menu, for the whole application; not per session, no scripts or programs | 2 |
+| Keyboard | Key mapping per session: text, script, menu, program | Partly | Text, script and menu, for the application, a folder or a session. A key cannot start another program | 2 |
 |  | Graphical keymap editor | Partly | A list where the keys are pressed; no picture of a keyboard | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
 | Logging | Session log to file, start on connect | Done | Also from the menu | 2 |
@@ -122,8 +122,10 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 
 ## Beyond the list
 
-Sessions from the equipment in NetBox, which is only read: done, tried against NetBox 4.7.8.
+Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
+
+Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
 ## Also planned
 
-LibreNMS inventory (read-only), vendor profiles and optional AI that is off by default. None of it is started.
+Optional AI that is off by default. It is not started.

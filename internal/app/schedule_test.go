@@ -93,11 +93,6 @@ func newSwitchAt(t *testing.T, name string, login bool, slow time.Duration, port
 			}
 			go func() {
 				defer n.Close()
-				x.mu.Lock()
-				x.live++
-				x.most = max(x.most, x.live)
-				x.mu.Unlock()
-				defer func() { x.mu.Lock(); x.live--; x.mu.Unlock() }()
 				r := bufio.NewReader(n)
 				read := func() (string, bool) {
 					s, err := r.ReadString('\r')
@@ -119,7 +114,16 @@ func newSwitchAt(t *testing.T, name string, login bool, slow time.Duration, port
 					if !ok {
 						return
 					}
+					// Those that wait for an answer: a closed connection may be
+					// noticed here only after the next one has come.
+					x.mu.Lock()
+					x.live++
+					x.most = max(x.most, x.live)
+					x.mu.Unlock()
 					time.Sleep(slow)
+					x.mu.Lock()
+					x.live--
+					x.mu.Unlock()
 					fmt.Fprint(n, cmd+"\r\n")
 					if cmd == "show running-config" {
 						fmt.Fprintf(n, "Building configuration...\r\n\r\nhostname %s\r\ninterface Gi1\r\n shutdown\r\nend\r\n\r\n", name)

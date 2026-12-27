@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -70,6 +71,13 @@ type Settings struct {
 	// configuration; see the package configs.
 	DeviceKind    *string `json:"deviceKind,omitempty"`
 	ConfigCommand *string `json:"configCommand,omitempty"`
+	// NoPager sends the command of the equipment that shows long output without
+	// pauses, when its first prompt comes.
+	NoPager *bool `json:"noPager,omitempty"`
+
+	// Maps are what keys do in its terminals. Those of a folder and of the
+	// program count for the keys that are not here.
+	Maps []Key `json:"maps,omitempty"`
 
 	// Scheme is the colours of its terminals, "" for those of the settings.
 	Scheme *string `json:"scheme,omitempty"`
@@ -120,8 +128,8 @@ type Item struct {
 	Favorite bool   `json:"favorite"`
 }
 
-// InventoryField is the field of a session that says which device in NetBox it
-// is. It never comes from a file, and is not put in one.
+// InventoryField is the field of a session that says which device in NetBox or
+// LibreNMS it is. It never comes from a file, and is not put in one.
 const InventoryField = "netbox"
 
 // Effective is a session's settings after inheritance. Origin maps the JSON
@@ -155,6 +163,8 @@ type Effective struct {
 	AntiIdleText      string            `json:"antiIdleText"`
 	DeviceKind        string            `json:"deviceKind"`
 	ConfigCommand     string            `json:"configCommand"`
+	NoPager           bool              `json:"noPager"`
+	Maps              []Key             `json:"maps"`
 	Scheme            string            `json:"scheme"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
@@ -204,6 +214,15 @@ func resolve(layers []layer) Effective {
 	pick(&e.AntiIdleText, e.Origin, "antiIdleText", layers, func(s *Settings) *string { return s.AntiIdleText })
 	pick(&e.DeviceKind, e.Origin, "deviceKind", layers, func(s *Settings) *string { return s.DeviceKind })
 	pick(&e.ConfigCommand, e.Origin, "configCommand", layers, func(s *Settings) *string { return s.ConfigCommand })
+	pick(&e.NoPager, e.Origin, "noPager", layers, func(s *Settings) *bool { return s.NoPager })
+	e.Maps = []Key{}
+	for i := range layers {
+		for _, k := range layers[i].s.Maps {
+			if !slices.ContainsFunc(e.Maps, func(x Key) bool { return x.Key == k.Key }) {
+				e.Maps = append(e.Maps, k)
+			}
+		}
+	}
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
@@ -321,6 +340,9 @@ func (s *Settings) validate() error {
 	if s.Scheme != nil && !schemeName.MatchString(*s.Scheme) {
 		return errors.New("unknown colours")
 	}
+	if err := CheckKeys(s.Maps); err != nil {
+		return err
+	}
 	if s.ConfigCommand != nil {
 		if err := cleanText("command", *s.ConfigCommand, 256); err != nil {
 			return err
@@ -371,7 +393,7 @@ func (s *Settings) validate() error {
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
-		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand}
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

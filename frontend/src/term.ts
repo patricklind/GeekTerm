@@ -7,7 +7,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
-import type { Preferences } from "./api";
+import type { KeyMap, Preferences } from "./api";
 import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
@@ -40,8 +40,8 @@ export interface Hooks {
   term(id: string): void;
   /** The other end has started to send files, or waits for some. */
   offer(dir: "send" | "receive"): void;
-  /** The session has colours of its own. */
-  scheme(id: string): void;
+  /** Colours, kind of equipment and keys of the session itself. */
+  look(scheme: string, kind: string, keys: KeyMap[]): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
@@ -225,10 +225,12 @@ export class Term {
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer(m.text);
       else if (m.type === "look") {
-        if (this.own === (m.text ?? "")) return;
+        const kind = m.kind ?? "";
+        this.hooks.look(m.text ?? "", kind, m.keys ?? []);
+        if (this.own === (m.text ?? "") && this.marks.kind === kind) return;
         this.own = m.text ?? "";
+        this.marks.kind = kind;
         this.apply(this.prefs, this.dark);
-        this.hooks.scheme(this.own);
       }
       else if (m.type === "log") this.hooks.log(m.state);
       else if (m.type === "state") {

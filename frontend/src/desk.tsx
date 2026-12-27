@@ -83,9 +83,14 @@ export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"]
   ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"], ["lock", "Lock GeekTerm"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 
-export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose: () => void }) {
-  const [list, setList] = useState(initial);
-  const up = (i: number, p: Partial<KeyMap>) => setList(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
+/** What the key of a session or folder can do besides. */
+export const SCRIPT = "run-script", USUAL = "as-usual";
+
+/** The list of keys, of the program or of a session or folder (own). */
+export function KeyList({ list, set, own }: { list: KeyMap[]; set: (l: KeyMap[]) => void; own?: boolean }) {
+  const [scripts, setScripts] = useState<string[]>([]);
+  useEffect(() => { api.scripts().then((l) => setScripts(l.map((x) => x.name)), () => {}); }, []);
+  const up = (i: number, p: Partial<KeyMap>) => set(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const press = (e: React.KeyboardEvent<HTMLInputElement>, i: number) => {
     const key = keyOf(e.nativeEvent);
     // Tab and Escape keep their use in the dialog.
@@ -94,16 +99,24 @@ export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose
     up(i, { key });
   };
   const twice = (k: string) => k !== "" && list.filter((x) => x.key === k).length > 1;
+  return <>
+    <ul className="list rules">{list.map((x, i) => <li key={i}>
+      <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
+      <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value, ...((e.target.value === SCRIPT) !== (x.menu === SCRIPT) && { text: "" }) })}><option value="">{t("Send text")}</option><option value={SCRIPT}>{t("Run a script")}</option>{own && <option value={USUAL}>{t("As usual")}</option>}{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
+      {x.menu === SCRIPT ? <select className="wide" required aria-label={t("Script")} value={x.text} onChange={(e) => up(i, { text: e.target.value })}><option value="">{t("Select…")}</option>{x.text && !scripts.includes(x.text) && <option value={x.text}>{x.text} ({t("missing")})</option>}{scripts.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        : x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
+      <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => set(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
+    <button type="button" onClick={() => set([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
+    <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
+  </>;
+}
+
+export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose: () => void }) {
+  const [list, setList] = useState(initial);
   return (
     <Modal title={t("Keys")} wide guard onClose={onClose} onSubmit={async () => { await api.saveKeys(list, initial); onClose(); }}>
-      <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")}</p>
-      <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
-      <ul className="list rules">{list.map((x, i) => <li key={i}>
-        <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
-        <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value })}><option value="">{t("Send text")}</option>{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
-        {x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
-        <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => setList(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
-      <button type="button" onClick={() => setList([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
+      <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")} {t("A session or folder can have keys of its own, which go before these.")}</p>
+      <KeyList list={list} set={setList} />
     </Modal>
   );
 }

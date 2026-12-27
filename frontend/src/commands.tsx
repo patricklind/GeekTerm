@@ -6,6 +6,8 @@ import { variables } from "./logic";
 import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
 
 export type Scope = "pane" | "tab" | "all";
+/** Some come with the kind of equipment, and are not saved. */
+export type Offer = Command & { gear?: boolean };
 /** In the order of their first command. */
 export const commandFolders = (l: Command[]) => [...new Set(l.map((c) => c.folder).filter(Boolean))];
 

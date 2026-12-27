@@ -1,0 +1,113 @@
+# To do
+
+Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
+
+Of 111 functions, 51 are done, 34 partly and 26 not started.
+
+Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
+
+## 1. Before the first public release
+
+- [ ] 👤 Merge the pull request for `vendor-profiles`, set the version to 0.2.0 and push the tag `v0.2.0`. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
+- [ ] 👤 Publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
+- [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
+- [ ] 👤 Certificate for Windows: sign the program and the installer
+- [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
+- [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
+- [ ] 💻 Test an upgrade from an older installed version, with its data kept
+- [ ] 💻 Automated tests of the interface in the packaged program
+
+## 2. Built, but not tried with the real thing
+
+- [ ] 👤 Equipment profiles, saved configurations, automatic login and scripts with real equipment: Cisco, Juniper, Fortinet, Arista, Nokia, Huawei, HPE, Aruba, Palo Alto and MikroTik
+- [ ] 👤 Serial port with a real cable
+- [ ] 👤 1Password with a real account, also its SSH agent
+- [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
+- [ ] 👤 The keychain of the system in the running program
+- [ ] 👤 PuTTY keys made by PuTTY itself
+- [ ] 👤 Xmodem, Ymodem, Zmodem, Kermit, TFTP and SCP with equipment
+- [ ] 👤 An Intel Mac
+- [ ] 👤 Screen readers: VoiceOver and Narrator
+- [ ] 💻 In the real window: find, copy, column selection, paste question, context menus, files dropped from Finder and Explorer, changed host key
+- [ ] 💻 Run vttest, and correct what it finds
+- [ ] 💻 A test of its own for agent forwarding, and of RSA and ECDSA keys with OpenSSH
+
+## 3. Missing functions that matter most to network engineers
+
+- [ ] 💻 Network tools: ping, traceroute, DNS lookup, port check and subnet calculator
+- [ ] 💻 Send a configuration to equipment, with a preview, a question first and a comparison afterwards
+- [ ] 💻 Import sessions from other terminal programs than OpenSSH, such as PuTTY
+- [ ] 💻 Merge imported sessions into folders that are already there
+- [ ] 💻 Session templates
+- [ ] 💻 FIDO2 security keys for SSH
+- [ ] 💻 Smart cards: PIV, PKCS #11, PKCS #12 and X.509
+- [ ] 💻 Kerberos login (GSSAPI)
+- [ ] 💻 A profile for Cisco ACI
+- [ ] 💻 Flow control on serial lines (RTS/CTS and XON/XOFF)
+- [ ] 💻 SSH compression, and key exchange group15 and group17
+- [ ] 💻 Telnet over TLS
+- [ ] 💻 Use the proxy settings of the operating system, and proxies with Kerberos or NTLM
+
+## 4. Terminal and keyboard
+
+- [ ] 💻 VT320, ANSI, SCO ANSI, TVI and Wyse
+- [ ] 💻 Other character sets than UTF-8
+- [ ] 💻 80 and 132 columns, and a fixed number of columns
+- [ ] 💻 Characters of double width and height, and text from right to left
+- [ ] 💻 Keys that start another program
+- [ ] 💻 A picture of the keyboard for choosing keys, keymap files, and other Xterm keyboards
+- [ ] 💻 Copy a column with its colours
+
+## 5. Windows, tabs and appearance
+
+- [ ] 💻 Move a tab to another window
+- [ ] 💻 Tab groups, and tile and cascade
+- [ ] 💻 Panels that can be docked anywhere, and a toolbar and menus you can change
+- [ ] 💻 Suggestions while typing in the connection field
+- [ ] 💻 Messages through the notification centre of the system
+- [ ] 💻 Use less memory: a tab uses about 13 MB, and 100 tabs about 1.5 GB
+- [ ] 💻 Measure a cold start
+
+## 6. Files
+
+- [ ] 💻 Drag files out of the file panel
+- [ ] 💻 Compare local and remote files
+- [ ] 💻 Go on with a transfer after GeekTerm has been restarted
+- [ ] 💻 Replace a file on a server without a moment where it is incomplete
+- [ ] 💻 Several files at a time with SCP
+- [ ] 💻 FTP, FTPS, WebDAV and S3
+
+## 7. Automation and passwords
+
+- [ ] 💻 Command line tools for transfer, shell and keys
+- [ ] 💻 Pick from a list in HashiCorp Vault
+- [ ] 💻 More password managers, and a documented way to add one
+- [ ] 💻 Windows Hello and Touch ID for the lock
+- [ ] 💻 Refuse passwords that are too long for Windows Credential Manager with a clear message
+- [ ] 💻 Add keys to the agent when GeekTerm starts
+- [ ] 💻 Extensions, with limits on what they may do
+- [ ] 💻 AI help that is off by default, asks before anything is sent, and never runs a command by itself
+
+## 8. Installation and operation
+
+- [ ] 💻 Linux: build the desktop part, try it, and make packages
+- [ ] 💻 MSI for Group Policy
+- [ ] 💻 Look for updates, only when it is turned on, and check the signature
+- [ ] 💻 Choose the folder for settings in the program
+- [ ] 💻 Search for secrets in the code in GitHub Actions
+- [ ] 💻 Take `frontend/node_modules` out of the repository
+- [ ] 💻 Make the Go module path the same as the address of the repository
+
+## 9. Rarely needed
+
+- [ ] 💻 X11 forwarding
+- [ ] 💻 RDP, TN3270, TAPI modems and named pipes to virtual machines
+- [ ] 💻 Printing
+- [ ] 💻 FIPS mode
+- [ ] 💻 Transparent windows
+
+## Decided against for now
+
+- SSH1 and DSA keys, because they are broken. They can only come back as a choice for each session.
+- VBScript, JScript, PerlScript and COM. Scripts are written in Starlark, which looks like Python and cannot reach files, programs or the network.
+- A password for the configuration file. Passwords are not in it.

@@ -102,7 +102,7 @@ func (d *desktop) menu() *application.Menu {
 	f.AddSeparator()
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
 	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
-	item(f, "Hent udstyr fra NetBox…", "Get Equipment from NetBox…", "", send("inventory"))
+	item(f, "Hent udstyr fra NetBox eller LibreNMS…", "Get Equipment from NetBox or LibreNMS…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
 	f.AddSeparator()

@@ -18,7 +18,7 @@
 - [x] Serial
 - [ ] Try serial with real hardware
 - [x] SOCKS, HTTP and command proxies
-- [ ] A list of named proxies
+- [x] A list of named proxies
 - [x] Keyword highlighting
 - [x] Log file names with substitutions, rotation, pause
 - [x] Paced paste, anti-idle, a command instead of a shell, editing several sessions
@@ -58,8 +58,12 @@
 - [x] New attempts at a scheduled reading
 - [x] Equipment from NetBox, tried against NetBox 4.7.8
 - [x] Keys, new attempts and NetBox corrected after two reviews (17 findings)
-- [ ] Equipment from LibreNMS
-- [ ] Keyboard keys per session, and keys that run a script or a program
+- [x] Equipment from LibreNMS, tried against LibreNMS 26.12.2
+- [x] Profiles for 13 kinds of equipment
+- [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
+- [ ] Try the equipment profiles with real equipment
+- [x] Keys per session and folder, and keys that run a script
+- [ ] Keys that start another program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)
 

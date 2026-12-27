@@ -24,12 +24,13 @@ func NewConfigService(c *Core) *ConfigService { return &ConfigService{c: c} }
 type ConfigKind struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	configs.Profile
 }
 
 func (s *ConfigService) Kinds() []ConfigKind {
 	var out []ConfigKind
 	for _, k := range configs.Kinds {
-		out = append(out, ConfigKind{k.ID, k.Name})
+		out = append(out, ConfigKind{k.ID, k.Name, configs.ProfileOf(k.ID)})
 	}
 	return out
 }

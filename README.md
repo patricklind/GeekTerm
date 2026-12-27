@@ -2,7 +2,7 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
 
 ## What works
 
@@ -21,9 +21,10 @@ An open source, fully local terminal and session manager for network engineers.
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
 - Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock, which tries again when something does not answer ([guide](docs/CONFIGURATIONS.md))
-- Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
+- Named layouts that open many terminals together, a list of the open ones, your own keys, also per session or folder, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
-- Sessions made from the equipment in NetBox, which is only read
+- Sessions made from the equipment in NetBox or LibreNMS, which is only read
+- Profiles for 13 kinds of network equipment: ready commands, colours, and output without pauses
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder
 - A lock that hides everything until your password is typed
@@ -57,7 +58,7 @@ The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opene
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with the packages and their SHA-256 checksums and component lists. The draft stays private until someone publishes it.
+Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it.
 
 ## 1Password
 
