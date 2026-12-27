@@ -19,6 +19,7 @@
 | Dependencies | Known vulnerabilities (`make scan`) | govulncheck and `npm audit`, in every build and weekly |
 | 1Password | Listing, resolving, errors | Simulated `op` script, never a real account |
 | Bitwarden, KeePassXC, Vault | Unlocking, wrong password, several terminals at once, locking by itself, another program that locks, no secrets in arguments, hostile references | Simulated scripts that follow the documentation of the CLIs. Skipped on Windows, where only the building and the path rules are checked |
+| Real window | The lock and own colours: chosen, locked, typing refused, opened, locked at the next start, a wrong password, `--forget-lock` | The application on macOS arm64, driven from inside, 2026-12-27. Not on Windows |
 | Manual | Connect, host key prompt, split, reconnect, large output, dialogs, 100,000 sessions, closing and quitting with live terminals, menus without a window, Telnet to a simulated switch, highlighting, a saved command | The application on macOS arm64, 2026-12-26 |
 | Interface | Focus, questions in background tabs, search, selection, paste, find, credential dialog, command line, saved commands, highlighting, Telnet settings, restored tabs, reconnection and Esc, the import preview | The real page in a browser with a simulated core, about 65 checks run by hand, not part of `make test` |
 | Manual | File panel: one download compared byte for byte, one upload, the system dialogs, quitting with live sessions | The application on macOS arm64 with a simulated server, 2026-12-27 |
@@ -40,7 +41,10 @@
 | Interface | Files through the terminal, the TFTP window, colours per session, command folders | The real page in a browser with a simulated core, 2026-12-27 |
 | Manual | The TFTP server on port 69 as an ordinary user: 3 MB fetched with macOS' `tftp` and compared, saving refused; the question when Zmodem starts | The application on macOS arm64, 2026-12-27. A Zmodem transfer from start to end was not tried there |
 | Windows | Vet, tests, start, install and uninstall | GitHub Actions (`.github/workflows/build.yml`). Passed on 2026-12-26: tests and start on x64 and ARM64, installer on x64 |
-| Containers | `make lab`: `sz` and `rz` with all four methods both ways, several files, stopping, a receiver that is killed; login, SFTP and SCP with OpenSSH and Dropbear; a server behind a jump host; an sshd with old algorithms only; telnetd; TFTP with `curl`, `atftp` and `tftp-hpa` on two networks | Real programs of others on Debian, in local containers from `test/lab`; run by hand, not in CI, 2026-12-27 |
+| Containers | `make lab`: `sz` and `rz` with all four methods both ways, several files, stopping, a receiver that is killed; login, SFTP and SCP with OpenSSH and Dropbear; SFTP both ways that goes on after the server's process was killed; a server behind a jump host; an sshd with old algorithms only; telnetd; TFTP with `curl`, `atftp` and `tftp-hpa` on two networks | Real programs of others on Debian, in local containers from `test/lab`; run by hand, not in CI, 2026-12-27 |
+| Integration | Transfers that go on: twice in a row, in another terminal, a file that was changed at either end, names taken in between, two files that differ only at the start, cancelling, clearing and quitting | Simulated server |
+| Unit | The lock: wrong passwords and waiting, a start, a damaged setting, a time without use, a clock set back, typing while locked | The core and the terminal engine |
+| Unit | Colour files of five kinds, incomplete and hostile ones, and random input | Files written by the tests; none from the programs themselves |
 
 Not tested: network equipment from any vendor, serial hardware, the Windows program beyond starting it, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. There are no automated tests of the interface.
 

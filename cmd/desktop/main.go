@@ -43,9 +43,12 @@ func main() {
 		say(app.Usage, 0)
 	case errors.Is(err, app.ErrVersion):
 		say("GeekTerm "+app.Version, 0)
+	case errors.Is(err, app.ErrForgetLock):
+		// Below, when no other GeekTerm is running.
 	case err != nil:
 		say(err.Error(), 2)
 	}
+	forget := errors.Is(err, app.ErrForgetLock)
 	dir, err := app.DataDir()
 	if err != nil {
 		fatal(err)
@@ -84,6 +87,11 @@ func main() {
 	core, err := app.NewCore(context.Background(), dir)
 	if err != nil {
 		fatal(err)
+	}
+	if forget {
+		if err := core.ForgetLock(context.Background()); err != nil {
+			fatal(err)
+		}
 	}
 	d.core, d.system = core, app.NewSystemService(core)
 	d.app.RegisterService(application.NewService(app.NewSessionService(core)))
@@ -152,6 +160,9 @@ func (d *desktop) second(args []string) {
 		var err error
 		if targets, err = app.ParseArgs(args[1:]); err != nil {
 			slog.Error("command line", "error", err)
+			if errors.Is(err, app.ErrForgetLock) {
+				d.app.Dialog.Error().SetTitle("GeekTerm").SetMessage(d.tr("Afslut GeekTerm, før adgangskoden til låsen fjernes.", "Quit GeekTerm before the password for the lock is removed.")).Show()
+			}
 			return
 		}
 	}

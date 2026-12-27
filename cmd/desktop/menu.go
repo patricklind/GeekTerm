@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "palette", "import", "import-openssh", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -70,7 +70,11 @@ func (d *desktop) menu() *application.Menu {
 		m.AddRole(application.AppMenu)
 	}
 	item := func(to *application.Menu, da, en, key string, do func()) {
-		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) { do() })
+		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) {
+			if !d.core.Locked() || en == "Quit" {
+				do()
+			}
+		})
 		if key != "" {
 			it.SetAccelerator(key)
 		}
@@ -86,6 +90,12 @@ func (d *desktop) menu() *application.Menu {
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
 	item(f, "Lås og glem adgangskoder", "Lock and Forget Passwords", "", d.core.Lock)
+	item(f, "Lås GeekTerm", "Lock GeekTerm", shortcut("Cmd+Shift+L", "Ctrl+Shift+Q"), func() {
+		// Not through the page, which may be busy or show a dialog.
+		if d.core.LockApp() != nil {
+			d.send("lock-setup")
+		}
+	})
 	item(f, "SSH-nøgler…", "SSH Keys…", "", send("keys"))
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
 	f.AddSeparator()

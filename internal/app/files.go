@@ -127,6 +127,7 @@ func (s *FileService) PutSCP(ctx context.Context, term, to string) (bool, error)
 
 func (s *FileService) Transfers(term string) []files.Transfer { return s.c.Files.Transfers(term) }
 func (s *FileService) Cancel(id string)                       { s.c.Files.Cancel(id) }
+func (s *FileService) Resume(term, id string) error           { return s.c.Files.Resume(term, id) }
 func (s *FileService) Clear(term string)                      { s.c.Files.Clear(term) }
 
 // dialogFor attaches a dialog to the window that asked for it.

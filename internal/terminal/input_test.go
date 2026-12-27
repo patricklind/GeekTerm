@@ -237,6 +237,9 @@ func TestFilesOverTheTerminalsConnection(t *testing.T) {
 	if cl, err := e.SSH(id); id == "" || err != nil || cl == nil {
 		t.Fatalf("%q %v", id, err)
 	}
+	if p := e.Place(id); !strings.Contains(p, "SHA256:") || e.Place("") != "" {
+		t.Errorf("the place does not name the server's key: %q", p)
+	}
 	if _, err := e.SSH(""); err == nil {
 		t.Error("an empty name found a terminal")
 	}

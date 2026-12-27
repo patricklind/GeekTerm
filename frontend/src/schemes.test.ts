@@ -1,8 +1,5 @@
 import { expect, test } from "vitest";
-import { SCHEMES, themeOf } from "./schemes";
-
-const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
-const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+import { allSchemes, contrast, copyOf, schemeName, SCHEMES, setOwn, themeOf } from "./schemes";
 
 test("every colour can be read on its background", () => {
   for (const { id, name, theme } of SCHEMES) {
@@ -18,4 +15,15 @@ test("every colour can be read on its background", () => {
 test("a scheme that is gone becomes the standard one", () => {
   expect(themeOf({ darkScheme: "gone", lightScheme: "" }, true)).toBe(SCHEMES[0].theme);
   expect(themeOf({ darkScheme: "", lightScheme: "overcast" }, false).background).toBe("#e4e8ec");
+});
+
+test("the user's own schemes are used like the others", () => {
+  const mine = { ...copyOf(SCHEMES[1], "own-abcdefgh", "Standard"), background: "#010203" };
+  expect(mine.colours).toHaveLength(16);
+  setOwn([mine]);
+  expect(themeOf({ darkScheme: "own-abcdefgh", lightScheme: "" }, true).background).toBe("#010203");
+  expect(themeOf({ darkScheme: "", lightScheme: "" }, false, "own-abcdefgh").brightRed).toBe(SCHEMES[1].theme.brightRed);
+  expect(schemeName(allSchemes().at(-1)!)).toBe("Standard");
+  setOwn([]);
+  expect(themeOf({ darkScheme: "own-abcdefgh", lightScheme: "" }, true)).toBe(SCHEMES[0].theme);
 });

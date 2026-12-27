@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, message, type Effective, type Folder, type HostKey, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Serial, type Session, type Settings } from "./api";
-import { SCHEMES } from "./schemes";
+import { allSchemes, schemeName } from "./schemes";
 import { t } from "./i18n";
 import { folderPaths, parseQuick, type Quick } from "./logic";
 import type { Question } from "./term";
@@ -112,8 +112,8 @@ function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effect
 }
 
 function LookSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
-  const name = (id?: string) => { const x = id && SCHEMES.find((y) => y.id === id); return x ? t(x.name) : t("As in Settings"); };
-  const group = (dark: boolean) => SCHEMES.filter((x) => x.id && x.dark === dark).map((x) => <option key={x.id} value={x.id}>{t(x.name)}</option>);
+  const name = (id?: string) => { const x = id && allSchemes().find((y) => y.id === id); return x ? schemeName(x) : t("As in Settings"); };
+  const group = (dark: boolean) => allSchemes().filter((x) => x.id && x.dark === dark).map((x) => <option key={x.id} value={x.id}>{schemeName(x)}</option>);
   return <Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
     <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>;
 }

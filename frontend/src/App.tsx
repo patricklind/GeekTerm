@@ -1,10 +1,13 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
+import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree, type LockState, type OwnScheme } from "./api";
 import { KeysDialog } from "./keys";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
-import { themeOf } from "./schemes";
+import { SchemesDialog } from "./schemes-dialog";
+import { LockDialog } from "./lock";
+import { setOwn, themeOf } from "./schemes";
+import { isShut, useShut } from "./shut";
 import { CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
 import { isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { FilesPanel } from "./files";
@@ -24,7 +27,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
-type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | null;
+type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -60,6 +63,8 @@ export function App({ initial }: { initial: Preferences }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
   const [commands, setCommands] = useState<Command[]>([]);
+  const [owned, setOwned] = useState(0); // counts changes to the user's own colours
+  const shut = useShut();
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [side, setSide] = useState(() => kept("side", { open: true, width: 260 }));
   useEffect(() => keep("side", side), [side]);
@@ -108,6 +113,7 @@ export function App({ initial }: { initial: Preferences }) {
       if (e.data === "sessions") void reload();
       if (e.data === "commands") void load();
       if (e.data === "keys") void loadKeys();
+      if (e.data === "schemes") api.schemes().then((l) => { setOwn(l); setOwned((n) => n + 1); }, fail);
       if (e.data === "preferences") api.preferences().then(setPrefs, fail);
     });
     const os = () => setOsDark(systemDark.matches);
@@ -122,7 +128,7 @@ export function App({ initial }: { initial: Preferences }) {
     root.style.setProperty("--term", colours.background);
     root.style.setProperty("--term-text", colours.foreground);
     for (const p of Object.values(live.current.panes)) p.term.apply(prefs, isDark);
-  }, [prefs, isDark, marked]);
+  }, [prefs, isDark, marked, owned]);
 
   useEffect(() => { void Window.SetZoom(prefs.uiSize / 100).catch(() => {}); }, [prefs.uiSize]);
 
@@ -168,7 +174,7 @@ export function App({ initial }: { initial: Preferences }) {
       key: (e) => {
         const name = keys.current.length ? keyOf(e) : "", k = name && keys.current.find((x) => x.key === name);
         if (!k) return false;
-        if (!k.menu) void term.type(unescape(k.text)).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: title }), true); });
+        if (!k.menu) void term.type(unescape(k.text)).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: title }), true); });
         else if (!e.repeat && isAction(k.menu)) runRef.current(k.menu);
         return true;
       },
@@ -326,7 +332,7 @@ export function App({ initial }: { initial: Preferences }) {
     const secret = pane.term.secretPrompt;
     const run = () => {
       if (many && asked()) return; // it may have appeared during the question
-      for (const p of up) void p.term.command(text(p), enter).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: p.title }), true); });
+      for (const p of up) void p.term.command(text(p), enter).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: p.title }), true); });
     };
     const risky = up.some((p) => isRisky(text(p)));
     const kinds = new Set(up.map(text)), shown = kinds.size === 1 ? text(up[0]) : up.map((p) => `${p.title}:\n${text(p)}`).join("\n\n");
@@ -344,7 +350,7 @@ export function App({ initial }: { initial: Preferences }) {
   // user typed elsewhere could receive a password meant for another server.
   const ask = tab && asks.find((a) => a.pane === tab.focus);
   const waits = (id: string) => asks.some((a) => a.pane === id);
-  const busy = !!dialog || !!confirm || !!ask;
+  const busy = shut || !!dialog || !!confirm || !!ask;
   useEffect(() => {
     if (busy || !waiting.length) return;
     setWaiting([]);
@@ -409,8 +415,11 @@ export function App({ initial }: { initial: Preferences }) {
   // ---- menu commands ----
   const run = (a: string) => {
     if (a.startsWith("open:")) return setWaiting((all) => [...all, JSON.parse(a.slice(5)) as Opening]);
+    if (isShut()) return;
     if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
-    if (document.querySelector("dialog[open]")) return;
+    const open = !!document.querySelector("dialog[open]");
+    if (a === "lock" || a === "lock-setup") return void api.lockState().then((s) => { if (s.set && a === "lock") return api.lockNow(); if (!open) setDialog({ k: "lock", v: s }); }, fail);
+    if (open) return;
     const { tab, pane } = active();
     const step = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
     const zoom = (n: number) => { const p = live.current.prefs; api.changePreferences({ fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
@@ -431,6 +440,7 @@ export function App({ initial }: { initial: Preferences }) {
       case "quick": case "credentials": case "keys": case "hostkeys": case "settings": return setDialog({ k: a });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
+      case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
       case "highlight": case "layouts": case "open-list": case "palette": case "tftp": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
@@ -668,6 +678,8 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "highlight" && <HighlightDialog prefs={saved} onClose={() => setDialog(null)} />}
       {dialog?.k === "layouts" && <LayoutsDialog now={tabs.length ? layoutNow() : ""} open={openLayout} onClose={() => setDialog(null)} />}
       {dialog?.k === "open-list" && <OpenDialog panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail, state: panes[id].state, again: panes[id].again, waits: waits(id) }] : [])} show={(id) => { setDialog(null); show(id); }} act={actOn} onClose={() => setDialog(null)} />}
+      {dialog?.k === "lock" && <LockDialog first={dialog.v} onClose={() => setDialog(null)} />}
+      {dialog?.k === "schemes" && <SchemesDialog initial={dialog.v} now={isDark ? prefs.darkScheme : prefs.lightScheme} onClose={() => setDialog(null)} />}
       {dialog?.k === "key-map" && <MappingDialog initial={keyList} onClose={() => setDialog(null)} />}
       {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={openQuick} />}
       {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}

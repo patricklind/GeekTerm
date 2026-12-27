@@ -1,6 +1,8 @@
 // Colours of the terminal. The values are our own; the test checks that every
 // colour can be read on its background.
 import type { ITheme } from "@xterm/xterm";
+import type { OwnScheme } from "./api";
+import { t } from "./i18n";
 
 const NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 /** Background, text, cursor and selection; the eight colours; the eight bright ones. */
@@ -40,10 +42,26 @@ export const SCHEMES: Scheme[] = [
     "#222a32 #a6262e #20653c #6f4f00 #22569c #76328f #125f6d #5a6570",
     "#46515b #861820 #144e2c #573d00 #174279 #5c2371 #0b4a55 #333d47"),
 ];
+/** The user's own beside those that come with the program. */
+let own: Scheme[] = [];
+const byUser = ({ id, name, dark, background, foreground, cursor, selection, colours }: OwnScheme) =>
+  scheme(id, name, dark, [background, foreground, cursor, selection].join(" "), colours.slice(0, 8).join(" "), colours.slice(8).join(" "));
+export const setOwn = (l: OwnScheme[]) => { own = l.map(byUser); };
+export const allSchemes = () => [...SCHEMES, ...own];
+export const schemeName = (s: Scheme) => (s.id.startsWith("own-") ? s.name : t(s.name));
+/** A copy to start from. */
+export function copyOf({ dark, theme: x }: Scheme, id: string, name: string): OwnScheme {
+  const c = x as unknown as Record<string, string>, big = (n: string) => `bright${n[0].toUpperCase()}${n.slice(1)}`;
+  return { id, name, dark, background: x.background, foreground: x.foreground, cursor: c.cursor, selection: c.selectionBackground, colours: [...NAMES.map((n) => c[n]), ...NAMES.map((n) => c[big(n)])] };
+}
+const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+/** From 1, which cannot be seen, to 21. */
+export const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
 /** The session's own, the one chosen in the settings, or the standard when it is not known any more. */
-export function themeOf(p: { darkScheme: string; lightScheme: string }, dark: boolean, own = "") {
-  const mine = own && SCHEMES.find((s) => s.id === own);
+export function themeOf(p: { darkScheme: string; lightScheme: string }, dark: boolean, wanted = "") {
+  const known = allSchemes(), mine = wanted && known.find((s) => s.id === wanted);
   if (mine) return mine.theme;
-  const all = SCHEMES.filter((s) => s.dark === dark);
+  const all = known.filter((s) => s.dark === dark);
   return (all.find((s) => s.id === (dark ? p.darkScheme : p.lightScheme)) ?? all[0]).theme;
 }

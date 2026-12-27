@@ -16,7 +16,11 @@
 - KeePassXC entries are found by their path, so a reference stops working when the entry is moved or renamed, and entries with `/` in the name cannot be used. YubiKey is not supported.
 - Vault references must be typed, and only `https` servers with a key/value engine are supported.
 - Windows Credential Manager holds at most 2,560 bytes per entry; a longer password fails there.
-- Replacing a file on a server writes straight into it, so an interrupted upload leaves it incomplete. Transfers cannot be resumed, and stop when the terminal is closed.
+- Replacing a file on a server writes straight into it, so an interrupted upload leaves it incomplete until it goes on.
+- A stopped SFTP transfer can go on for as long as GeekTerm runs, not after a restart. The part of a download that has come is called `.part` until then; it is removed when the transfer is cleared or GeekTerm quits, but stays if GeekTerm is killed. Until then empty files and folders hold the names of what has not come yet. An upload that is stopped and never goes on leaves its first part on the server. SCP and transfers through the terminal start over.
+- Before a transfer goes on, GeekTerm compares size and time for a download, and also 32 samples of the file for an upload, among them the beginning and the end. A change between the samples is not noticed, so compare a checksum after moving firmware. If the file on the server is another one now, the transfer stops instead of replacing it.
+- The lock hides windows and refuses typing. It encrypts nothing, and whoever can use your account on the computer can remove it with `--forget-lock`. Dialogs of the operating system that were open before, such as the one for choosing a file, are not hidden. The time without use is checked every two seconds, so the windows can be seen for a moment when the computer wakes up.
+- When GeekTerm locks while a command of several lines is being sent, the rest is not sent. GeekTerm says so after it is opened.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
 - SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
 - Files through the terminal have been tried with `sz` and `rz` in containers, but not with equipment or a serial line. Kermit is missing.

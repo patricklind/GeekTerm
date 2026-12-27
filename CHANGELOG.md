@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- SFTP transfers go on after a lost connection. The panel shows how far a transfer came, and **Go on** continues it when you are connected again, also in a new terminal to the same server. GeekTerm checks first that the file is still the same, and otherwise starts it over.
+- A lock with a password of its own, under **File > Lock GeekTerm**. It hides all windows at once, by itself after a time without use, and when GeekTerm starts. Terminals stay connected.
+- Your own colours for terminals, with a preview. They can be imported from iTerm2, Windows Terminal, kitty, Ghostty and X resources, and exported.
 - Files through the terminal itself: Zmodem, Ymodem, Xmodem-1K and Xmodem in both directions, and a file as text or as it is. For equipment on a serial line, and servers that SFTP cannot reach. When `sz` or `rz` is started on a server, GeekTerm notices it and asks.
 - A TFTP server for firmware and configurations, under Terminal. It is off until you start it, shares one folder, answers only the networks you write, and stops by itself after an hour without use.
 - Login works when the SSH agent holds many keys. Servers hang up after a few, before the password; GeekTerm now tries again without them and says so.

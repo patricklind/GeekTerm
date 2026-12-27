@@ -75,6 +75,8 @@ type Dialer struct {
 	Memory *credentials.Memory
 	// NoDefaultKeys disables the ~/.ssh/id_* fallback (used by tests).
 	NoDefaultKeys bool
+
+	key string // of the server that was verified last
 }
 
 func (d *Dialer) audit(kind, detail string) {
@@ -91,6 +93,7 @@ type sshConn struct {
 	down    chan error // the last client's transport error
 	cancel  context.CancelFunc
 	once    sync.Once
+	key     string
 }
 
 func (t *Target) timeout() time.Duration { return time.Duration(max(t.TimeoutSec, 1)) * time.Second }
@@ -108,6 +111,7 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 		}
 	}()
 	via, err := d.hops(ctx, life, c, hops)
+	c.key = d.key
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +190,14 @@ func Client(c Conn) *ssh.Client {
 		return s.clients[len(s.clients)-1]
 	}
 	return nil
+}
+
+// HostKey is the fingerprint of the server at the end, or "".
+func HostKey(c Conn) string {
+	if s, ok := c.(*sshConn); ok {
+		return s.key
+	}
+	return ""
 }
 
 func (c *sshConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
@@ -331,7 +343,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 			if err := d.verify(ctx, addr, key, w); err != nil {
 				return err
 			}
-			accepted = true
+			accepted, d.key = true, ssh.FingerprintSHA256(key)
 			w.extend(max(timeout, authLimit))
 			if verifyOnly {
 				return errVerified
