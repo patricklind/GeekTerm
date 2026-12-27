@@ -8,7 +8,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 1. Before the first public release
 
-- [ ] 👤 Make the key that signs updates and save it as a secret on GitHub ([guide](docs/RELEASING.md)). Without it GeekTerm cannot look for updates
+- [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
 - [ ] 👤 Push the tag for the version. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
 - [ ] 👤 Publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
