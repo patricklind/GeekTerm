@@ -209,7 +209,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &sessions.Session{Name: "r1", FolderID: sub.ID, Protocol: "ssh", Host: "r1", Tags: []string{"x"}, Meta: map[string]string{"rack": "4"}, Favorite: true,
+	a := &sessions.Session{Name: "r1", FolderID: sub.ID, Protocol: "ssh", Host: "r1", Tags: []string{"x"}, Meta: map[string]string{"rack": "4", "netbox": "https://nb.internal/dcim/devices/1/"}, Favorite: true,
 		Settings: sessions.Settings{Port: &port, CredentialID: str(""), ProxyCommand: "nc --password hunter2 %h %p", Forwards: []string{"D 1080"}, LegacyAlgorithms: true}}
 	b := &sessions.Session{Name: "old", FolderID: sub.ID, Protocol: "telnet", Host: "o", Settings: sessions.Settings{AllowPlaintext: true}}
 	if err := st.Save(ctx, a, b); err != nil {
@@ -219,15 +219,19 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatal(n, err)
 	}
-	for _, secret := range []string{"hunter2", "op://", "unrelated", cp.ID} {
+	for _, secret := range []string{"hunter2", "op://", "unrelated", cp.ID, "nb.internal"} {
 		if strings.Contains(string(out), secret) {
 			t.Errorf("the export contains %q", secret)
 		}
 	}
 
-	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), string(out)))
+	// A file cannot say which device in NetBox a session is.
+	p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), strings.Replace(string(out), `"rack": "4"`, `"rack": "4", "netbox": "https://nb/dcim/devices/1/"`, 1)))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if r1 := find(t, p, "r1"); len(r1.Meta) != 1 {
+		t.Error(r1.Meta)
 	}
 	for what, name := range map[string]string{NoCommand: "r1", NoForwards: "r1", NoLegacy: "r1", NoPlaintext: "old", NoAgent: "Site"} {
 		if !has(p, what, name) {
@@ -281,7 +285,7 @@ func TestRoundTrip(t *testing.T) {
 			t.Fatalf("%+v %v", hops, err)
 		}
 	}
-	if x, _ := st.Get(ctx, a.ID); x.Settings.ProxyCommand == "" {
+	if x, _ := st.Get(ctx, a.ID); x.Settings.ProxyCommand == "" || x.Meta["netbox"] == "" {
 		t.Error("the original was changed")
 	}
 }
@@ -497,6 +501,54 @@ func TestAnImportNeverTypes(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	if !has(p, NoIdle, "F") || !has(p, NoIdle, "s") || !has(p, NoRemote, "s") || !has(p, NoSteps, "s") || !has(p, NoConfig, "F") || !has(p, NoConfig, "s") {
+		t.Errorf("%+v", p.Left)
+	}
+}
+
+// A file must not choose a key by itself.
+func TestKeyOfASession(t *testing.T) {
+	ctx := context.Background()
+	st, prof := stores(t)
+	agent, file, bad := "agent:system:SHA256:"+strings.Repeat("a", 43), "~/.ssh/lab", "C:relative"
+	f, err := st.SaveFolder(ctx, sessions.Folder{Name: "F", Settings: sessions.Settings{Key: &agent}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(ctx, &sessions.Session{Name: "k1", FolderID: f.ID, Protocol: "ssh", Host: "a", Settings: sessions.Settings{Key: &file}}, &sessions.Session{Name: "k2", FolderID: f.ID, Protocol: "ssh", Host: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := Export(ctx, st, prof, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(text string) *Plan {
+		p, err := Read(write(t, filepath.Join(t.TempDir(), "x.json"), text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, use := range []bool{false, true} {
+		p := read(string(out))
+		if v, err := p.Preview(ctx, st, prof); err != nil || !reflect.DeepEqual(v.Keys, []string{agent, file}) {
+			t.Fatalf("%+v %v", v, err)
+		}
+		st2, prof2 := stores(t)
+		if _, err := p.Apply(ctx, st2, prof2, Choices{Folder: "x", Keys: use}); err != nil {
+			t.Fatal(err)
+		}
+		all, _ := st2.All(ctx)
+		for _, s := range all {
+			e, err := st2.Effective(ctx, s)
+			if want := map[bool]string{true: map[string]string{"k1": file, "k2": agent}[s.Name]}[use]; err != nil || e.Key != want || e.CredentialID != "" {
+				t.Errorf("%s %v: %q %v", s.Name, use, e.Key, err)
+			}
+		}
+		if l, _ := prof2.List(ctx); len(l) != 0 {
+			t.Error(l)
+		}
+	}
+	if p := read(strings.Replace(string(out), file, bad, 1)); !has(p, NoKey, "k1") || len(p.Sessions) != 2 {
 		t.Errorf("%+v", p.Left)
 	}
 }

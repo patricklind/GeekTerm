@@ -112,6 +112,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	c.Engine.Ended = c.Files.End
 	c.Engine.Locked = c.Locked
 	c.Engine.Proxy = c.Proxy
+	c.Profiles.Elsewhere = c.refUsed
 	c.Configs = &configs.Store{DB: db, Vault: credentials.Keychain{}}
 	c.Scripts = &script.Manager{Engine: c.Engine, Audit: c.Engine.Audit, Dir: func() string { return filepath.Join(dir, "output") }, Emit: func(e script.Event) {
 		if a := application.Get(); a != nil {
@@ -627,9 +628,9 @@ func (s *SystemService) OpenURL(raw string) error {
 	return application.Get().Browser.OpenURL(u)
 }
 
-func (s *SystemService) PickKeyFile() (string, error) {
+func (s *SystemService) PickKeyFile(ctx context.Context) (string, error) {
 	home, _ := os.UserHomeDir()
-	return application.Get().Dialog.OpenFile().SetTitle("Private key").ShowHiddenFiles(true).
+	return dialogFor(ctx, application.Get().Dialog.OpenFile()).SetTitle("Private key").ShowHiddenFiles(true).
 		SetDirectory(filepath.Join(home, ".ssh")).PromptForSingleSelection()
 }
 

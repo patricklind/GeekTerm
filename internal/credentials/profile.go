@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -34,9 +35,11 @@ type Profile struct {
 type Store struct {
 	db  *database.DB
 	reg *Registry
+	// Elsewhere tells whether something else than a profile uses a reference.
+	Elsewhere func(ctx context.Context, ref string) bool
 }
 
-func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db, reg} }
+func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db: db, reg: reg} }
 
 func (p *Profile) validate(reg *Registry) error {
 	p.Name = strings.TrimSpace(p.Name)
@@ -110,17 +113,24 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	_, err = s.db.ExecContext(ctx, `INSERT INTO credential_profiles(id,name,data,created_at,updated_at) VALUES(?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,updated_at=excluded.updated_at`, p.ID, p.Name, string(b), now, now)
 	if err == nil && old != nil {
-		forgetReplaced(old, p)
+		s.Forget(ctx, old.PasswordRef, old.PassphraseRef)
 	}
 	return err
 }
 
-// forgetReplaced removes keychain items that old refers to and now does not.
-func forgetReplaced(old, now *Profile) {
-	for _, ref := range []string{old.PasswordRef, old.PassphraseRef} {
-		if strings.HasPrefix(ref, keychainScheme+"://") && ref != now.PasswordRef && ref != now.PassphraseRef {
-			_ = Keychain{}.Delete(ref) // already gone is fine
+// Forget removes what is in the keychain and nothing uses any more. When that
+// cannot be told, it stays.
+func (s *Store) Forget(ctx context.Context, refs ...string) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, ref := range refs {
+		if !strings.HasPrefix(ref, keychainScheme+"://") || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
+			slices.ContainsFunc(list, func(p Profile) bool { return ref == p.PasswordRef || ref == p.PassphraseRef }) {
+			continue
 		}
+		_ = Keychain{}.Delete(ref) // already gone is fine
 	}
 }
 
@@ -142,6 +152,6 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", id); err != nil {
 		return err
 	}
-	forgetReplaced(p, &Profile{})
+	s.Forget(ctx, p.PasswordRef, p.PassphraseRef)
 	return nil
 }

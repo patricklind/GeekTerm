@@ -29,9 +29,13 @@ func Plaintext(protocol string) bool { return protocol == ProtocolTelnet || prot
 
 // Settings are the inheritable options. nil means "inherit".
 type Settings struct {
-	Username          *string `json:"username,omitempty"`
-	Port              *int    `json:"port,omitempty"`
-	CredentialID      *string `json:"credentialId,omitempty"`
+	Username     *string `json:"username,omitempty"`
+	Port         *int    `json:"port,omitempty"`
+	CredentialID *string `json:"credentialId,omitempty"`
+	// Key is the only SSH key that is offered: a file, or one in an agent; see
+	// connection.CheckKey. "" leaves it to the credential profile. A profile
+	// that is chosen closer to the session counts instead of a key further out.
+	Key               *string `json:"key,omitempty"`
 	JumpHostID        *string `json:"jumpHostId,omitempty"`
 	KeepaliveSec      *int    `json:"keepaliveSec,omitempty"`
 	ConnectTimeoutSec *int    `json:"connectTimeoutSec,omitempty"`
@@ -116,12 +120,17 @@ type Item struct {
 	Favorite bool   `json:"favorite"`
 }
 
+// InventoryField is the field of a session that says which device in NetBox it
+// is. It never comes from a file, and is not put in one.
+const InventoryField = "netbox"
+
 // Effective is a session's settings after inheritance. Origin maps the JSON
 // field name to where the value came from: "session", a folder name, "default".
 type Effective struct {
 	Username          string            `json:"username"`
 	Port              int               `json:"port"`
 	CredentialID      string            `json:"credentialId"`
+	Key               string            `json:"key"`
 	JumpHostID        string            `json:"jumpHostId"`
 	KeepaliveSec      int               `json:"keepaliveSec"`
 	ConnectTimeoutSec int               `json:"connectTimeoutSec"`
@@ -205,6 +214,16 @@ func resolve(layers []layer) Effective {
 			break
 		}
 	}
+	e.Origin["key"] = "default"
+	for i := range layers {
+		s := &layers[i].s
+		if s.Key != nil {
+			e.Key, e.Origin["key"] = *s.Key, layers[i].name
+		}
+		if s.Key != nil || s.CredentialID != nil {
+			break
+		}
+	}
 	for i := range layers {
 		if s := &layers[i].s; s.Username != nil || s.CredentialID != nil {
 			e.ProfileFirst = s.Username == nil
@@ -256,6 +275,11 @@ func (s *Settings) validate() error {
 	}
 	if s.TermType != nil {
 		if err := cleanText("terminal type", *s.TermType, 64); err != nil {
+			return err
+		}
+	}
+	if s.Key != nil && *s.Key != "" {
+		if err := connection.CheckKey(*s.Key); err != nil {
 			return err
 		}
 	}

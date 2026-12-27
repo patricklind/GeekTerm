@@ -717,7 +717,7 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		if i > 0 && (e.ProxyCommand != "" || (e.Proxy != "" && h.Session.Settings.Proxy != nil)) {
 			return nil, fmt.Errorf("%s has both a jump host and a proxy; set the proxy on the first jump host", h.Session.Name)
 		}
-		tg := connection.Target{Name: h.Session.Name, Host: h.Session.Host, Port: e.Port, Username: e.Username,
+		tg := connection.Target{Name: h.Session.Name, Host: h.Session.Host, Port: e.Port, Username: e.Username, Key: e.Key,
 			KeepaliveSec: e.KeepaliveSec, TimeoutSec: e.ConnectTimeoutSec, LegacyAlgorithms: e.LegacyAlgorithms}
 		if e.CredentialID != "" {
 			if tg.Profile, err = t.e.Profiles.Get(ctx, e.CredentialID); err != nil {

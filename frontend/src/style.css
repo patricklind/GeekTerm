@@ -126,5 +126,6 @@ button.link { align-self: flex-start; border: 0; background: none; padding: 2px 
 .field > .days { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; padding-top: 5px; } .days label { display: flex; align-items: center; gap: 4px; } .field .days input { margin: 0; }
 .plans li { display: block; } .plans li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .plans li > div > span { flex: 1 1 220px; } .plans li > p { margin: 4px 0 0; } .plans details { margin-top: 4px; color: var(--dim); } .plans summary { cursor: default; } .plans details ul { margin: 4px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; } .plans details li { border: 0; padding: 1px 0; overflow-wrap: anywhere; }
 .chosen { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; } .chosen li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
+.seek { display: flex; gap: 8px; } .seek input { flex: 1; min-width: 0; }
 .hosts { max-height: 260px; overflow: auto; } .hosts label { display: flex; align-items: flex-start; gap: 8px; flex: 1; min-width: 0; } .hosts input { margin: 2px 0 0; flex: none; }
 .list small.error { color: var(--bad); }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,9 +18,12 @@ import (
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/files"
+	"github.com/geekterm/geekterm/internal/keys"
 	"github.com/geekterm/geekterm/internal/modem"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/zalando/go-keyring"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // These tests use the programs of others, in the containers of test/lab. Run
@@ -727,5 +731,61 @@ func TestLabUnattended(t *testing.T) {
 	}
 	if text, err := s.Text(x.ctx, v[0].ID); err != nil || !strings.HasPrefix(text, "root:") || !strings.Contains(text, "\nlab:") {
 		t.Errorf("%q %v", text, err)
+	}
+}
+
+// OpenSSH hangs up after six keys. With the one of the session it gets in,
+// although the agent has more before it.
+func TestLabKeyOfTheSession(t *testing.T) {
+	x := newLab(t) // not at the same time as the others: they must not see the agent
+	dir, err := os.MkdirTemp("/tmp", "gt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "a")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ring := agent.NewKeyring()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go agent.ServeAgent(ring, c)
+		}
+	}()
+	t.Setenv("SSH_AUTH_SOCK", sock)
+	k := NewKeyService(x.c)
+	var line string
+	for i := range 9 {
+		key, err := keys.Generate("ed25519")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := connection.AddToAgent(x.ctx, "system", key, nil, fmt.Sprint("lab-", i), 0); err != nil {
+			t.Fatal(err)
+		}
+		pub, _ := ssh.NewPublicKey(key.Public())
+		line = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) + " geekterm-lab-key"
+	}
+	list, err := k.InAgent(x.ctx, "system")
+	if err != nil || len(list) != 9 {
+		t.Fatal(list, err)
+	}
+	s := x.open(x.jump) // the password still works, after the keys
+	if s.failed != "" {
+		t.Fatal(s.failed)
+	}
+	s.run("mkdir -p -m 700 ~/.ssh; echo '" + line + "' >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys")
+	defer s.run("sed -i /geekterm-lab-key/d ~/.ssh/authorized_keys")
+	id := x.session("by key", sessions.ProtocolSSH, "127.0.0.1", 22022, func(set *sessions.Settings) { set.Key = &list[8].Key })
+	by := x.open(id)
+	if by.failed != "" || len(by.asked) != 0 || !strings.Contains(by.run("id -un"), "lab") {
+		t.Errorf("%q %+v", by.failed, by.asked)
 	}
 }

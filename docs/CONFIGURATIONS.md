@@ -42,6 +42,7 @@ Some changes cannot be seen: FortiOS writes the same password or private key in 
 - It only happens while GeekTerm is open and not locked, and the computer is awake. GeekTerm does not start itself. If the time was missed, it is done when GeekTerm is open again, unless you turn that off. Several missed times become one.
 - GeekTerm makes its own connections, four at a time, and closes them again. Your open terminals are not used. A device gets at most ten minutes.
 - Nobody is there to answer. The login must be saved in a credential profile, and you must have connected once and accepted the server's key. A server that is unknown, has another key, or asks for something that is not saved, fails and is listed. GeekTerm never accepts a key by itself.
+- Equipment that did not answer is tried again, two times with 15 minutes between unless you choose otherwise. The result so far can be seen while it waits, and you get one message when all of it is done. An unknown server or a login that was refused is not tried again, as that could lock the account. If the next fixed time comes first, it takes over. Changing the schedule ends the new attempts.
 - A password manager must be unlocked. 1Password may show its own question on the screen.
 - Forwards and agent forwarding of the session are not used. A log that the session has is written.
 - Local terminals and serial ports are left out, and a session that runs a command instead of a shell fails, so that the command is never run by the clock.

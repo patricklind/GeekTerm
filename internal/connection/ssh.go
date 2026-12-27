@@ -29,6 +29,7 @@ type Target struct {
 	Port             int
 	Username         string // overrides the profile's
 	Profile          *credentials.Profile
+	Key              string // the only one to offer; see CheckKey
 	KeepaliveSec     int
 	TimeoutSec       int
 	LegacyAlgorithms bool
@@ -383,7 +384,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		// A server counts each key as an attempt, and hangs up after some: with
 		// an agent full of keys nobody would get as far as the password.
-		if accepted && !verifyOnly && !t.ownKeyOnly && a.offered > 1 && !a.login && !strings.Contains(err.Error(), "unable to authenticate") {
+		if accepted && !verifyOnly && !t.ownKeyOnly && t.Key == "" && a.offered > 1 && !a.login && !strings.Contains(err.Error(), "unable to authenticate") {
 			d.UI.Notice("The server hung up after too many SSH keys. Trying again without those of the agent. A credential profile can name the one to use.")
 			again := *t
 			again.ownKeyOnly, again.user = true, user
@@ -493,19 +494,20 @@ func (d *Dialer) username(ctx context.Context, t *Target, w *watchdog) (string, 
 // auth supplies credentials for one server. Everything is resolved lazily:
 // nothing is fetched until the host key is accepted and the server has asked.
 type auth struct {
-	d       *Dialer
-	ctx     context.Context
-	t       *Target
-	w       *watchdog
-	err     error // first provider failure, more useful than "unable to authenticate"
-	user    string
-	typed   string // to be remembered if it works
-	tried   string // remembered, and sent
-	pwUsed  bool
-	otpUsed bool
-	offered int  // keys
-	login   bool // it came as far as a password
-	agent   io.ReadWriteCloser
+	d         *Dialer
+	ctx       context.Context
+	t         *Target
+	w         *watchdog
+	err       error // first provider failure, more useful than "unable to authenticate"
+	user      string
+	typed     string // to be remembered if it works
+	tried     string // remembered, and sent
+	pwUsed    bool
+	otpUsed   bool
+	offered   int  // keys
+	login     bool // it came as far as a password
+	cancelled bool // the user wants no more questions
+	agent     io.ReadWriteCloser
 }
 
 func (a *auth) close() {
@@ -536,10 +538,20 @@ func (a *auth) fail(err error) error {
 	return err
 }
 
+// noKey tells why the key of the session is not used, as the server may now
+// accept a password instead.
+func (a *auth) noKey(err error) error {
+	if a.t.Key != "" && !a.cancelled {
+		a.d.UI.Notice("SSH key: " + err.Error())
+	}
+	return err
+}
+
 func (a *auth) secret(ref string) (string, error) {
 	defer a.w.pause()()
 	s, err := a.d.Secrets.Resolve(a.ctx, ref)
 	if err != nil {
+		a.cancelled = a.cancelled || errors.Is(err, errCancelled)
 		return "", a.fail(err)
 	}
 	defer s.Wipe()
@@ -586,7 +598,7 @@ func (a *auth) question(q Question) (Answer, error) {
 	q.Remember = q.Remember && a.d.Memory != nil
 	// The library tries the next method after a refusal, which must not
 	// bring up another prompt.
-	if errors.Is(a.err, errCancelled) {
+	if a.cancelled {
 		return Answer{}, a.err
 	}
 	defer a.w.pause()()
@@ -595,6 +607,7 @@ func (a *auth) question(q Question) (Answer, error) {
 		return Answer{}, err
 	}
 	if !r.OK || len(r.Values) != len(q.Fields) {
+		a.cancelled = true
 		return Answer{}, a.fail(errCancelled)
 	}
 	r.Remember = r.Remember && q.Remember
@@ -610,6 +623,15 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 		}
 		return withoutSHA1(s)
 	}
+	chosen, inAgent := agentKey(a.t.Key)
+	if a.t.Key != "" {
+		if inAgent == "" && expand(p.KeyPath) != expand(a.t.Key) {
+			// These belong to the profile's own key.
+			p.KeyPath, p.CertPath, p.PassphraseRef = a.t.Key, "", ""
+		} else if inAgent != "" {
+			p.KeyPath, p.AgentSocket = "", chosen
+		}
+	}
 	cert := a.certificate(p)
 	// with offers the certificate before the bare key.
 	with := func(s ssh.Signer) {
@@ -624,9 +646,21 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 	if p.KeyPath != "" {
 		s, err := a.keyFile(p)
 		if err != nil {
-			return nil, err
+			return nil, a.noKey(err)
 		}
 		with(safe(s))
+	}
+	if inAgent != "" {
+		s, err := a.fromAgent(p.AgentSocket, inAgent)
+		if err != nil {
+			return nil, a.noKey(a.fail(err))
+		}
+		for _, x := range s {
+			with(safe(x))
+		}
+	}
+	if a.t.Key != "" {
+		return out, nil
 	}
 	if sock := credentials.AgentPath(p.AgentSocket); sock != "" && !a.t.ownKeyOnly {
 		if c, err := dialAgent(sock); err == nil {

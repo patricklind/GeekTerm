@@ -8,7 +8,7 @@ Updated 2026-12-27, version 0.1.0.
 | 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS; on Windows it starts, but only the build server has run it; remaining items in the tracker |
 | 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, serial (no hardware test yet), proxies, highlighting, commands, keys, scratchpad, restored and named layouts, sessions that open at the start, a lock, own colours, reconnection, import and export, automatic login, opening from the command line built; the rest not started |
 | 3 | Credential providers | 1Password, Bitwarden, KeePassXC, HashiCorp Vault, keychain, agent, SSH key tools and certificates built. The password managers are tested with simulated CLIs only |
-| 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
+| 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Sessions from NetBox built, tried against NetBox 4.7.8 in a container; the rest not started |
 | 5 | Scripting, automation, file transfer, configuration management | SFTP, which goes on after a lost connection, and SCP built; Xmodem, Ymodem, Zmodem, Kermit and a TFTP server built, not tested with equipment; scripts built, tested with simulated equipment; saved configurations with comparison, search and reading by the clock built, tested with simulated equipment; pushing configurations not started |
 | 6 | Plugins, themes, migration, optional AI | Not started |
 | 7 | Remaining features, performance, security testing | Not started |

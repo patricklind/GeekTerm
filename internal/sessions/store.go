@@ -433,6 +433,22 @@ func (st *Store) Import(ctx context.Context, name string, folders []Folder, list
 	return st.insert(ctx, add, list)
 }
 
+// Place adds folders, whose IDs are given, parents first, and saves sessions
+// in them, all or nothing.
+func (st *Store) Place(ctx context.Context, folders []Folder, list []*Session) error {
+	for i := range folders {
+		if err := folders[i].check(); err != nil {
+			return err
+		}
+	}
+	for _, s := range list {
+		if err := s.validate(); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+	}
+	return st.insert(ctx, folders, list)
+}
+
 func (st *Store) each(ctx context.Context, ids []string, query string, args func(id string) []any) error {
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -514,7 +530,7 @@ type Change struct {
 
 // together lists the settings that Change may touch: those a folder can have.
 // What weakens security is decided for one session at a time.
-var together = strings.Fields(`username port credentialId jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
+var together = strings.Fields(`username port credentialId key jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
 	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand scheme`)
 
 // Edit changes several sessions, or none if one of them does not allow it.

@@ -23,6 +23,15 @@ var (
 	errNeedsOpen  = errors.New("the password manager is locked")
 )
 
+type away struct{ error }
+
+// Away reports whether the equipment did not answer, so that it does no harm
+// to try again later. After a refused login it could lock an account.
+func Away(err error) bool {
+	var a away
+	return errors.As(err, &a)
+}
+
 type unattended struct {
 	ctx    context.Context
 	open   []byte
@@ -30,6 +39,7 @@ type unattended struct {
 	mu     sync.Mutex
 	asked  error  // the first question
 	closed string // why the connection ended
+	away   bool   // the equipment never answered
 }
 
 func (u *unattended) Context() context.Context { return u.ctx }
@@ -57,7 +67,8 @@ func (u *unattended) Send(b []byte) error {
 	case "closed":
 		u.mu.Lock()
 		defer u.mu.Unlock()
-		u.closed = e.Text
+		// Error: it never came as far as a terminal.
+		u.closed, u.away = e.Text, e.Retry && e.Error
 	}
 	return nil
 }
@@ -87,6 +98,8 @@ func (u *unattended) why() error {
 	switch {
 	case u.asked != nil:
 		return u.asked
+	case u.away:
+		return away{errors.New(u.closed)}
 	case u.closed != "":
 		return errors.New(u.closed)
 	}

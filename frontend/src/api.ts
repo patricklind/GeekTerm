@@ -7,6 +7,8 @@ export interface Settings {
   username?: string;
   port?: number;
   credentialId?: string;
+  /** The only SSH key to offer: a file, or agent:system:SHA256:…; empty leaves it to the profile. */
+  key?: string;
   jumpHostId?: string;
   keepaliveSec?: number;
   connectTimeoutSec?: number;
@@ -32,6 +34,15 @@ export interface Settings {
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
 export interface KeyInfo { id: string; path: string; type: string; fingerprint: string; comment: string; public: string; encrypted: boolean; putty: boolean; cert: string }
+export interface Inventory { id: string; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string }
+export interface InventoryPreview {
+  id: string; unlock: string; folder: string; same: number; logins: string[];
+  certificate: { fingerprint: string; subject: string; issuer: string; until: number; reason: string; changed: boolean; trusted: boolean } | null;
+  new: { key: string; name: string; host: string; folder: string; info: string; known: boolean }[];
+  changed: { session: string; name: string; host: string; newName: string; newHost: string }[];
+  gone: { name: string; reason: string }[]; skipped: { name: string; reason: string }[];
+}
+export interface AgentKey { key: string; fingerprint: string; type: string; comment: string }
 export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
@@ -84,10 +95,10 @@ export interface NewHost { host: string; keys: string[]; old: string[] }
 export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; skipped: number }
 export interface Proxy { id: string; name: string; address: string; credentialId: string }
 /** When to read which configurations; day 0 is Sunday. */
-export interface Schedule { id: string; name: string; on: boolean; at: string; days: number[]; late: boolean; whole: boolean; folder: string; sessions: string[]; since: number }
-export interface ScheduleResult { session: string; name: string; state: "first" | "changed" | "same" | "failed"; error: string }
+export interface Schedule { id: string; name: string; on: boolean; at: string; days: number[]; late: boolean; whole: boolean; folder: string; sessions: string[]; since: number; tries: number; wait: number }
+export interface ScheduleResult { session: string; name: string; state: "first" | "changed" | "same" | "failed"; error: string; away: boolean }
 export interface ScheduleRun { due: number; started: number; ended: number; missed: boolean; error: string; results: ScheduleResult[] }
-export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; last: ScheduleRun | null }
+export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; again: number; last: ScheduleRun | null }
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
 
@@ -101,6 +112,7 @@ const f = bind("FileService");
 const k = bind("KeyService");
 const r = bind("ScriptService");
 const g = bind("ConfigService");
+const n = bind("InventoryService");
 const m = bind("ModemService");
 const d = bind("TftpService");
 
@@ -149,6 +161,7 @@ export const api = {
   runSchedule: (id: string) => g<void>("RunSchedule", id),
   stopSchedule: (id: string) => g<void>("StopSchedule", id),
   sshKeys: () => k<KeyInfo[]>("List"),
+  agentKeys: (agent: "system" | "1password") => k<AgentKey[]>("InAgent", agent),
   openKey: () => k<KeyInfo | null>("Open"),
   makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),
   convertKey: (id: string, pass: string, comment: string, newPass: string) => k<KeyInfo | null>("Convert", id, pass, comment, newPass),
@@ -222,6 +235,11 @@ export const api = {
   exportHostKeys: () => y<string>("ExportHostKeys"),
   readHostKeys: () => y<HostKeyImport | null>("ReadHostKeys"),
   importHostKeys: (id: string, replace: string[]) => y<number>("ImportHostKeys", id, replace),
+  inventories: () => n<Inventory[]>("List"),
+  saveInventory: (x: Inventory, before: Inventory, follow = false) => n<Inventory>("Save", x, before, follow),
+  deleteInventory: (id: string) => n<void>("Delete", id),
+  fetchInventory: (id: string, master: string) => n<InventoryPreview>("Fetch", id, master),
+  importInventory: (id: string, c: { add: string[]; change: string[] }) => n<number>("Import", id, c),
   proxies: () => y<Proxy[]>("Proxies"),
   /** before is what the window began with. */
   saveProxy: (p: Proxy, before: Proxy) => y<Proxy>("SaveProxy", p, before),

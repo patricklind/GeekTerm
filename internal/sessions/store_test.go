@@ -227,6 +227,28 @@ func TestCloserProfileBeatsFolderUserName(t *testing.T) {
 	}
 }
 
+// The closest choice of how to log in counts.
+func TestKeyAndProfile(t *testing.T) {
+	key, prof, none := Settings{Key: p("/k")}, Settings{CredentialID: p("c")}, Settings{Key: p("")}
+	for _, c := range []struct {
+		layers     []layer
+		want, from string
+	}{
+		{[]layer{{"session", key}, {"f", prof}}, "/k", "session"},
+		{[]layer{{"session", Settings{}}, {"f", key}}, "/k", "f"},
+		{[]layer{{"session", prof}, {"f", key}}, "", "default"},
+		{[]layer{{"session", none}, {"f", key}}, "", "session"},
+		{[]layer{{"session", Settings{Key: p("/k"), CredentialID: p("c")}}}, "/k", "session"},
+	} {
+		if e := resolve(c.layers); e.Key != c.want || e.Origin["key"] != c.from {
+			t.Errorf("%+v: %q %q", c.layers, e.Key, e.Origin["key"])
+		}
+	}
+	if (&Settings{Key: p("id_rsa")}).Check() == nil {
+		t.Error("a path that depends on where GeekTerm was started")
+	}
+}
+
 func TestPlaintextIsNeverInheritedOrImplied(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)
