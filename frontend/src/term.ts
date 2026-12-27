@@ -4,13 +4,14 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Preferences } from "./api";
 import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
-import { asksSecret, cleanPaste, keystrokes, MAX_RETRIES, retryDelay, runsOnPaste, type Quick } from "./logic";
+import { themeOf } from "./schemes";
+import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
@@ -30,25 +31,37 @@ export interface Hooks {
   log(s: LogState): void;
   /** Whether the key was used for something else than typing. */
   key(e: KeyboardEvent): boolean;
+  /** Whether it is about to connect again by itself. */
+  waiting(on: boolean): void;
+  /** Something happened while the terminal was out of sight. */
+  mark(what: Mark): void;
+  /** Names the connected terminal, for scripts. */
+  term(id: string): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
+export type Mark = "" | "output" | "bell";
 export type LogState = "off" | "on" | "paused";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const DATA = 0, CONTROL = 1, PASTE = 2;
 const mac = navigator.platform.startsWith("Mac");
 
-const dark: ITheme = {
-  background: "#10161f", foreground: "#d7dee8", cursor: "#38d9a9", cursorAccent: "#10161f", selectionBackground: "#2f5568",
-  black: "#1c2532", red: "#ff7a7a", green: "#4fd6a0", yellow: "#e8c468", blue: "#6cb0ff", magenta: "#d59bff", cyan: "#5fd4e6", white: "#c9d2de",
-  brightBlack: "#6f7f93", brightRed: "#ff9d9d", brightGreen: "#7ff0c2", brightYellow: "#ffe08f", brightBlue: "#9ccaff", brightMagenta: "#e6c0ff", brightCyan: "#95ecf8", brightWhite: "#ffffff",
-};
-const light: ITheme = {
-  background: "#ffffff", foreground: "#1b2430", cursor: "#0f8f6c", cursorAccent: "#ffffff", selectionBackground: "#b9e3d7",
-  black: "#1b2430", red: "#c0272d", green: "#137a4d", yellow: "#8a6100", blue: "#1660b8", magenta: "#8b35b5", cyan: "#0b7285", white: "#6a7685",
-  brightBlack: "#566272", brightRed: "#a51d22", brightGreen: "#0e6640", brightYellow: "#6f4e00", brightBlue: "#0f4c94", brightMagenta: "#702a93", brightCyan: "#085b6a", brightWhite: "#3b4756",
-};
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let audio: AudioContext | null = null, rang = 0;
+/** A short tone, at most once a second. */
+function beep() {
+  if (performance.now() - rang < 1000) return;
+  rang = performance.now();
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime;
+  o.frequency.value = 880;
+  g.gain.setValueAtTime(0.08, at);
+  g.gain.exponentialRampToValueAtTime(0.001, at + 0.15);
+  o.connect(g).connect(audio.destination);
+  o.start();
+  o.stop(at + 0.16);
+}
 
 // Web views allow about 16 WebGL contexts per page; the rest use the DOM renderer.
 const MAX_WEBGL = 12;
@@ -70,26 +83,29 @@ export class Term {
   private sending: Promise<boolean> = Promise.resolve(true);
   private marks: Highlighter;
   private gone = false;
+  private seen = false; // on the screen now
+  private marked: Mark = "";
   private ackTimer = 0;
   private up = 0; // when the connection was made, 0 when there is none
   private tries = 0;
   private retryTimer = 0;
+  private wish = 0; // counts what the user has asked for
   private observer: ResizeObserver;
 
   constructor(readonly spec: Spec, private prefs: Preferences, isDark: boolean, private hooks: Hooks, private idle = false) {
     this.el.className = "xt";
     this.xterm = new Terminal({
-      allowProposedApi: true, cursorBlink: true, ...this.look(prefs, isDark),
+      allowProposedApi: true, ...this.look(prefs, isDark),
       // OSC 8 links can show one address and open another, so the real one is confirmed.
       linkHandler: { activate: (_e, uri) => hooks.link(uri) },
     });
     this.marks = new Highlighter(this.xterm);
-    this.marks.refresh(isDark ? dark : light);
+    this.marks.refresh(themeOf(prefs, isDark));
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
     this.xterm.loadAddon(new Unicode11Addon());
     this.xterm.unicode.activeVersion = "11";
-    this.xterm.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey || e.ctrlKey) hooks.link(uri); }));
+    this.xterm.loadAddon(new WebLinksAddon((e, uri) => { if (this.prefs.linkClick || e.metaKey || e.ctrlKey) hooks.link(uri); }));
     this.xterm.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown" || !hooks.key(e)) return true;
       e.preventDefault();
@@ -98,6 +114,11 @@ export class Term {
     this.xterm.onData((d) => this.input(enc.encode(d), d));
     this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
+    this.xterm.onBell(() => {
+      if (this.prefs.bell === "off") return;
+      if (this.prefs.bell === "sound") beep();
+      this.mark("bell");
+    });
     this.xterm.onSelectionChange(() => {
       if (this.prefs.copySelect && !this.finding && this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection());
     });
@@ -115,7 +136,9 @@ export class Term {
   private look(p: Preferences, isDark: boolean) {
     return {
       fontFamily: `${p.fontFamily ? `"${p.fontFamily}", ` : ""}ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`,
-      fontSize: p.fontSize, scrollback: p.scrollback, theme: isDark ? dark : light, minimumContrastRatio: 3, screenReaderMode: p.screenReader,
+      fontSize: p.fontSize, scrollback: p.scrollback, theme: themeOf(p, isDark), minimumContrastRatio: p.contrast, screenReaderMode: p.screenReader,
+      lineHeight: p.lineHeight, letterSpacing: p.letterSpacing, cursorStyle: p.cursorStyle, cursorBlink: p.cursorBlink && !still.matches, drawBoldTextInBrightColors: p.boldBright,
+      wordSeparator: p.separators, scrollSensitivity: p.scrollSpeed, fastScrollSensitivity: p.fastScroll, scrollOnUserInput: p.typeScrolls, scrollOnEraseInDisplay: p.keepErased, macOptionClickForcesSelection: p.forceSelect,
       macOptionIsMeta: p.optionMeta, rightClickSelectsWord: mac && p.rightClick === "menu",
     };
   }
@@ -124,7 +147,7 @@ export class Term {
     this.prefs = p;
     if (!p.reconnect) this.stopRetry();
     Object.assign(this.xterm.options, this.look(p, isDark));
-    this.marks.refresh(isDark ? dark : light);
+    this.marks.refresh(themeOf(p, isDark));
     this.fit();
   }
 
@@ -139,7 +162,13 @@ export class Term {
     }
   }
 
+  private mark(what: Mark) {
+    if (this.seen || this.marked === what || this.marked === "bell") return;
+    this.hooks.mark((this.marked = what));
+  }
   visible(v: boolean) {
+    this.seen = v;
+    if (v && this.marked) this.hooks.mark((this.marked = ""));
     if (v && !this.gl && this.opened && webgl < MAX_WEBGL) {
       try {
         const gl = new WebglAddon();
@@ -167,6 +196,7 @@ export class Term {
     if (this.stream) return;
     clearTimeout(this.retryTimer);
     this.retryTimer = 0;
+    this.hooks.waiting(false);
     this.up = 0;
     const st = (this.stream = Stream("terminal"));
     st.binaryType = "arraybuffer";
@@ -178,6 +208,7 @@ export class Term {
       const b = new Uint8Array(ev.data as ArrayBuffer);
       if (b[0] === DATA) {
         const data = b.subarray(1);
+        if (!this.seen && this.prefs.activity) this.mark("output");
         this.xterm.write(data, () => { this.heard = performance.now(); if (this.stream === st) this.ack(data.length); });
         return;
       }
@@ -189,7 +220,7 @@ export class Term {
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
-          if (m.state === "connected") { this.up = performance.now(); this.hooks.files(m.files ?? ""); }
+          if (m.state === "connected") { this.up = performance.now(); this.hooks.term(m.term ?? ""); this.hooks.files(m.files ? m.term : ""); }
           this.set(m.state);
         }
       }
@@ -198,23 +229,25 @@ export class Term {
   }
 
   private ended(text: string, error: boolean, retry = false) {
-    const st = this.stream;
+    const st = this.stream, wish = this.wish;
     // One that has just been made and is lost again counts as another failure.
     if (this.up && performance.now() - this.up > 30_000) this.tries = 0;
     // Only what was connected comes back by itself, and only when the network
     // was the reason: never after a refused login or a logout.
-    const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < MAX_RETRIES;
+    const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < this.prefs.retries;
     if (!again) this.tries = 0;
     this.stream = null;
     st?.close();
     this.set("closed");
+    this.hooks.waiting(again);
     this.hooks.log("off");
+    this.hooks.term("");
     this.hooks.files("");
     // Runs once all earlier output is parsed.
     this.xterm.write("", () => {
       this.resetModes();
       this.note(`${t("Disconnected")}${text ? `: ${terr(text)}` : ""}`, error ? 31 : 33);
-      if (again && !this.stream && !this.gone) this.retry();
+      if (again && wish === this.wish && !this.stream && !this.gone) this.retry();
       else this.note(t("Press Enter to reconnect"));
     });
   }
@@ -229,6 +262,7 @@ export class Term {
     if (!this.retryTimer) return;
     clearTimeout(this.retryTimer);
     this.retryTimer = this.tries = 0;
+    this.hooks.waiting(false);
     this.note(t("Press Enter to reconnect"));
   }
 
@@ -293,8 +327,9 @@ export class Term {
    * one before, and are dropped if that is a question for a password.
    * Resolves false when lines were dropped.
    */
-  command(text: string, enter: boolean): Promise<boolean> {
-    const keys = keystrokes(text, enter).split(/(?<=\r)/), st = this.stream;
+  command(text: string, enter: boolean): Promise<boolean> { return this.lines(keystrokes(text, enter)); }
+  private lines(text: string): Promise<boolean> {
+    const keys = text.split(/(?<=\r)/), st = this.stream;
     const run = async () => {
       for (let i = 0; i < keys.length; i++) {
         if (i) {
@@ -309,8 +344,14 @@ export class Term {
     };
     return (this.sending = this.sending.then(run));
   }
-  /** Sends what a mapped key stands for. */
-  type(text: string) { if (this.state === "connected") { this.xterm.scrollToBottom(); this.frame(DATA, enc.encode(text)); } }
+  /** Sends what a mapped key stands for. Of several lines, those after a question for a password are dropped. */
+  type(text: string): Promise<boolean> {
+    if (this.state !== "connected") return Promise.resolve(true);
+    this.xterm.scrollToBottom();
+    if (/\r./s.test(text)) return this.lines(text);
+    this.frame(DATA, enc.encode(text));
+    return Promise.resolve(true);
+  }
   logging(action: "on" | "off" | "pause" | "resume") { this.control({ type: "log", action }); }
   /** Whether the program in the terminal wants the mouse for itself. */
   get mouse() { return this.xterm.modes.mouseTrackingMode !== "none"; }
@@ -346,19 +387,24 @@ export class Term {
   copy() { if (this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection()); }
 
   disconnect() {
+    this.wish++;
     if (this.stream) this.ended("", false);
-    else this.stopRetry();
+    else if (this.retryTimer) this.stopRetry();
+    else if (this.state === "connecting") this.ended("", false);
+    else this.hooks.waiting(false);
   }
   reconnect() {
+    const wish = ++this.wish;
     this.tries = 0;
     const st = this.stream;
     this.stream = null;
     st?.close();
     this.set("connecting");
     this.hooks.log("off");
+    this.hooks.term("");
     this.hooks.files("");
     this.xterm.write("", () => {
-      if (this.gone || this.stream) return;
+      if (this.gone || this.stream || wish !== this.wish) return;
       this.resetModes();
       this.connect();
     });

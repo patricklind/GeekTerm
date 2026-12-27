@@ -15,7 +15,10 @@
 | Remote output is never run as application code | It goes to the terminal emulator only; control characters are removed from server text shown elsewhere |
 | A proxy login goes only to its own proxy | The two are inherited together, never one alone. The login is fetched when the proxy asks for it. Covered by tests |
 | A proxy command belongs to one session | It is never inherited from a folder and runs without a shell. The audit log records the name of the program, not its arguments |
-| Texts the user writes are not a place for passwords | The scratchpad, saved commands and texts for keys are stored unprotected in the database. The interface says so where they are written |
+| A setting for all sessions cannot weaken them | The values that every session starts from leave out old algorithms, unencrypted connections, agent forwarding, forwards, proxies, jump hosts and credential profiles; those are chosen on a folder or a session as before |
+| A script never gets a password | `send_password()` answers only a line that asks for one, from the session's profile, and gives nothing back. Other text is refused at such a line. The question is recognised by its words, so an unusual one can be missed. Covered by tests |
+| A script reaches its own terminal only | The language has no files, programs, modules or network. `save` writes new files in one folder. Steps, output and saved text are limited; typing, Stop and a lost connection end it, and what is not sent yet is dropped. Runs are written to the audit log. Memory is not limited: a script you wrote yourself can use it up |
+| Texts the user writes are not a place for passwords | Scripts, the scratchpad, saved commands and texts for keys are stored unprotected in the database. The interface says so where they are written |
 | An imported file cannot give permissions | Old algorithms, unencrypted connections, forwards, proxy commands, commands to run on the server, login steps, anti-idle text and agent forwarding are left out and listed. Your login profiles are used only if you tick it. Sessions whose jump host is missing are left out instead of connecting directly. Covered by tests |
 | An export holds no secrets | Login profiles are named, not included, and proxy commands and login steps stay behind. Host and user names, notes and your own fields are in it. Covered by tests |
 | A refused login is not repeated | Automatic reconnection needs a lost network, and stops at any failure after the host key, and always when a proxy command fails. Covered by tests |
@@ -38,7 +41,7 @@ Passwords the user types for a prompt do pass from the interface to the core. St
 - GeekTerm runs the manager's own program and never reads its files. Secrets are not put in arguments, where other users could see them.
 - Bitwarden gets the master password, and later its session key, in the environment of its own process. Programs run by the same user can read that. `bw` offers no input for this that is safer. GeekTerm keeps the session key only, not the master password.
 - KeePassXC gets the password on standard input for every lookup, so GeekTerm must keep it in memory while it is open.
-- What is kept is overwritten and dropped after 15 minutes without use, with **Lock and Forget Passwords**, and on quit. Copies made by Go or the web view on the way cannot be wiped.
+- What is kept is overwritten and dropped after 15 minutes without use (a setting, at most 24 hours), with **Lock and Forget Passwords**, and on quit. Copies made by Go or the web view on the way cannot be wiped.
 - The question for a master password is a kind of its own, sent only by the core. A server can choose the words of a login prompt, but cannot open this dialog. A server can still write lookalike text in the terminal.
 - Vault keeps its own token, normally in `~/.vault-token`. GeekTerm neither reads nor copies it.
 

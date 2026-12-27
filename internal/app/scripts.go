@@ -1,0 +1,106 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/geekterm/geekterm/internal/script"
+)
+
+// Script is one the user has written.
+type Script struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+const maxScripts = 200
+
+// ScriptService keeps the user's scripts and runs them. The interface can only
+// run one that is saved, by its name here.
+type ScriptService struct{ c *Core }
+
+func NewScriptService(c *Core) *ScriptService { return &ScriptService{c: c} }
+
+func (s *ScriptService) List(ctx context.Context) ([]Script, error) {
+	return setting[Script](ctx, s.c, "scripts")
+}
+
+// Save checks a script and keeps it. Source that differs from before means
+// that it was changed in another window, and then nothing is saved.
+func (s *ScriptService) Save(ctx context.Context, x Script, before string) (*Script, error) {
+	x.Name = strings.TrimSpace(x.Name)
+	if err := plainText(x.Name, 64, false); err != nil {
+		return nil, err
+	}
+	x.Source = strings.ReplaceAll(x.Source, "\r\n", "\n")
+	if err := script.Check(x.Source); err != nil {
+		return nil, err
+	}
+	s.c.desk.Lock()
+	defer s.c.desk.Unlock()
+	list, err := repair[Script](ctx, s.c, "scripts")
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(list, func(y Script) bool { return y.ID != x.ID && strings.EqualFold(y.Name, x.Name) }) {
+		return nil, errors.New("there is already a script with that name")
+	}
+	if x.ID == "" {
+		if len(list) >= maxScripts {
+			return nil, errors.New("too many scripts")
+		}
+		x.ID = rand.Text()
+		list = append(list, x)
+	} else {
+		i := slices.IndexFunc(list, func(y Script) bool { return y.ID == x.ID })
+		if i < 0 || list[i].Source != before {
+			return nil, errors.New("the script was changed in another window; close it and open it again")
+		}
+		list[i] = x
+	}
+	return &x, s.put(ctx, list)
+}
+
+func (s *ScriptService) Delete(ctx context.Context, id string) error {
+	s.c.desk.Lock()
+	defer s.c.desk.Unlock()
+	list, err := repair[Script](ctx, s.c, "scripts")
+	if err != nil {
+		return err
+	}
+	return s.put(ctx, slices.DeleteFunc(list, func(y Script) bool { return y.ID == id }))
+}
+
+func (s *ScriptService) put(ctx context.Context, list []Script) error {
+	return (&SystemService{c: s.c}).put(ctx, "scripts", list)
+}
+
+// Start runs a script in each of the terminals. Those where it could not start
+// are returned with the reason.
+func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (map[string]string, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(list, func(y Script) bool { return y.ID == id })
+	if i < 0 {
+		return nil, errors.New("the script is gone")
+	}
+	failed := map[string]string{}
+	for _, t := range terms {
+		if _, err := s.c.Scripts.Start(t, list[i].Name, list[i].Source); err != nil {
+			failed[t] = err.Error()
+		}
+	}
+	return failed, nil
+}
+
+func (s *ScriptService) Stop(runs []string) {
+	if len(runs) > 0 {
+		s.c.Scripts.Stop(runs...)
+	}
+}

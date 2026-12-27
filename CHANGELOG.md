@@ -2,10 +2,20 @@
 
 ## Unreleased
 
+- A new settings window: eight pages, a search, a preview of colours and sizes before you save, and a way back to the standard values. New settings for colours in the terminal (nine schemes), size of everything, line height, spacing, cursor, bold, contrast, bell, mouse, scrolling, links, questions before pasting and closing, reconnecting, how long passwords are kept, the log folder, and values that every session starts from.
+- Easier to use: a new session can be saved and connected in one step, a credential profile can be made from there, and a page with settings of its own has a dot. A closed terminal has buttons to connect or edit the session. An empty window offers recent sessions, or to import. Files, scratchpad and scripts share one panel whose width can be changed.
+- Messages about a connection that fails say what to look at, for example that the port may be wrong or the name is not in DNS.
+- Changes in a dialog are not thrown away without a question, and neither are credential profiles and host keys.
+- Tabs have a menu, and a button lists all open terminals. Several messages can be seen at once, and errors stay until they are closed.
+- For keyboard and screen reader: lines between panels can be moved with the arrow keys, Cmd+F6 or Ctrl+F6 goes to the next area, several sessions can be chosen with Shift and the arrows, and connections that open and close are read aloud. States are told apart by shape as well as colour.
+- Scripts, in a panel next to the terminal: send commands, wait for answers, turn pages, pick out what matters and save it, in one terminal or all of them. They look like Python, cannot reach files, programs or the network, and never see a password. Typing in the terminal stops them. See [docs/SCRIPTING.md](docs/SCRIPTING.md).
 - Layouts, under View: save the tabs and panes of a window under a name, and open them again together, connected or waiting for Enter. Nothing that was typed is kept or repeated.
 - A list of the open terminals, under View, with a filter and a choice of several to connect, disconnect or close at once.
 - Keys, under Terminal: make a key send a text or choose something in the menu.
 - A scratchpad next to the terminal. The selected text or the current line can be pasted in the terminal, with the usual question about several lines. It is stored unprotected, so it is not for passwords.
+- A command palette: find anything in the menus, saved commands, open terminals and sessions by typing. Cmd+Shift+P, or Ctrl+Shift+A on Windows and Linux.
+- Saved commands with variables: `{{vlan}}` asks for a value each time, and `{{session}}` and `{{host}}` are filled in for each terminal.
+- A key with several lines of text stops at a question for a password, so the next line is not sent as the password.
 - Copy with colours, and highlight a selected text, from the right-click menu.
 - Disconnect without closing the terminal.
 - SSH keys, under File > SSH Keys: make a key, save a copy with another passphrase, convert a PuTTY key (.ppk), add a key to the SSH agent, and put the public key on the server a terminal is connected to. Files are never replaced.

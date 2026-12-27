@@ -233,7 +233,7 @@ func TestFilesOverTheTerminalsConnection(t *testing.T) {
 	c := &client{fakeStream: newStream(), ack: true}
 	go e.Serve(c)
 	c.ctl(map[string]any{"type": "open", "sessionId": list[0].ID, "cols": 80, "rows": 24})
-	id := c.until(t, "connected", func(ev event) bool { return ev.State == "connected" }).Files
+	id := c.until(t, "connected", func(ev event) bool { return ev.State == "connected" }).Term
 	if cl, err := e.SSH(id); id == "" || err != nil || cl == nil {
 		t.Fatalf("%q %v", id, err)
 	}

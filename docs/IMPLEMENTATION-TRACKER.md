@@ -34,6 +34,12 @@
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab
 - [x] Named layouts, list of open terminals, scratchpad, keys, copy with colours, highlighting of a selection
+- [x] Scripts: editor, send, wait, run with paging, passwords from the profile, files, several terminals
+- [x] Command palette, and variables in saved commands
+- [x] Settings window with search, preview, colour schemes and values for all sessions
+- [x] Simpler interface after a review of usability, design and accessibility
+- [x] Script engine corrected after a security review (21 findings)
+- [ ] Script recorder
 - [ ] Keys per session, and keys that run a script or a program
 - [ ] Session lock
 

@@ -44,7 +44,10 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean }
+export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
+  uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
+  bell: "off" | "mark" | "sound"; activity: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
+  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
@@ -56,8 +59,10 @@ export interface Choices { folder: string; skipExisting: boolean; profiles: bool
 export interface Entry { name: string; size: number; mode: string; perm: string; modified: number; dir: boolean; link: boolean }
 export interface Listing { path: string; entries: Entry[]; total: number }
 export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string }
+export interface Script { id: string; name: string; source: string }
+export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 export interface HostKey { host: string; type: string; fingerprint: string }
-export interface Info { version: string; os: string; arch: string; dataDir: string }
+export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -67,6 +72,7 @@ const y = bind("SystemService");
 const w = bind("WorkspaceService");
 const f = bind("FileService");
 const k = bind("KeyService");
+const r = bind("ScriptService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -90,6 +96,11 @@ export const api = {
   saveProfile: (p: Profile) => c<Profile>("Save", p),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
+  scripts: () => r<Script[]>("List"),
+  saveScript: (x: Script, before: string) => r<Script>("Save", x, before),
+  deleteScript: (id: string) => r<void>("Delete", id),
+  startScript: (id: string, terms: string[]) => r<Record<string, string>>("Start", id, terms),
+  stopScripts: (runs: string[]) => r<void>("Stop", runs),
   sshKeys: () => k<KeyInfo[]>("List"),
   openKey: () => k<KeyInfo | null>("Open"),
   makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),
@@ -122,14 +133,17 @@ export const api = {
 
   info: () => y<Info>("Info"),
   preferences: () => y<Preferences>("Preferences"),
-  savePreferences: (p: Preferences) => y<void>("SavePreferences", p),
+  /** Saves only what is given; the rest stays as it was last saved. */
+  changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),
+  defaultPreferences: () => y<Preferences>("DefaultPreferences"),
+  pickLogDir: () => y<string>("PickLogDir"),
   commands: () => y<Command[]>("Commands"),
   saveCommands: (c: Command[]) => y<void>("SaveCommands", c),
   layouts: () => y<NamedLayout[]>("Layouts"),
   keepLayout: (l: NamedLayout, replace: boolean) => y<void>("SaveLayout", l, replace),
   deleteLayout: (name: string) => y<void>("DeleteLayout", name),
   keys: () => y<KeyMap[]>("Keys"),
-  saveKeys: (l: KeyMap[]) => y<void>("SaveKeys", l),
+  saveKeys: (l: KeyMap[], before: KeyMap[]) => y<void>("SaveKeys", l, before),
   scratchpad: () => y<string>("Scratchpad"),
   saveScratchpad: (text: string) => y<void>("SaveScratchpad", text),
   serialPorts: () => y<string[]>("SerialPorts"),

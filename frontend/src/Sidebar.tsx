@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Folder, type Item, type Tree } from "./api";
 import { t } from "./i18n";
 import { findRow, flatten, rowKey, type Cursor, type Row } from "./logic";
-import { Icon, type MenuAt } from "./ui";
+import { Icon, keep, kept, type MenuAt } from "./ui";
 
 const H = 26, PAGE = 500;
 interface Page { items?: Item[]; wait: Promise<Item[]> }
@@ -20,8 +20,9 @@ export interface SidebarActions {
   error(e: unknown): void;
 }
 
-export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
-  const [open, setOpen] = useState(() => new Set(["$fav", "$recent", "$all"]));
+export function Sidebar({ tree, version, act, on, searchRef }: { on: Map<string, string>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
+  const [open, setOpen] = useState(() => new Set(kept("open", ["$fav", "$recent", "$all"])));
+  useEffect(() => keep("open", [...open]), [open]);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; items: Item[] } | null>(null);
   const hits = found?.items ?? null;
@@ -108,18 +109,19 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     const it = item(r);
     if (!it) return;
     const next = new Map(e.metaKey || e.ctrlKey || e.shiftKey ? picked : []);
-    if (e.shiftKey) {
-      // All of the range is fetched first, so nothing is left out unseen.
-      const range = rows.slice(Math.min(cursor, i), Math.max(cursor, i) + 1).filter((x) => x.kind === "session"), store = pages.current;
-      Promise.all([...new Set(range.filter((x) => !x.list.startsWith("$")).map((x) => page(x).wait))]).then(() => {
-        if (store !== pages.current) return;
-        for (const x of range) { const one = item(x); if (one) next.set(one.id, one); }
-        setPicked(next);
-      }, () => {});
-      return;
-    } else if ((e.metaKey || e.ctrlKey) && next.has(it.id)) next.delete(it.id);
+    if (e.shiftKey) return range(i, next);
+    if ((e.metaKey || e.ctrlKey) && next.has(it.id)) next.delete(it.id);
     else next.set(it.id, it);
     setPicked(next);
+  };
+  const range = (i: number, next: Map<string, Item>) => {
+    // All of the range is fetched first, so nothing is left out unseen.
+    const all = rows.slice(Math.min(cursor, i), Math.max(cursor, i) + 1).filter((x) => x.kind === "session"), store = pages.current;
+    Promise.all([...new Set(all.filter((x) => !x.list.startsWith("$")).map((x) => page(x).wait))]).then(() => {
+      if (store !== pages.current) return;
+      for (const x of all) { const one = item(x); if (one) next.set(one.id, one); }
+      setPicked(next);
+    }, () => {});
   };
   const activate = (r: Row | undefined) => {
     if (!r) return;
@@ -155,8 +157,15 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
   const key = (e: React.KeyboardEvent) => {
     const r = rows[cursor];
     const inSearch = e.target === searchRef.current;
-    if (e.key === "ArrowDown") go(cursor + 1);
-    else if (e.key === "ArrowUp") go(cursor - 1);
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step) {
+      if (e.shiftKey && !inSearch) range(Math.max(0, Math.min(rows.length - 1, cursor + step)), new Map(picked));
+      go(cursor + step);
+    } else if (e.key === " " && !inSearch) {
+      const it = r && item(r);
+      if (it) setPicked((all) => { const n = new Map(all); if (!n.delete(it.id)) n.set(it.id, it); return n; });
+      else if (r) activate(r);
+    }
     else if (e.key === "Enter" && inSearch && query.trim() && found?.query !== query) enter.current = query;
     else if (e.key === "Enter") activate(r);
     else if (e.key === "Escape" && query) setQuery("");
@@ -206,7 +215,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
             return (
               <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={depth + 1} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
                 className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && drop === to ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + depth * 14 }}
-                title={it ? [it.name, it.host].filter(Boolean).join(" · ") : undefined}
+                title={it ? `${[it.name, it.host].filter(Boolean).join(" · ")}\n${t("Double-click or press Enter to connect")}` : undefined}
                 draggable={r.kind !== "section"} onDragStart={(e) => { e.dataTransfer.setData("text/plain", ""); e.dataTransfer.effectAllowed = "move"; dragged.current = r.kind === "folder" ? { items: [], folder: r.folder } : it ? { items: chosen(it) } : null; }}
                 onDragOver={(e) => { if (to !== null && dragged.current) { e.preventDefault(); if (drop !== to) setDrop(to); } }} onDragLeave={() => setDrop(null)} onDrop={(e) => { e.preventDefault(); if (to !== null) void dropOn(to); }}
                 onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => { e.preventDefault(); menu(e, r, i); }}>
@@ -215,6 +224,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
                 {r.kind === "session" && <Icon name={it?.protocol === "local" || it?.protocol === "serial" ? "terminal" : "server"} />}
                 <span className="label">
                   <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
+                  {it && on.has(it.id) && <i className={`dot ${on.get(it.id)}`} role="img" aria-label={t("Open")} />}
                   {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
                   {r.kind === "folder" && r.folder.sessionCount > 0 && <span className="host">{r.folder.sessionCount}</span>}
                 </span>
@@ -222,7 +232,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
             );
           })}
         </div>
-        {hits && !hits.length && <p className="hint">{t("No matches")}</p>}
+        {hits && !hits.length && <p className="hint" role="status">{t("No matches")}</p>}
         {empty && <p className="hint">{t("No sessions yet")}</p>}
       </div>
     </nav>

@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 42 done, 34 partly, 31 not started, of 107.
+Status: 42 done, 38 partly, 29 not started, of 109.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -54,6 +54,8 @@ Status: 42 done, 34 partly, 31 not started, of 107.
 |  | Other character sets, national replacement sets | No |  | 2 |
 |  | 80/132 column switching, fixed column count | No |  | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
+|  | Colour schemes | Partly | Nine to choose from, for the whole application; none of your own and none per session | 2 |
+|  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |
 |  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
@@ -96,14 +98,14 @@ Status: 42 done, 34 partly, 31 not started, of 107.
 |  | Tab groups, tile and cascade | No |  | 2 |
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |
-|  | Command Manager | Partly | Create, edit, order; no folders or variables | 2 |
+|  | Command Manager | Partly | Create, edit, order, and variables that are asked for; no folders | 2 |
 |  | Scratchpad | Done | One text for the whole application, stored unprotected | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
 |  | Danish and English interface | Done |  | 1 |
-| Automation | Python scripting | No |  | 5 |
+| Automation | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Tested against a simulated switch and a local shell, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
-|  | Script recorder and editor | No |  | 5 |
+|  | Script recorder and editor | Partly | Editor with a check before saving. No recorder | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. No dragging out of it, no resuming | 5 |

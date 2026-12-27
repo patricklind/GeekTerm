@@ -18,6 +18,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Files over SFTP in a panel next to the terminal, and SCP for equipment without it
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
+- Scripts that look like Python and run in one or all terminals ([guide](docs/SCRIPTING.md))
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
@@ -67,7 +68,7 @@ GeekTerm uses the programs these come with, and stores only a reference to the e
 | KeePassXC | KeePassXC with `keepassxc-cli` | `keepassxc:///path/file.kdbx?entry=/Group/Entry&field=Password` |
 | HashiCorp Vault | The `vault` CLI, and `vault login` in a terminal | `vault://server:8200/mount/path#field` |
 
-Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes after the last use; **File > Lock and Forget Passwords** closes it at once. These have been tested with simulated programs, not yet with real accounts.
+Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes (a setting) after the last use; **File > Lock and Forget Passwords** closes it at once. These have been tested with simulated programs, not yet with real accounts.
 
 ## Documentation
 

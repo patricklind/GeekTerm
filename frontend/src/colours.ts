@@ -34,8 +34,9 @@ export function coloured(x: Terminal, theme: ITheme): { text: string; html: stri
     if (!line) return null;
     const from = y === p.start.y ? p.start.x : 0;
     let to = y === p.end.y ? p.end.x : line.length;
-    // A line that goes on below keeps its spaces, as when copying plain text.
-    if (!b.getLine(y + 1)?.isWrapped || y === p.end.y) to = Math.min(to, from + line.translateToString(true, from, to).length + wide(line, from, to));
+    // Only cells that were never written are left out. One such is at the end
+    // of a line that goes on because a wide character did not fit.
+    to = Math.min(to, from + line.translateToString(true, from, to).length + wide(line, from, to));
     if (y > p.start.y && !line.isWrapped) { html += "\n"; text += "\n"; }
     let run = "", now = "";
     const flush = () => { if (run) html += now ? `<span style="${now}">${safe(run)}</span>` : safe(run); run = ""; };

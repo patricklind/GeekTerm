@@ -74,7 +74,7 @@ func (e *Engine) SSH(id string) (*ssh.Client, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for t := range e.live {
-		if t.id != "" && t.id == id {
+		if t.id != "" && t.id == id && t.ssh != nil {
 			return t.ssh, nil
 		}
 	}
@@ -146,7 +146,8 @@ type event struct {
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
 	Error    bool                 `json:"error,omitempty"`
-	Files    string               `json:"files,omitempty"` // names the terminal, if it can move files
+	Term     string               `json:"term,omitempty"`  // names the terminal
+	Files    bool                 `json:"files,omitempty"` // it can move files
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
@@ -179,6 +180,9 @@ type term struct {
 	stopPaste chan struct{}
 	auto      *auto  // nil without login steps
 	host      string // for questions
+	name      string
+	tap       *Tap // the script that has the terminal
+	sending   *Tap // the one whose text is being sent
 
 	id  string // guarded by Engine.mu, like ssh
 	ssh *ssh.Client
@@ -241,18 +245,14 @@ func (e *Engine) Serve(s Stream) {
 		return
 	}
 	t.resize() // the window may have changed while connecting
-	if c := connection.Client(conn); c != nil {
-		id := rand.Text()
-		e.mu.Lock()
-		t.id, t.ssh = id, c
-		e.mu.Unlock()
-		if e.Ended != nil {
-			defer e.Ended(id)
-		}
-		t.send(event{Type: "state", State: "connected", Files: id})
-	} else {
-		t.state("connected", "", false)
+	id, client := rand.Text(), connection.Client(conn)
+	e.mu.Lock()
+	t.id, t.ssh = id, client
+	e.mu.Unlock()
+	if client != nil && e.Ended != nil {
+		defer e.Ended(id)
 	}
+	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
@@ -501,6 +501,10 @@ func (t *term) write(conn connection.Conn) {
 		}
 		c := t.input[0]
 		t.input = t.input[1:]
+		t.sending = c.tap
+		if c.tap != nil {
+			c.tap.sent(c)
+		}
 		t.mu.Unlock()
 		if c.paste {
 			if !t.pace(conn, c.b) {
@@ -544,6 +548,9 @@ func (t *term) pump(conn connection.Conn) {
 			if t.auto != nil {
 				t.auto.see(b[1 : n+1])
 			}
+			if t.tap != nil {
+				t.tap.see(b[1 : n+1])
+			}
 			t.inflight += n
 			t.mu.Unlock()
 			if t.s.Send(b[:n+1]) != nil {
@@ -571,7 +578,9 @@ func (t *term) connect(open control) (connection.Conn, error) {
 		if open.Quick.Port != 0 {
 			s.Settings.Port = &open.Quick.Port
 		}
-		s.Settings.Username = &open.Quick.User
+		if open.Quick.User != "" {
+			s.Settings.Username = &open.Quick.User
+		}
 	} else if s, err = t.e.Sessions.Get(ctx, open.SessionID); err != nil {
 		return nil, fmt.Errorf("session: %w", err)
 	}
@@ -583,7 +592,9 @@ func (t *term) connect(open control) (connection.Conn, error) {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
-	t.host = s.Host
+	t.mu.Lock()
+	t.host, t.name = s.Host, s.Name
+	t.mu.Unlock()
 	c, err := t.dial(ctx, s)
 	if err == nil && s.ID != "" {
 		t.e.Sessions.Touch(ctx, s.ID)

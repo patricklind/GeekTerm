@@ -2,28 +2,34 @@ import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
 import { KeysDialog } from "./keys";
-import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog, SeveralDialog } from "./dialogs";
-import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
+import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
+import { SettingsDialog } from "./settings";
+import { themeOf } from "./schemes";
+import { CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
 import { isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { FilesPanel } from "./files";
+import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
-import { cleanPaste, isRisky, keyOf, lineCount, literal, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, unescape, type Layout, type Quick } from "./logic";
+import { cleanPaste, fill, isRisky, keyOf, lineCount, literal, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, unescape, variables, type Layout, type Quick } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
-import { Term, type LogState, type Question, type Spec, type State } from "./term";
+import { ScriptsPanel, useRuns } from "./scripts";
+import { Term, type LogState, type Mark, type Question, type Spec, type State } from "./term";
 import { ImportDialog } from "./transfer";
-import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
+import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" } | null;
+type Dock = "" | "files" | "scratchpad" | "scripts";
+type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
 let serial = 0;
 const mac = navigator.platform.startsWith("Mac");
 const isPlain = (protocol: string) => protocol === "telnet" || protocol === "tcp";
+const clampDock = (n: number) => Math.min(800, Math.max(260, n));
 const uid = () => `p${++serial}`;
 
 function targets(tabs: Tab[], panes: Record<string, Pane>, tab: Tab, scope: Scope): Pane[] {
@@ -40,7 +46,8 @@ function Host({ term, visible }: { term: Term; visible: boolean }) {
 }
 
 export function App({ initial }: { initial: Preferences }) {
-  const [prefs, setPrefs] = useState(initial);
+  const [saved, setPrefs] = useState(initial), [preview, setPreview] = useState<Partial<Preferences> | null>(null);
+  const prefs = useMemo(() => ({ ...saved, ...preview }), [saved, preview]);
   const [osDark, setOsDark] = useState(systemDark.matches);
   const [tree, setTree] = useState<Tree>({ folders: [], rootCount: 0, favorites: [], recent: [] });
   const [version, setVersion] = useState(0);
@@ -52,15 +59,20 @@ export function App({ initial }: { initial: Preferences }) {
   const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
   const [commands, setCommands] = useState<Command[]>([]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const [side, setSide] = useState(() => ({ open: true, width: 260 }));
-  const [files, setFiles] = useState(false);
-  const [pad, setPad] = useState(false);
+  const [side, setSide] = useState(() => kept("side", { open: true, width: 260 }));
+  useEffect(() => keep("side", side), [side]);
+  // One panel at a time, or there would be no room for the terminal.
+  const [dock, setDock] = useState<Dock>(""), [dockWidth, setDockWidth] = useState(() => kept("dock", 360));
+  useEffect(() => keep("dock", dockWidth), [dockWidth]);
+  const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts";
+  const [runs, clearRuns] = useRuns();
   const [marked, setMarked] = useState<Highlight[]>([]); // until the window closes
   const keys = useRef<KeyMap[]>([]);
   const [keyList, setKeyList] = useState<KeyMap[]>([]);
   keys.current = keyList;
   const [find, setFind] = useState(0); // counts requests; 0 is closed
-  const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string; error: boolean; n: number }[]>([]);
+  const [spoken, setSpoken] = useState(""); // for screen readers
   const search = useRef<HTMLInputElement>(null);
   const work = useRef<HTMLDivElement>(null);
 
@@ -69,9 +81,19 @@ export function App({ initial }: { initial: Preferences }) {
   const live = useRef({ panes, tabs, current, prefs, isDark, tree, files });
   live.current = { panes, tabs, current, prefs, isDark, tree, files };
 
-  const say = useCallback((text: string, error = false) => setToast({ text, error }), []);
+  // An error stays until it is closed; the rest go by themselves.
+  const unsay = useCallback((id: number) => setToasts((all) => all.filter((x) => x.id !== id)), []);
+  const say = useCallback((text: string, error = false) => {
+    const id = ++serial;
+    setToasts((all) => {
+      const same = all.find((x) => x.text === text && x.error === error);
+      const next = [...all.filter((x) => x !== same), { id, text, error, n: (same?.n ?? 0) + 1 }];
+      while (next.length > 4) next.splice(Math.max(0, next.findIndex((x) => !x.error)), 1);
+      return next;
+    });
+    if (!error) setTimeout(() => unsay(id), 5000);
+  }, [unsay]);
   const fail = useCallback((e: unknown) => say(message(e), true), [say]);
-  useEffect(() => { if (toast && !toast.error) { const h = setTimeout(() => setToast(null), 4000); return () => clearTimeout(h); } }, [toast]);
 
   const reload = useCallback(() => api.tree().then((x) => { setTree(x); setVersion((v) => v + 1); }, fail), [fail]);
   useEffect(() => {
@@ -93,14 +115,19 @@ export function App({ initial }: { initial: Preferences }) {
   useEffect(() => {
     // Marked texts work without the user's own rules.
     setRules({ highlight: true, highlights: [...marked, ...(prefs.highlight ? prefs.highlights : [])] });
-    document.documentElement.dataset.theme = isDark ? "dark" : "light";
+    const root = document.documentElement, colours = themeOf(prefs, isDark);
+    root.dataset.theme = isDark ? "dark" : "light";
+    root.style.setProperty("--term", colours.background);
+    root.style.setProperty("--term-text", colours.foreground);
     for (const p of Object.values(live.current.panes)) p.term.apply(prefs, isDark);
   }, [prefs, isDark, marked]);
+
+  useEffect(() => { void Window.SetZoom(prefs.uiSize / 100).catch(() => {}); }, [prefs.uiSize]);
 
   // Saved as off, or the same rule would strike again at the next start.
   useEffect(() => onSlowRule(() => {
     say(t("Highlighting was turned off because a rule is too slow."), true);
-    api.savePreferences({ ...live.current.prefs, highlight: false }).catch(fail);
+    api.changePreferences({ highlight: false }).catch(fail);
   }), [say, fail]);
 
   // ---- panes and tabs ----
@@ -109,14 +136,17 @@ export function App({ initial }: { initial: Preferences }) {
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
       state: (state) => {
         patch({ state });
+        if (state !== "connecting") setSpoken(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}`);
         if (state !== "connecting") setAsks((a) => a.filter((x) => x.pane !== id));
         // The protocol may have been changed since the terminal was opened.
         if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) void reload();
       },
-      question: (qid, q) => setAsks((a) => [...a, { pane: id, id: qid, q }]),
+      question: (qid, q) => { setAsks((a) => [...a, { pane: id, id: qid, q }]); setSpoken(`${title}: ${t("Waiting for you")}`); },
       withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
+      mark: (mark) => patch({ mark }),
       confirmPaste: (text) => new Promise((ok) => {
+        if (!live.current.prefs.confirmPaste && !isRisky(text)) return ok(true);
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
           body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text)}</pre></> });
@@ -129,16 +159,20 @@ export function App({ initial }: { initial: Preferences }) {
       },
       log: (log) => patch({ log }),
       files: (files) => patch({ files }),
+      term: (run) => patch({ run }),
+      waiting: (again) => patch({ again }),
       key: (e) => {
         const name = keys.current.length ? keyOf(e) : "", k = name && keys.current.find((x) => x.key === name);
         if (!k) return false;
-        if (!k.menu) term.type(unescape(k.text));
+        if (!k.menu) void term.type(unescape(k.text)).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: title }), true); });
         else if (!e.repeat && isAction(k.menu)) runRef.current(k.menu);
         return true;
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
     }, idle);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "" };
+    term.el.setAttribute("role", "group");
+    term.el.setAttribute("aria-label", title);
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "" };
   };
   const addTab = (p: Pane) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -183,7 +217,11 @@ export function App({ initial }: { initial: Preferences }) {
     return () => clearTimeout(h);
   }, [restored, tabs, panes, current, prefs.restore, fail]);
   const openItems = (items: Item[]) => {
-    for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)));
+    for (const i of items) {
+      const open = live.current.prefs.reuse && Object.values(live.current.panes).find((p) => "sessionId" in p.term.spec && p.term.spec.sessionId === i.id);
+      if (open) { show(open.id); if (open.state === "closed") open.term.reconnect(); continue; }
+      addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)));
+    }
   };
   const openFolder = (f: Folder) => api.below(f.id).then((items) => {
     if (!items.length) return say(t("The folder has no sessions"));
@@ -243,7 +281,7 @@ export function App({ initial }: { initial: Preferences }) {
   const close = (id: string) => {
     const p = live.current.panes[id];
     if (!p) return;
-    if (p.state === "connected") setConfirm({ title: t("Close terminal"), submit: t("Close"), body: <p>{t("Close “{name}”? The connection will be dropped.", { name: p.title })}</p>, run: () => drop(id) });
+    if (p.state === "connected" && live.current.prefs.confirmClose) setConfirm({ title: t("Close terminal"), submit: t("Close"), body: <p>{t("Close “{name}”? The connection will be dropped.", { name: p.title })}</p>, run: () => drop(id) });
     else drop(id);
   };
   const reconnect = (p: Pane) => {
@@ -268,8 +306,9 @@ export function App({ initial }: { initial: Preferences }) {
   };
 
   /** Returns whether the command may be kept in the history. */
-  const sendCommand = (raw: string, enter: boolean, ask: boolean, scope: Scope): boolean => {
-    const l = live.current, { tab, pane } = active(), text = cleanPaste(raw);
+  const sendCommand = (raw: string, enter: boolean, ask: boolean, scope: Scope, values?: Record<string, string>): boolean => {
+    const l = live.current, { tab, pane } = active();
+    const text = (p: Pane) => cleanPaste(values ? fill(raw, { ...values, session: p.title, host: p.detail }) : raw);
     if (!tab || !pane) return false;
     const many = scope !== "pane", up = targets(l.tabs, l.panes, tab, scope);
     if (!up.length) { say(t("No connected terminals"), true); return false; }
@@ -283,14 +322,16 @@ export function App({ initial }: { initial: Preferences }) {
     const secret = pane.term.secretPrompt;
     const run = () => {
       if (many && asked()) return; // it may have appeared during the question
-      for (const p of up) void p.term.command(text, enter).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: p.title }), true); });
+      for (const p of up) void p.term.command(text(p), enter).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected or asked for a password.", { name: p.title }), true); });
     };
-    const risky = isRisky(text);
+    const risky = up.some((p) => isRisky(text(p)));
+    const kinds = new Set(up.map(text)), shown = kinds.size === 1 ? text(up[0]) : up.map((p) => `${p.title}:\n${text(p)}`).join("\n\n");
     if (!many && !ask && !risky) run();
     else setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: risky, run,
-      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{text && <pre>{showHidden(text)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p></> });
+      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{shown && <pre>{showHidden(shown)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p></> });
     return !secret;
   };
+  const sendSaved = (c: Command, scope: Scope) => { if (variables(c.text).length) setDialog({ k: "fill", v: c, scope }); else sendCommand(c.text, c.enter, c.confirm, scope, {}); };
   const canSend = (scope: Scope) => { const x = tabs.find((y) => y.id === current); return !!x && targets(tabs, panes, x, scope).length > 0; };
 
   // Keyboard focus follows the active pane.
@@ -322,6 +363,30 @@ export function App({ initial }: { initial: Preferences }) {
     say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed");
   }), [say]);
 
+  const toggleDock = (d: Dock) => { if (dock === d) focusTerm(); setDock(dock === d ? "" : d); };
+  // The keyboard follows into the panel that was opened.
+  useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); }); }, [dock]);
+  const editPane = (p: Pane, page = 0) => {
+    const spec = p.term.spec;
+    if ("sessionId" in spec) return void api.session(spec.sessionId).then((v) => setDialog({ k: "session", v, page }), fail);
+    if (!("quick" in spec)) return say(t("A local terminal has nothing to edit"), true);
+    const { host, port, user } = spec.quick;
+    setDialog({ k: "session", v: { ...newSession(""), name: p.title, host, settings: { ...(port ? { port } : {}), ...(user ? { username: user } : {}) } } });
+  };
+  const closeMany = (ids: string[]) => {
+    const n = ids.filter((id) => panes[id]?.state === "connected").length;
+    if (!n) return dropAll(ids);
+    setConfirm({ title: t("Close {n} terminals?", { n: ids.length }), submit: t("Close"), danger: true, body: <><p>{t("{n} of them are connected.", { n })}</p><p className="note">{ids.map((id) => panes[id]?.title).join(", ")}</p></>, run: () => dropAll(ids) });
+  };
+  const editText = (p: Pane) => ("sessionId" in p.term.spec ? t("Edit session…") : t("Save as session…"));
+  const tabMenu = (at: { clientX: number; clientY: number }, x: Tab) => {
+    const p = panes[x.focus], mine = leaves(x.layout), others = tabs.filter((y) => y !== x).flatMap((y) => leaves(y.layout));
+    if (p) setMenu({ x: at.clientX, y: at.clientY, items: [
+      { label: t("Reconnect"), run: () => reconnect(p) }, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
+      { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      { label: t("Close tab"), run: () => (mine.length > 1 ? closeMany(mine) : close(x.focus)) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
+  };
+
   // ---- menu commands ----
   const run = (a: string) => {
     if (a.startsWith("open:")) return setWaiting((all) => [...all, JSON.parse(a.slice(5)) as Opening]);
@@ -329,11 +394,25 @@ export function App({ initial }: { initial: Preferences }) {
     if (document.querySelector("dialog[open]")) return;
     const { tab, pane } = active();
     const step = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
-    const zoom = (n: number) => { const p = live.current.prefs; api.savePreferences({ ...p, fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
+    const zoom = (n: number) => { const p = live.current.prefs; api.changePreferences({ fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
     switch (a) {
+      case "new-folder": return act.editFolder(null, "");
+      case "edit-session": return pane && editPane(pane);
+      case "copy-coloured": return pane?.term.copyColoured();
+      case "mark": return pane && (markable(pane) ? mark(pane) : say(t("Select a text in the terminal first"), true));
+      case "unmark": return setMarked([]);
+      case "next-area": {
+        const areas = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".cmdbar input", ".dock [data-area]", ".toolbar button"].map((s) => document.querySelector<HTMLElement>(s)).filter((el) => el && el.offsetParent);
+        const box = (el: Element | null) => el?.closest(".sidebar, .panes, .cmdbar, .dock, .toolbar"), at = areas.findIndex((el) => box(el) === box(document.activeElement));
+        // Of several panes, the one that was used last.
+        const next = areas[(at + 1) % areas.length];
+        return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
+      }
       case "new-session": return setDialog({ k: "session", v: newSession("") });
       case "quick": case "credentials": case "keys": case "hostkeys": case "settings": return setDialog({ k: a });
-      case "commands": case "highlight": case "layouts": case "open-list": case "key-map": return setDialog({ k: a });
+      case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
+      case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
+      case "highlight": case "layouts": case "open-list": case "palette": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
         if (pane.state !== "connected") return say(t("No connected terminals"), true);
@@ -342,13 +421,12 @@ export function App({ initial }: { initial: Preferences }) {
       }
       case "files": {
         if (!live.current.files && !pane?.files) return say(pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first"), true);
-        if (live.current.files) focusTerm();
-        return setFiles((x) => !x);
+        return toggleDock("files");
       }
-      case "scratchpad": { if (pad) focusTerm(); return setPad((x) => !x); }
+      case "scratchpad": case "scripts": return toggleDock(a);
       case "disconnect": return pane && disconnect(pane);
       case "break": return pane?.term.sendBreak();
-      case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.savePreferences({ ...p, commandBar: !p.commandBar }).catch(fail); }
+      case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
       case "backup": return void api.backup().then((p) => p && say(`${t("Backup saved")}: ${p}`), fail);
       case "import": case "import-openssh": return void api.readImport(a === "import-openssh").then((v) => v && setDialog({ k: "import", v }), fail);
@@ -429,6 +507,13 @@ export function App({ initial }: { initial: Preferences }) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
   };
+  const resizeDock = (e: React.PointerEvent) => {
+    const x0 = e.clientX, w0 = dockWidth, el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: Event) => setDockWidth(clampDock(w0 - (ev as PointerEvent).clientX + x0));
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+  };
   const dragDivider = (e: React.PointerEvent, path: string, dir: "row" | "col", start: number, span: number) => {
     const box = work.current!.getBoundingClientRect(), el = e.currentTarget, id = current;
     el.setPointerCapture(e.pointerId);
@@ -449,7 +534,7 @@ export function App({ initial }: { initial: Preferences }) {
   const markable = (p: Pane) => { const s = p.term.xterm.getSelection().trim(); return s !== "" && s.length <= 200 && !/[\r\n]/.test(s); };
   const mark = (p: Pane) => {
     const colours = ["yellow", "cyan", "magenta", "green", "blue", "red"] as const, pattern = literal(p.term.xterm.getSelection().trim());
-    setMarked((all) => (all.some((x) => x.pattern === pattern) || all.length > 20 ? all : [...all, { pattern, color: colours[all.length % 6], case: false }]));
+    setMarked((all) => (all.some((x) => x.pattern === pattern) ? all : [...all.slice(-20), { pattern, color: colours[all.length % 6], case: false }]));
     p.term.xterm.clearSelection();
   };
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
@@ -460,8 +545,8 @@ export function App({ initial }: { initial: Preferences }) {
       { label: t("Highlight the selected text"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), run: () => setMarked([]) }] : []), { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
       { label: p.log === "off" ? t("Start log") : t("Stop log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
       ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
-      { label: t("Files"), off: !p.files, run: () => { p.term.focus(); setFiles(true); } }, null,
-      { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Disconnect"), off: p.state === "closed", run: () => disconnect(p) }, { label: t("Close terminal"), run: () => close(p.id) }] });
+      { label: t("Files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), run: () => close(p.id) }] });
   };
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -469,76 +554,93 @@ export function App({ initial }: { initial: Preferences }) {
   const layouts = useMemo(() => tabs.map((x) => ({ id: x.id, ...measure(x.layout) })), [tabs]);
   const pane = tab && panes[tab.focus];
   const pct = (n: number) => `${n * 100}%`;
+  const openIds = new Map(Object.values(panes).flatMap((p) => ("sessionId" in p.term.spec ? [[p.term.spec.sessionId, p.state] as [string, string]] : [])).sort((a) => (a[1] === "connected" ? 1 : -1)));
+  const marks = (ids: string[]) => ids.some((id) => panes[id]?.mark === "bell") ? "bell" : ids.some((id) => panes[id]?.mark) ? "output" : "";
   const stateText = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
   return (
     <div className="app">
       <header className="toolbar">
         <button title={t("Toggle session list")} aria-label={t("Toggle session list")} aria-pressed={side.open} onClick={() => run("sidebar")}><Icon name="sidebar" /></button>
-        <button onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
-        <button onClick={() => act.editFolder(null, "")}><Icon name="folder" />{t("New folder")}</button>
-        <button onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
-        <button onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
+        <button title={t("New session")} onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
+        <button title={t("New folder")} onClick={() => act.editFolder(null, "")}><Icon name="folder" />{t("New folder")}</button>
+        <button title={t("Quick connect")} onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
+        <button title={t("Local terminal")} onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
         <span className="grow" />
-        <button aria-pressed={files} disabled={!files && !pane?.files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
-        <button aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>
+        <button className="anything" title={`${t("Command palette")} (${mac ? "⇧⌘P" : "Ctrl+Shift+A"})`} onClick={() => run("palette")}><Icon name="search" />{t("Find anything")}</button>
+        <span className="grow" />
+        <button title={t("Files")} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
+        <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>
+        <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>
         <button disabled={!pane} title={t("Split right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
         <button disabled={!pane} title={t("Split down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
+        <button title={t("Settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
       </header>
       <main>
-        <div className="side" hidden={!side.open} style={{ width: side.width }}><Sidebar tree={tree} version={version} act={act} searchRef={search} /></div><div className="grip" hidden={!side.open} onPointerDown={resizeSide} />
+        <div className="side" hidden={!side.open} style={{ width: side.width }}><Sidebar tree={tree} version={version} act={act} on={openIds} searchRef={search} /></div>{side.open && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} onPointerDown={resizeSide} move={(n) => setSide((s) => ({ ...s, width: Math.min(560, Math.max(180, s.width + n * 20)) }))} />}
         <section className="work">
-          {tabs.length > 0 && <div className="tabbar" role="tablist">{tabs.map((x) => {
+          {tabs.length > 0 && <div className="tabrow"><div className="tabbar" role="tablist">{tabs.map((x) => {
             const p = panes[x.focus], all = leaves(x.layout), on = x.id === current, wait = all.some(waits);
             const pick = () => { setCurrent(x.id); if (on) focusTerm(); };
             const key = (e: React.KeyboardEvent) => {
+              if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { const r = e.currentTarget.getBoundingClientRect(); e.preventDefault(); return tabMenu({ clientX: r.left, clientY: r.bottom }, x); }
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return pick(); }
               const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
               if (!step) return;
               const list = [...e.currentTarget.closest(".tabbar")!.querySelectorAll<HTMLElement>("[role=tab]")];
               list[(list.indexOf(e.currentTarget as HTMLElement) + step + list.length) % list.length].focus();
             };
-            return p && <div key={x.id} role="none" className={`tab${on ? " on" : ""}`} title={p.detail || p.title} onAuxClick={(e) => e.button === 1 && close(x.focus)}>
+            return p && <div key={x.id} role="none" className={`tab${on ? " on" : ""}`} title={`${p.title}${p.detail && p.detail !== p.title ? ` · ${p.detail}` : ""} · ${wait ? t("Waiting for you") : stateText[p.state]}`} onContextMenu={(e) => { e.preventDefault(); tabMenu(e, x); }} onAuxClick={(e) => e.button === 1 && close(x.focus)}>
               <div role="tab" tabIndex={on ? 0 : -1} aria-selected={on} aria-controls="panes" className="name" onClick={pick} onKeyDown={key}>
-                <i className={`dot ${wait ? "wait" : p.state}`} role="img" aria-label={wait ? t("Waiting for you") : stateText[p.state]} /><span>{p.title}</span>{all.length > 1 && <small>{all.length}</small>}</div>
+                <i className={`dot ${wait ? "wait" : p.state}`} role="img" aria-label={wait ? t("Waiting for you") : stateText[p.state]} /><span>{p.title}</span>{marks(all) && <em className="mark" role="img" aria-label={marks(all) === "bell" ? t("The bell rang") : t("New output")} title={marks(all) === "bell" ? t("The bell rang") : t("New output")}>{marks(all) === "bell" ? "!" : "•"}</em>}{all.length > 1 && <small>{all.length}</small>}</div>
               <button aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(x.focus)}><Icon name="close" /></button></div>;
-          })}</div>}
+          })}</div>{Object.keys(panes).length > 1 && <button className="all" title={t("Open terminals")} onClick={() => run("open-list")}><Icon name="list" />{t("{n} open", { n: Object.keys(panes).length })}</button>}</div>}
           <div className="panes" id="panes" role="tabpanel" ref={work}>
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, r]) => {
               const p = panes[id], on = l.id === current, many = Object.keys(l.rects).length > 1;
-              return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
+              return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}${p.state === "closed" && !p.again ? " ending" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
                 style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}><Host term={p.term} visible={on} />
-                {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}</div>;
+                {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}
+                {p.state === "closed" && !p.again && <div className="ended"><button className="primary" onClick={() => { p.term.focus(); p.term.reconnect(); }}>{t("Connect")}</button>{!("local" in p.term.spec) && <button onClick={() => editPane(p)}>{editText(p)}</button>}<button onClick={() => drop(p.id)}>{t("Close")}</button></div>}</div>;
             }))}
-            {layouts.find((l) => l.id === current)?.dividers.map((d) => <div key={d.path || "root"} className={`divider ${d.dir}`} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
+            {layouts.find((l) => l.id === current)?.dividers.map((d) => <Splitter key={d.path || "root"} className={`divider ${d.dir}`} label={t("Dividing line between terminals")} across={d.dir === "row"} value={((d.dir === "row" ? d.x : d.y) - d.start) / d.span * 100} move={(n) => setTabs((all) => all.map((x) => (x.id === current ? { ...x, layout: setRatio(x.layout, d.path, ((d.dir === "row" ? d.x : d.y) - d.start) / d.span + n * 0.05) } : x)))} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
             {!tabs.length && <div className="empty"><Logo /><p>{t("Create a session or connect directly to a host.")}</p>
-              <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div></div>}
+              <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button></div>
+              {tree.rootCount + tree.folders.length === 0 ? <><p>{t("Do you have sessions in another program?")}</p><div><button onClick={() => run("import")}>{t("Import sessions…")}</button><button onClick={() => run("import-openssh")}>{t("Import from OpenSSH…")}</button></div></>
+                : tree.recent.length > 0 && <><p>{t("Recent")}</p><ul className="recent">{tree.recent.slice(0, 6).map((i) => <li key={i.id}><button onClick={() => openItems([i])}><Icon name="server" />{i.name}{i.host !== i.name && <small>{i.host}</small>}</button></li>)}</ul></>}</div>}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
-          {prefs.commandBar && <CommandBar commands={commands} can={canSend} send={sendCommand} edit={() => run("commands")} onClose={() => run("command-bar")} />}
+          {prefs.commandBar && <CommandBar commands={commands} can={canSend} send={sendCommand} saved={sendSaved} edit={() => run("commands")} onClose={() => run("command-bar")} />}
         </section>
+        {dock && <><Splitter className="grip" label={t("Width of the panel")} across value={dockWidth} onPointerDown={resizeDock} move={(n) => setDockWidth((w) => clampDock(w - n * 20))} /><div className="dock" style={{ width: dockWidth }}>
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
-          : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
-        {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onClose={() => run("scratchpad")} />}
+          : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button data-area="" aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
+        {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
+        {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []))} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
+        </div></>}
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
-      {toast && <div className={`toast${toast.error ? " bad" : ""}`} role={toast.error ? "alert" : "status"}><span>{toast.text}</span><button aria-label={t("Close")} onClick={() => setToast(null)}><Icon name="close" /></button></div>}
+      <div className="hear" role="status">{spoken}</div>
+      <div className="toasts">{toasts.map((x) => <div key={x.id} className={`toast${x.error ? " bad" : ""}`} role={x.error ? "alert" : "status"}><span>{x.text}{x.n > 1 && ` (${x.n})`}</span><button aria-label={t("Close")} onClick={() => unsay(x.id)}><Icon name="close" /></button></div>)}</div>
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
-      {dialog?.k === "session" && <SessionDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
+      {dialog?.k === "session" && <SessionDialog initial={dialog.v} page={dialog.page} connect={(s) => openItems([s])} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
       {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
-      {dialog?.k === "settings" && <SettingsDialog prefs={prefs} onClose={() => setDialog(null)} />}
+      {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
-      {dialog?.k === "highlight" && <HighlightDialog prefs={prefs} onClose={() => setDialog(null)} />}
+      {dialog?.k === "fill" && <FillDialog command={dialog.v} go={(v) => { const { v: c, scope } = dialog; setDialog(null); sendCommand(c.text, c.enter, c.confirm, scope, v); }} onClose={() => setDialog(null)} />}
+      {dialog?.k === "palette" && <Palette commands={canSend("pane") ? commands : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
+        menu={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} command={(c) => { setDialog(null); sendSaved(c, "pane"); }} show={(id) => { setDialog(null); show(id); }} open={(i) => { setDialog(null); openItems([i]); }} onClose={() => setDialog(null)} />}
+      {dialog?.k === "highlight" && <HighlightDialog prefs={saved} onClose={() => setDialog(null)} />}
       {dialog?.k === "layouts" && <LayoutsDialog now={tabs.length ? layoutNow() : ""} open={openLayout} onClose={() => setDialog(null)} />}
-      {dialog?.k === "open-list" && <OpenDialog panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail, state: panes[id].state, waits: waits(id) }] : [])} show={(id) => { setDialog(null); show(id); }} act={actOn} onClose={() => setDialog(null)} />}
+      {dialog?.k === "open-list" && <OpenDialog panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail, state: panes[id].state, again: panes[id].again, waits: waits(id) }] : [])} show={(id) => { setDialog(null); show(id); }} act={actOn} onClose={() => setDialog(null)} />}
       {dialog?.k === "key-map" && <MappingDialog initial={keyList} onClose={() => setDialog(null)} />}
       {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={openQuick} />}
       {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}
-      {confirm && <Modal key={confirm.title} title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
+      {confirm && <Modal key={confirm.title} describe title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
     </div>
   );
 }

@@ -199,6 +199,14 @@ func resolve(layers []layer) Effective {
 	return e
 }
 
+// Common keeps what may be chosen for all sessions at once.
+func (s Settings) Common() Settings {
+	return Settings{Username: s.Username, KeepaliveSec: s.KeepaliveSec, ConnectTimeoutSec: s.ConnectTimeoutSec, TermType: s.TermType,
+		LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, AntiIdleSec: s.AntiIdleSec}
+}
+
+func (s *Settings) Check() error { return s.validate() }
+
 func cleanText(label, s string, max int) error {
 	if len(s) > max {
 		return fmt.Errorf("%s is too long", label)

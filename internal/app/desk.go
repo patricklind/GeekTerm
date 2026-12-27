@@ -32,8 +32,22 @@ func setting[T any](ctx context.Context, c *Core, key string) ([]T, error) {
 	if err != nil || v == "" {
 		return out, err
 	}
-	err = json.Unmarshal([]byte(v), &out)
+	if err = json.Unmarshal([]byte(v), &out); out == nil { // a stored null
+		out = []T{}
+	}
 	return out, err
+}
+
+// repair sets a list that cannot be read aside, so that a new one can be saved.
+func repair[T any](ctx context.Context, c *Core, key string) ([]T, error) {
+	list, err := setting[T](ctx, c, key)
+	var bad *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	if errors.As(err, &bad) || errors.As(err, &kind) {
+		v, _ := c.DB.Setting(ctx, key)
+		return []T{}, c.DB.SetSetting(ctx, key+".damaged", v)
+	}
+	return list, err
 }
 
 func (s *SystemService) put(ctx context.Context, key string, v any) error {
@@ -64,7 +78,7 @@ func (s *SystemService) SaveLayout(ctx context.Context, l Layout, replace bool) 
 	}
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
-	list, err := s.Layouts(ctx)
+	list, err := repair[Layout](ctx, s.c, "layouts")
 	if err != nil {
 		return err
 	}
@@ -85,7 +99,7 @@ func (s *SystemService) SaveLayout(ctx context.Context, l Layout, replace bool) 
 func (s *SystemService) DeleteLayout(ctx context.Context, name string) error {
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
-	list, err := s.Layouts(ctx)
+	list, err := repair[Layout](ctx, s.c, "layouts")
 	if err != nil {
 		return err
 	}
@@ -101,7 +115,9 @@ func (s *SystemService) Keys(ctx context.Context) ([]Key, error) {
 	return setting[Key](ctx, s.c, "keys")
 }
 
-func (s *SystemService) SaveKeys(ctx context.Context, list []Key) error {
+// SaveKeys replaces the list that the user began with. If another window has
+// changed it since, nothing is saved.
+func (s *SystemService) SaveKeys(ctx context.Context, list, before []Key) error {
 	if len(list) > 200 {
 		return errors.New("too many keys")
 	}
@@ -126,6 +142,15 @@ func (s *SystemService) SaveKeys(ctx context.Context, list []Key) error {
 	}
 	if list == nil {
 		list = []Key{}
+	}
+	s.c.desk.Lock()
+	defer s.c.desk.Unlock()
+	now, err := repair[Key](ctx, s.c, "keys")
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(now, before) {
+		return errors.New("the list was changed in another window; close it and open it again")
 	}
 	return s.put(ctx, "keys", list)
 }

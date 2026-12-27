@@ -17,6 +17,7 @@
 | `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/keys` | SSH key files: reading OpenSSH and PuTTY formats, certificates, making and saving keys, putting a public key on a server |
+| `internal/script` | Runs the user's scripts (Starlark) in connected terminals, through `terminal.Tap` |
 | `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
@@ -29,7 +30,7 @@
 - **Wails v3 instead of Electron.** It uses the OS web view, so the binary is about 15 MB, and it has in-process streams, so terminal data needs no local socket.
 - **A terminal lives as long as its stream.** Closing a tab, reloading or losing the window always ends the connection. No orphaned sessions can exist.
 - **Flow control.** The core sends at most 512 KB that the interface has not drawn. After that it stops reading, and SSH's own flow control slows the device. Memory stays bounded.
-- **Inheritance.** Settings pass from folder to session. Forwards and permission for legacy algorithms are never inherited.
+- **Inheritance.** Settings pass from the values for all sessions to folders and then to the session. Forwards and permission for legacy algorithms are never inherited.
 - **The layout belongs to the interface.** The core stores one JSON text per window and never reads it. It holds which sessions were open where, not what was in them.
 - **Reconnection is decided in two places.** The core tells whether a failure came before any login, and only then may the interface try again.
 - **Search in memory.** Sessions are indexed at start, and the best matches are picked with a bounded selection.

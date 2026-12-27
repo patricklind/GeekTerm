@@ -30,26 +30,30 @@ export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layo
       {err && <p className="error" role="alert">{err}</p>}
       {list?.length === 0 && <p className="note">{t("Save the tabs you use together, and open them all at once.")}</p>}
       <ul className="list keys">{list?.map((x) => <li key={x.name}><span><b>{x.name}</b><small>{layoutSize(x.layout) === 1 ? t("1 terminal") : t("{n} terminals", { n: layoutSize(x.layout) })}</small></span>
-        <div><button type="button" onClick={() => go(x, true)}>{t("Open and connect")}</button><button type="button" onClick={() => go(x, false)}>{t("Open without connecting")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(x.name)}>{t("Delete")}</button></div></li>)}</ul>
+        <div><button type="button" aria-label={`${t("Open and connect")}: ${x.name}`} onClick={() => go(x, true)}>{t("Open and connect")}</button><button type="button" aria-label={`${t("Open without connecting")}: ${x.name}`} onClick={() => go(x, false)}>{t("Open without connecting")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(x.name)}>{t("Delete")}</button></div></li>)}</ul>
       <button type="button" disabled={!now || !list} onClick={() => { setErr(""); setName(""); setSaving(true); }}>{t("Save this window…")}</button>
     </Modal>
   );
 }
 
 // ---- open terminals ----
-export interface OpenPane { id: string; title: string; detail: string; state: State; waits: boolean }
+export interface OpenPane { id: string; title: string; detail: string; state: State; again: boolean; waits: boolean }
 export type Act = "connect" | "disconnect" | "close";
-export function OpenDialog({ panes, show, act, onClose }: { panes: OpenPane[]; show: (id: string) => void; act: (a: Act, ids: string[]) => void; onClose: () => void }) {
+export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPane[]; show: (id: string) => void; act: (a: Act, ids: string[]) => void; onClose: () => void }) {
   const [q, setQ] = useState(""), [only, setOnly] = useState<"" | State>(""), [picked, setPicked] = useState<Set<string>>(new Set());
   const [step, setStep] = useState<{ a: Act; ids: string[] } | null>(null);
+  // Those with the same name get a number, or nobody could tell them apart.
+  const panes = given.map((p, i) => ({ ...p, title: given.some((x) => x !== p && x.title === p.title) ? `${p.title} (${given.slice(0, i + 1).filter((x) => x.title === p.title).length})` : p.title }));
+  const up = (p: OpenPane) => p.state !== "closed" || p.again;
   const names = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
+  const text = (p: OpenPane) => p.waits ? t("Waiting for you") : p.again ? t("Connects again by itself") : names[p.state];
   const seen = panes.filter((p) => (!only || p.state === only) && matches(q, `${p.title} ${p.detail}`));
   // Only what is in sight is acted on, so a filter never hides what happens.
   const chosen = seen.filter((p) => picked.has(p.id));
   const all = seen.length > 0 && chosen.length === seen.length;
   const flip = (id: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
   const start = (a: Act) => {
-    const ids = chosen.filter((p) => (a === "connect" ? p.state === "closed" : a === "disconnect" ? p.state !== "closed" : true)).map((p) => p.id);
+    const ids = chosen.filter((p) => (a === "connect" ? p.state === "closed" : a === "disconnect" ? up(p) : true)).map((p) => p.id);
     if (a === "connect" || !chosen.some((p) => p.state === "connected")) act(a, ids);
     else setStep({ a, ids });
   };
@@ -62,20 +66,20 @@ export function OpenDialog({ panes, show, act, onClose }: { panes: OpenPane[]; s
     <Modal key="list" title={t("Open terminals")} wide onClose={onClose}>
       <div className="split"><input data-first="" type="search" aria-label={t("Filter")} placeholder={t("Filter")} value={q} spellCheck={false} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (seen[0]) show(seen[0].id); } }} />
         <select aria-label={t("Status")} value={only} onChange={(e) => setOnly(e.target.value as "" | State)}><option value="">{t("All")}</option>{(["connected", "connecting", "closed"] as const).map((s) => <option key={s} value={s}>{names[s]}</option>)}</select></div>
-      <label className="pickall"><input type="checkbox" disabled={!seen.length} checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(new Set(all ? [] : seen.map((p) => p.id)))} /> {t("{n} of {m} chosen", { n: chosen.length, m: seen.length })}</label>
-      <ul className="list open">{seen.map((p) => <li key={p.id}><input type="checkbox" aria-label={p.title} checked={picked.has(p.id)} onChange={() => flip(p.id)} />
-        <i className={`dot ${p.waits ? "wait" : p.state}`} role="img" aria-label={p.waits ? t("Waiting for you") : names[p.state]} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}</span>
+      <label className="pickall"><input type="checkbox" aria-label={t("Choose all")} disabled={!seen.length} checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(new Set(all ? [] : seen.map((p) => p.id)))} /> {t("Choose all")} · {t("{n} of {m} chosen", { n: chosen.length, m: seen.length })}</label>
+      <ul className="list open">{seen.map((p) => <li key={p.id}><input type="checkbox" aria-label={`${p.title}, ${text(p)}`} checked={picked.has(p.id)} onChange={() => flip(p.id)} />
+        <i className={`dot ${p.waits ? "wait" : p.state}`} role="img" aria-label={text(p)} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}{p.again && <small>{t("Connects again by itself")}</small>}</span>
         <button type="button" aria-label={`${t("Show")}: ${p.title}`} onClick={() => show(p.id)}>{t("Show")}</button></li>)}</ul>
       <div className="acts"><button type="button" disabled={!chosen.some((p) => p.state === "closed")} onClick={() => start("connect")}>{t("Connect")}</button>
-        <button type="button" disabled={!chosen.some((p) => p.state !== "closed")} onClick={() => start("disconnect")}>{t("Disconnect")}</button>
+        <button type="button" disabled={!chosen.some(up)} onClick={() => start("disconnect")}>{t("Disconnect")}</button>
         <button type="button" disabled={!chosen.length} onClick={() => start("close")}>{t("Close")}</button></div>
     </Modal>
   );
 }
 
 // ---- keys ----
-const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
-  ["files", "Files"], ["scratchpad", "Scratchpad"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
+export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
+  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
   ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 
@@ -91,7 +95,7 @@ export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose
   };
   const twice = (k: string) => k !== "" && list.filter((x) => x.key === k).length > 1;
   return (
-    <Modal title={t("Keys")} wide onClose={onClose} onSubmit={async () => { await api.saveKeys(list); onClose(); }}>
+    <Modal title={t("Keys")} wide guard onClose={onClose} onSubmit={async () => { await api.saveKeys(list, initial); onClose(); }}>
       <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")}</p>
       <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
       <ul className="list rules">{list.map((x, i) => <li key={i}>
@@ -105,26 +109,47 @@ export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose
 }
 
 // ---- scratchpad ----
-export function Scratchpad({ can, send, onClose }: { can: boolean; send: (text: string) => void; onClose: () => void }) {
+let draft: string | null = null; // what could not be saved
+export function Scratchpad({ can, send, onError, onClose }: { can: boolean; onError: (e: unknown) => void; send: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState(""), [ready, setReady] = useState(false), [err, setErr] = useState("");
-  const now = useRef(""), saved = useRef(""), box = useRef<HTMLTextAreaElement>(null), timer = useRef(0);
+  const now = useRef(""), saved = useRef(""), box = useRef<HTMLTextAreaElement>(null), timer = useRef(0), open = useRef(true);
+  const busy = useRef(0), queue = useRef(Promise.resolve());
   const store = () => {
-    clearTimeout(timer.current);
-    const v = now.current, before = saved.current;
-    if (v === before) return;
+    const v = now.current;
+    if (v === saved.current) return;
+    const before = saved.current;
     saved.current = v;
-    api.saveScratchpad(v).then(() => setErr(""), (e) => { saved.current = before; setErr(message(e)); });
+    busy.current++;
+    // One at a time, so that an older text never lands last.
+    queue.current = queue.current.then(() => api.saveScratchpad(v)).then(() => { draft = null; setErr(""); }, (e) => {
+      draft = now.current;
+      if (saved.current === v) saved.current = before;
+      if (open.current) setErr(message(e)); else onError(e);
+    }).finally(() => { busy.current--; });
   };
   useEffect(() => {
     // Another window may have changed it; what is being typed here is kept.
-    const load = () => api.scratchpad().then((v) => { if (now.current === saved.current) { now.current = saved.current = v; setText(v); } setReady(true); }, (e) => setErr(message(e)));
+    const load = () => api.scratchpad().then((v) => {
+      if (!busy.current && now.current === saved.current) { now.current = saved.current = v; setText(v); }
+      if (draft !== null) { now.current = draft; setText(draft); store(); }
+      setReady(true);
+    }, (e) => setErr(message(e)));
+    open.current = true;
     void load();
-    const off = Events.On("changed", (e) => { if (e.data === "scratchpad") void load(); });
-    return () => { off(); store(); };
+    const off = Events.On("changed", (e) => { if (e.data === "scratchpad" && !busy.current && draft === null) void load(); });
+    addEventListener("pagehide", store);
+    return () => { off(); removeEventListener("pagehide", store); open.current = false; clearTimeout(timer.current); store(); };
   }, []);
   // Not before: a field that is still disabled cannot take the focus.
   useEffect(() => { if (ready) box.current?.focus(); }, [ready]);
-  const edit = (v: string) => { now.current = v; setText(v); clearTimeout(timer.current); timer.current = window.setTimeout(store, 500); };
+  // The first change is saved at once, and those that follow together.
+  const edit = (v: string) => {
+    now.current = v;
+    setText(v);
+    if (timer.current) return;
+    store();
+    timer.current = window.setTimeout(() => { timer.current = 0; store(); }, 500);
+  };
   const pick = () => {
     const b = box.current!, a = b.selectionStart, z = b.selectionEnd;
     if (a !== z) return send(text.slice(a, z));
@@ -135,7 +160,7 @@ export function Scratchpad({ can, send, onClose }: { can: boolean; send: (text: 
     <aside className="files pad" aria-label={t("Scratchpad")}>
       <header><strong>{t("Scratchpad")}</strong><button disabled={!can || !text} title={t("Pastes the selected text, or the line with the cursor")} onClick={pick}>{t("Paste in terminal")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       {err && <p className="error" role="alert">{err}</p>}
-      <textarea ref={box} className="mono" aria-label={t("Scratchpad")} disabled={!ready} value={text} spellCheck={false} onChange={(e) => edit(e.target.value)} onBlur={store} />
+      <textarea ref={box} data-area="" className="mono" aria-label={t("Scratchpad")} disabled={!ready} value={text} spellCheck={false} onChange={(e) => edit(e.target.value)} onBlur={store} />
       <p className="note">{t("Saved as you type, unprotected on this computer. Do not write passwords here.")}</p>
     </aside>
   );
