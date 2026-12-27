@@ -53,6 +53,7 @@
 - [x] Named proxies
 - [x] Import and export of host keys
 - [x] Configurations by the clock
+- [x] Send a configuration, with a preview, a yes first and a comparison
 - [x] Scheduled reading, host keys, proxies and Xmodem corrected after a review (9 findings)
 - [x] Sessions that open at the start
 - [x] Kermit

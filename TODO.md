@@ -19,7 +19,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 2. Built, but not tried with the real thing
 
-- [ ] 👤 Equipment profiles, saved configurations, automatic login and scripts with real equipment: Cisco, Juniper, Fortinet, Arista, Nokia, Huawei, HPE, Aruba, Palo Alto and MikroTik
+- [ ] 👤 Equipment profiles, saved and sent configurations, automatic login and scripts with real equipment: Cisco, Juniper, Fortinet, Arista, Nokia, Huawei, HPE, Aruba, Palo Alto and MikroTik
 - [ ] 👤 Serial port with a real cable
 - [ ] 👤 1Password with a real account, also its SSH agent
 - [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
@@ -35,7 +35,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 3. Missing functions that matter most to network engineers
 
 - [ ] 💻 Network tools through a jump host, and a lookup of who an address or a MAC address belongs to
-- [ ] 💻 Send a configuration to equipment, with a preview, a question first and a comparison afterwards
+- [ ] 💻 Send configurations to Nokia SR OS, Palo Alto PAN-OS and Huawei equipment that waits for a commit, and texts over several lines such as banners
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH and PuTTY
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved
 - [ ] 💻 FIDO2 security keys for SSH

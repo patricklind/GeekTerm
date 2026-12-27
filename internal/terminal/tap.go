@@ -153,6 +153,7 @@ var (
 	// nothing else may be sent to: one must not be too wide, the other not too narrow.
 	asksPassword = regexp.MustCompile(`(?i)((^|[^\w.-])` + secretWords + `([ (\[][^:?>#$%]{0,80})?[:?>]|^\W*` + secretWords + `)$`)
 	onlySecret   = regexp.MustCompile(`(?i)^\W*` + secretWords + `\W*$`)
+	menuPrompt   = regexp.MustCompile(`^\[[^\]\s]+@[^\]]+\] /?[\w/ -]*>$`)
 	hostPrompt   = regexp.MustCompile(`^[<\[]?[~*]?[\w.@()/:~*-]+[>\]]$`)
 )
 
@@ -166,7 +167,10 @@ func secretLine(s string, asks *regexp.Regexp) bool {
 	if s == "" || strings.ContainsAny(s[len(s)-1:], "#$%") {
 		return false
 	}
-	// A prompt may have such a word in its name.
+	// A prompt may have such a word in its name, or in its menu as RouterOS.
+	if menuPrompt.MatchString(s) {
+		return false
+	}
 	if hostPrompt.MatchString(s) && !onlySecret.MatchString(s) {
 		return false
 	}
@@ -515,19 +519,19 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 		switch {
 		case last == prompt:
 		case calm >= settled && promptLike(last, prompt):
-		case calm >= settled+2*time.Second && len(last) <= 64 && !strings.Contains(last, " ") && promptEnd(last):
+		case calm >= settled+2*time.Second && len(last) <= 64 && !strings.Contains(strings.TrimRight(last[:max(0, len(last)-1)], " "), " ") && promptEnd(last):
 			// Another name, as after a change of it.
 		default:
 			// A message from the equipment may have come after the prompt.
-			i := -1
+			i, found := -1, ""
 			if calm >= settled {
-				i = p.promptAbove(prompt, max(cut, 0))
+				i, found = p.promptAbove(prompt, max(cut, 0))
 			}
 			if i < 0 {
 				return false
 			}
 			stop = i
-			last, p.strayed = prompt, true
+			last, p.strayed = found, true
 		}
 		at := cut
 		if at < 0 { // the command was not repeated as it was written
@@ -555,22 +559,48 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
+// Line is what the cursor stands at.
+func (p *Tap) Line() string {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	return strings.TrimSpace(Render(p.t.out.line))
+}
+
+// Prompt is the one that stood there after the last command.
+func (p *Tap) Prompt() string {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	return p.prompt
+}
+
 // promptAbove finds the prompt alone on one of the last lines, and gives where
-// that line starts.
-func (p *Tap) promptAbove(prompt string, from int) int {
+// that line starts. One that has changed, as in configuration mode, counts when
+// only messages of the equipment come after it.
+func (p *Tap) promptAbove(prompt string, from int) (int, string) {
 	b := p.done[from:]
+	messages := false
+	if s := strings.TrimSpace(string(p.line)); s != "" {
+		messages = notice.MatchString(s)
+	} else {
+		messages = true
+	}
 	for range 20 {
 		if len(b) == 0 {
-			return -1
+			return -1, ""
 		}
 		i := bytes.LastIndexByte(b[:len(b)-1], '\n') + 1
-		if strings.TrimSpace(string(b[i:])) == prompt {
-			return from + i
+		s := strings.TrimSpace(string(b[i:]))
+		if s == prompt || messages && len(s) <= 128 && promptLike(s, prompt) {
+			return from + i, s
 		}
+		messages = messages && (s == "" || notice.MatchString(s))
 		b = b[:i]
 	}
-	return -1
+	return -1, ""
 }
+
+// notice is a message that equipment writes at any time.
+var notice = regexp.MustCompile(`%[A-Z][\w-]*-\d-\w+:`)
 
 // Some equipment writes on after the page question instead of erasing it.
 var pagerLeft = regexp.MustCompile(`(?i)^\s*<?-{2,}\s*\(?more\b[^\n]{0,20}?-{2,}>?\s*`)

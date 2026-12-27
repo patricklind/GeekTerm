@@ -236,7 +236,7 @@ var choice = regexp.MustCompile(`(?i)\[?\(?\b(y|yes)\b[^a-z]{0,3}\b(n|no)\b|conf
 
 // isPrompt tells a prompt for commands from a question.
 func isPrompt(s string) bool {
-	return promptEnd(s) && !strings.Contains(s, "?") && !choice.MatchString(s) && (s[len(s)-1] != ']' || s[0] == '[')
+	return promptEnd(s) && !strings.Contains(s, "?") && !choice.MatchString(s) && (s[len(s)-1] != ']' || s[0] == '[' || strings.HasPrefix(s, "HRP_"))
 }
 
 var shows = regexp.MustCompile(`^(show|display|get|sh) `)

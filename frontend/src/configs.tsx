@@ -2,8 +2,9 @@
 // differs between two, and a search through the newest of all.
 import { Clipboard, Events } from "@wailsio/runtime";
 import { useEffect, useId, useRef, useState } from "react";
-import { api, message, type ConfigHit, type ConfigVersion, type Device, type Difference, type ScriptEvent } from "./api";
+import { api, message, type ConfigChange, type ConfigHit, type ConfigVersion, type Device, type Difference, type ScriptEvent } from "./api";
 import { locale, t, terr } from "./i18n";
+import { Changes, SendDialog } from "./send";
 import { Icon, Modal } from "./ui";
 
 export interface Read { run: string; term: string; state: ScriptEvent["state"]; result: string; error: string }
@@ -25,9 +26,9 @@ export function useReads(): [Read[], () => void] {
 
 const when = (s: number) => new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 
-type Open = { k: "text"; id: string; name: string; line?: number } | { k: "compare"; a: ConfigVersion; b: ConfigVersion } | { k: "delete"; ids: string[]; name: string; every: boolean } | null;
+type Open = { k: "text"; id: string; name: string; line?: number } | { k: "compare"; a: ConfigVersion; b: ConfigVersion } | { k: "delete"; ids: string[]; name: string; every: boolean } | { k: "send" } | null;
 
-export function ConfigPanel({ reads, clear, terms, now, say, plan, onClose }: { plan: () => void; reads: Read[]; clear: () => void; terms: { run: string; title: string }[]; now: string; say: (text: string) => void; onClose: () => void }) {
+export function ConfigPanel({ changes, clearChanges, reads, clear, terms, now, say, plan, onClose }: { changes: ConfigChange[]; clearChanges: () => void; plan: () => void; reads: Read[]; clear: () => void; terms: { run: string; title: string }[]; now: string; say: (text: string) => void; onClose: () => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null), [at, setAt] = useState(""), [versions, setVersions] = useState<ConfigVersion[]>([]);
   const [every, setEvery] = useState(false), [q, setQ] = useState(""), [hits, setHits] = useState<{ q: string; list: ConfigHit[]; skipped: string[] } | null>(null);
   const [open, setOpen] = useState<Open>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
@@ -68,8 +69,9 @@ export function ConfigPanel({ reads, clear, terms, now, say, plan, onClose }: { 
       <header><strong>{t("Configurations")}</strong><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <div className="where"><select data-area="" aria-label={t("Read from")} value={every ? "all" : ""} onChange={(e) => setEvery(e.target.value === "all")}><option value="">{t("This terminal")}</option><option value="all">{t("All connected terminals ({n})", { n: terms.length })}</option></select>
         <button className="primary" disabled={busy || !to.length} title={t("If the session is logged, they are also in the log, which is not encrypted.")} onClick={() => void take()}>{t("Save configuration")}</button></div>
-      <div className="acts"><button onClick={plan}>{t("Scheduled reading…")}</button></div>
+      <div className="acts"><button disabled={!terms.length} onClick={() => setOpen({ k: "send" })}>{t("Send configuration…")}</button><button onClick={plan}>{t("Scheduled reading…")}</button></div>
       {err && <p className="error" role="alert">{err.split("\n").map((l, i) => <span key={i}>{l}<br /></span>)}</p>}
+      <Changes list={changes} clear={clearChanges} title={(id) => titles.current[id] ?? ""} compare={(c) => setOpen({ k: "compare", a: c.before!, b: c.after! })} />
       {reads.length > 0 && <><ul className="runs reads" aria-label={t("Results")}>{reads.map((r) => <li key={r.run}><div className="head"><span><b>{titles.current[r.term] ?? "–"}</b> · {r.state === "done" ? results[r.result] ?? r.result : states[r.state]}</span>{r.state === "running" && <button onClick={() => void api.stopConfigs([r.run])}>{t("Stop")}</button>}</div>
         {r.error && <p className={r.state === "failed" ? "error" : "note"} role="status">{terr(r.error)}</p>}</li>)}</ul>
         <div className="acts">{live.length > 1 && <button onClick={() => void api.stopConfigs(live.map((r) => r.run))}>{t("Stop all")}</button>}<button disabled={live.length === reads.length} onClick={clear}>{t("Clear results")}</button></div></>}
@@ -77,7 +79,7 @@ export function ConfigPanel({ reads, clear, terms, now, say, plan, onClose }: { 
       {hits ? <div className="found"><div className="acts"><b role="status">{hits.list.length >= 500 ? t("The first 500 lines with “{q}”", { q: hits.q }) : hits.list.length === 1 ? t("1 line with “{q}”", { q: hits.q }) : t("{n} lines with “{q}”", { n: hits.list.length, q: hits.q })}</b><button onClick={() => { setHits(null); setQ(""); }}>{t("Back to the list")}</button></div>
         {hits.skipped.length > 0 && <p className="error" role="alert">{t("Could not be read: {names}", { names: hits.skipped.join(", ") })}</p>}
         <ul>{hits.list.map((h) => <li key={`${h.id} ${h.line}`}><button onClick={() => setOpen({ k: "text", id: h.id, name: h.name, line: h.line })}><b>{h.name}</b>{h.section && <small>{h.section}</small>}<code>{h.text}</code></button></li>)}</ul></div>
-        : devices && !devices.length ? <div className="note"><p>{t("Nothing is saved yet. Connect to a switch, router or firewall, and choose Save configuration.")}</p><p>{t("GeekTerm only reads. A new version is kept when something has changed, and you can see what.")}</p><p>{t("They are encrypted on this computer, since they may hold passwords. The key is in the system's keychain.")} {t("If the session is logged, they are also in the log, which is not encrypted.")}</p></div>
+        : devices && !devices.length ? <div className="note"><p>{t("Nothing is saved yet. Connect to a switch, router or firewall, and choose Save configuration.")}</p><p>{t("Reading changes nothing. A new version is kept when something has changed, and you can see what.")}</p><p>{t("They are encrypted on this computer, since they may hold passwords. The key is in the system's keychain.")} {t("If the session is logged, they are also in the log, which is not encrypted.")}</p></div>
         : <ul className="devices">{devices?.map((d) => <li key={d.device}>
           <button className="device" aria-expanded={at === d.device} onClick={() => void show(at === d.device ? "" : d.device).catch(fail)}><Icon name="chevron" /><b>{d.name}</b><small>{d.host !== d.name && d.host}</small><small title={t("Last read {d}", { d: when(d.seen) })}>{when(d.at)}</small></button>
           {at === d.device && <ul>{versions.map((v, i) => <li key={v.id}><div><span>{when(v.at)}</span><small>{t("{n} lines", { n: v.lines })}{v.seen > v.at && ` · ${t("the same until {d}", { d: when(v.seen) })}`}</small></div>
@@ -85,6 +87,7 @@ export function ConfigPanel({ reads, clear, terms, now, say, plan, onClose }: { 
             <button aria-label={`${t("Show")} ${when(v.at)}`} onClick={() => setOpen({ k: "text", id: v.id, name: d.name })}>{t("Show")}</button>
             <button aria-label={`${t("Delete")} ${when(v.at)}`} title={t("Delete")} onClick={() => setOpen({ k: "delete", ids: [v.id], name: `${d.name}, ${when(v.at)}`, every: false })}><Icon name="close" /></button></li>)}
             {versions.length > 0 && <li className="acts"><button onClick={() => setOpen({ k: "compare", a: versions[1] ?? versions[0], b: versions[0] })}>{t("Compare…")}</button><button onClick={() => setOpen({ k: "delete", ids: versions.map((v) => v.id), name: d.name, every: true })}>{t("Delete all versions…")}</button></li>}</ul>}</li>)}</ul>}
+      {open?.k === "send" && <SendDialog terms={terms} now={now} failed={setErr} starts={clearChanges} onClose={() => setOpen(null)} />}
       {open?.k === "text" && <TextDialog {...open} say={say} onClose={() => setOpen(null)} />}
       {open?.k === "compare" && <CompareDialog a={open.a} b={open.b} devices={devices ?? []} onClose={() => setOpen(null)} />}
       {open?.k === "delete" && <Modal title={open.every ? t("Delete all saved configurations of {name}?", { name: open.name }) : t("Delete the saved configuration {name}?", { name: open.name })} submit={t("Delete")} danger onClose={() => setOpen(null)} onSubmit={async () => { await api.deleteConfigs(open.ids); setOpen(null); }}><p className="note">{t("This cannot be undone.")}</p></Modal>}

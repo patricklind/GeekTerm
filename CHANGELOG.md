@@ -2,6 +2,7 @@
 
 ## Next
 
+- Send a change to equipment, under Terminal > Configurations. You see every line first, with those that may cut the connection marked, and nothing is sent before you say yes. GeekTerm stops at the first line that is refused, and shows what became different. Several devices are taken one at a time.
 - Import of the sessions of PuTTY and KiTTY, under File > Import from PuTTY, or from a file of the Windows registry editor under File > Import Sessions. Addresses, ports, users, keys, proxies, jump hosts and serial settings come along. Passwords are never read, and what needs your permission is left out and listed.
 - Imported sessions can go in a folder that you have, or at the top. Folders with the same name are joined. The login of your folder is not given to the hosts in the file unless you tick it.
 - Session templates. Right-click a session and choose Save as Template, and choose the template when you make a new session. They are under File > Templates.

@@ -5,7 +5,7 @@ Open **Terminal > Configurations** or the Configs button. **Save configuration**
 - A new version is kept only when something has changed. Otherwise the last one is marked as still the same.
 - **See changes** shows what differs from the version before, under the interface or section it belongs to. **Compare…** takes any two versions, also of two devices.
 - The search looks in the newest configuration of every device, for example for a VLAN or an address.
-- GeekTerm never writes to the equipment. To put something back, save the version as a file or copy it, and do it yourself.
+- Reading changes nothing on the equipment. **Send configuration…** does, and only after you have seen the lines and said yes. See below.
 
 ## Equipment
 
@@ -34,6 +34,39 @@ A configuration is not saved when the equipment refuses the command, says that i
 Lines that change by themselves, such as the time of the last change, are left out when versions are compared. So are messages that Cisco writes on the console.
 
 Some changes cannot be seen: FortiOS writes the same password or private key in a new way each time, ASA shows keys as `*****`, and RouterOS 7 leaves secrets out.
+
+## Sending a change
+
+**Send configuration…** sends lines that you write, or take from a file, to the equipment in this terminal or in all connected ones in the window.
+
+1. Write only the lines to change, as you would in the terminal. Empty lines and remarks are left out, and so are `configure terminal`, `end` and the like first and last, since GeekTerm sends those itself. In the middle they are refused, and so are commands that save.
+2. GeekTerm shows all that will be sent, with its own commands in grey. Nothing has been sent yet. Lines that may cut your connection, or that remove or restart something, are marked, and you must say that you have looked at them. GeekTerm only knows some such commands, so a line without a mark is not a promise. The prompt is shown beside each terminal, so that you can see which device it is on now. Equipment that is open in two terminals gets the change once.
+3. When you say yes, GeekTerm reads and saves the configuration, sends the lines one at a time, and waits for the prompt after each. Nothing is sent if the terminal already stands in the configuration, or if its prompt has changed since you saw the plan. It stops at the first line that is refused, that asks a question, or that leaves the configuration. Typing in the terminal also stops it.
+4. It reads the configuration again, and **See changes** shows what became different. This is also done after a refusal, since some of the lines may be in effect.
+
+More than one device is taken one at a time, and the rest are left alone when it does not go well on one. They must be of the same kind.
+
+| Kind | How | After a restart |
+|---|---|---|
+| Cisco IOS / IOS XE, ASA, Arista EOS, Aruba | `configure terminal` … `end` | `write memory`, if you choose it |
+| Cisco NX-OS | `configure terminal` … `end` | `copy running-config startup-config`, if you choose it |
+| Cisco IOS XR | `configure exclusive` … `commit`, `end` | Kept by the commit |
+| Juniper Junos | `configure exclusive` … `commit`, `exit configuration-mode` | Kept by the commit |
+| Huawei VRP | `system-view` … `return` | Save it yourself; it asks questions |
+| HPE Comware | `system-view` … `return` | `save force`, if you choose it |
+| Fortinet FortiOS | The lines as they are, each `config` with its `end` | Kept at once |
+| MikroTik RouterOS | `/`, then the lines | Kept at once |
+
+- On IOS XR and Junos the equipment takes all of the change or nothing. GeekTerm throws the change away when a line or the commit is refused. On the others each line takes effect at once, and is not taken back.
+- If the equipment does not say that it saved, GeekTerm tells you so.
+- An answer that starts with `%` counts as a refusal unless GeekTerm knows it as a warning, so it may stop too early.
+- A change that is not kept after a restart can be a way back: if you lose the connection, a restart undoes it.
+- Nokia SR OS and Palo Alto PAN-OS cannot be sent to yet, nor can Huawei equipment that waits for a commit.
+- A text over several lines, such as a banner or a certificate, cannot be sent, and neither can a line with a question mark.
+- GeekTerm must know what the equipment is: from the session, or because its configuration was saved before.
+- This has been tried with simulated equipment and with FRRouting, which has commands like Cisco's. It has not been tried with equipment from these makers. Try it first on something that may fail.
+- A log of the session also holds what you send, and is not encrypted.
+- It never happens by the clock, from a script or from an imported file. The audit log says that something was sent and to which terminal, not what.
 
 ## By the clock
 
