@@ -29,7 +29,8 @@
 - [x] SCP, automatic login, opening from the command line
 - [ ] Try SCP and automatic login on real switches
 - [ ] Try the command line on Windows
-- [ ] Resuming a transfer, replacing a file without a gap
+- [x] Resuming a transfer after a lost connection
+- [ ] Resuming after a restart, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab
@@ -44,9 +45,10 @@
 - [x] Colours per session and folder, folders for saved commands
 - [x] File transfers and TFTP corrected after a security review (11 findings) and a network review (17 findings)
 - [x] Tests against other programs in local containers (`make lab`)
-- [ ] Own colour schemes
+- [x] Own colour schemes, with import and export
 - [ ] Keys per session, and keys that run a script or a program
-- [ ] Session lock
+- [x] Lock with a password
+- [x] Lock, colours and resumed transfers corrected after a security review (15 findings)
 
 ## Phase 3
 

@@ -61,7 +61,10 @@ export interface Preview { id: string; source: string; name: string; sessions: n
 export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
 export interface Entry { name: string; size: number; mode: string; perm: string; modified: number; dir: boolean; link: boolean }
 export interface Listing { path: string; entries: Entry[]; total: number }
-export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string }
+export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string; /** It can go on from where it stopped. */ resume: boolean }
+export interface LockState { set: boolean; locked: boolean; minutes: number }
+/** Terminal colours made or imported by the user; the bright ones are last. */
+export interface OwnScheme { id: string; name: string; dark: boolean; background: string; foreground: string; cursor: string; selection: string; colours: string[] }
 export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 /** Files through the terminal itself. */
@@ -157,6 +160,7 @@ export const api = {
   putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
   cancelTransfer: (id: string) => f<void>("Cancel", id),
+  resumeTransfer: (term: string, id: string) => f<void>("Resume", term, id),
   clearTransfers: (term: string) => f<void>("Clear", term),
 
   sendMove: (term: string, protocol: string) => m<boolean>("Send", term, protocol),
@@ -175,6 +179,18 @@ export const api = {
   changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),
   defaultPreferences: () => y<Preferences>("DefaultPreferences"),
   pickLogDir: () => y<string>("PickLogDir"),
+  lockState: () => y<LockState>("LockState"),
+  lockNow: () => y<void>("LockNow"),
+  openLock: (password: string) => y<void>("Unlock", password),
+  active: () => y<void>("Active"),
+  /** An empty new password keeps the one in use. */
+  setLock: (now: string, next: string, minutes: number) => y<void>("SetLock", now, next, minutes),
+  removeLock: (now: string) => y<void>("RemoveLock", now),
+  schemes: () => y<OwnScheme[]>("Schemes"),
+  saveScheme: (s: OwnScheme) => y<void>("SaveScheme", s),
+  deleteScheme: (id: string) => y<void>("DeleteScheme", id),
+  importSchemes: () => y<string[]>("ImportSchemes"),
+  exportScheme: (id: string) => y<string>("ExportScheme", id),
   commands: () => y<Command[]>("Commands"),
   saveCommands: (c: Command[]) => y<void>("SaveCommands", c),
   layouts: () => y<NamedLayout[]>("Layouts"),

@@ -44,6 +44,7 @@ type Core struct {
 	Secrets  *credentials.Registry
 	Memory   *credentials.Memory
 	desk     sync.Mutex // lists that are read and written back
+	guard    guard
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
 	Files    *files.Manager
@@ -102,18 +103,24 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 		c.use(&p)
 	}
 	st.Defaults = func() sessions.Settings { return c.prefs.Load().Defaults }
-	c.Files = &files.Manager{Client: c.Engine.SSH, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
+	c.Files = &files.Manager{Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("transfer", t)
 		}
 	}}
 	c.Engine.Ended = c.Files.End
+	c.Engine.Locked = c.Locked
 	c.Configs = &configs.Store{DB: db, Vault: credentials.Keychain{}}
 	c.Scripts = &script.Manager{Engine: c.Engine, Audit: c.Engine.Audit, Dir: func() string { return filepath.Join(dir, "output") }, Emit: func(e script.Event) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("script", e)
 		}
 	}}
+	if err := c.startLock(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	go c.watchLock()
 	return c, nil
 }
 
@@ -123,7 +130,9 @@ func (c *Core) use(p *Preferences) {
 }
 
 func (c *Core) Close() error {
+	c.guard.once.Do(func() { close(c.guard.stop) })
 	c.Scripts.Stop()
+	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
 	return c.DB.Close()

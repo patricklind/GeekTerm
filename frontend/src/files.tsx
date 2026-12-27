@@ -109,6 +109,12 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   };
   const closeMenu = useCallback(() => setMenu(null), []);
   const running = jobs.some((x) => !ended(x));
+  // Shown as waiting at once; what comes after a finished one is ignored otherwise.
+  const resume = (x: Transfer) => {
+    setErr("");
+    setJobs((all) => all.map((j) => (j.id === x.id ? { ...j, state: "waiting", resume: false, error: "" } : j)));
+    api.resumeTransfer(term, x.id).catch((e) => { fail(e); api.transfers(term).then(setJobs, fail); });
+  };
 
   return (
     <aside className="files" aria-label={`${t("Files")}: ${title}`} data-file-drop-target="" data-files={term}>
@@ -137,9 +143,9 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         {total > entries.length && <p className="note">{t("Only {n} of {all} are shown.", { n: entries.length, all: total })}</p>}
       </div>
       {jobs.length > 0 && <div className="jobs" aria-label={t("Transfers")}>
-        {[...jobs].reverse().map((x) => <Job key={x.id} x={x} />)}
+        {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} />)}
         {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => setJobs((a) => a.filter((x) => !ended(x))), fail)}>{t("Clear finished")}</button>}
-        {running && <small className="note">{t("Transfers stop if the terminal is closed.")}</small>}
+        {running && <small className="note">{t("Transfers stop if the connection is lost, and can go on when it is back.")}</small>}
       </div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {(ask?.k === "mkdir" || ask?.k === "rename" || ask?.k === "chmod") && <NameDialog key={ask.k} title={ask.k === "mkdir" ? t("New folder") : `${ask.k === "rename" ? t("Rename") : t("Permissions")}: ${ask.e.name}`}
@@ -161,14 +167,15 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   );
 }
 
-function Job({ x }: { x: Transfer }) {
-  const text = { waiting: t("Waiting"), running: "", done: t("Done"), failed: t("Failed"), cancelled: t("Cancelled") }[x.state];
+function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
+  const text = { waiting: t("Waiting"), running: "", done: t("Done"), failed: x.resume ? t("Stopped") : t("Failed"), cancelled: t("Cancelled") }[x.state];
   return (
     <div className="job" title={x.to}>
       <span>{x.up ? "↑" : "↓"} {showHidden(x.name)}</span>
       {!ended(x) ? <button aria-label={`${t("Cancel")}: ${x.name}`} title={t("Cancel")} onClick={() => void api.cancelTransfer(x.id)}><Icon name="close" /></button> : <small className={x.state === "failed" ? "error" : ""}>{text}</small>}
       {x.state === "running" && <progress max={Math.max(1, x.total)} value={x.done} aria-label={x.name} />}
-      <small>{x.state === "failed" ? terr(x.error) : `${text && !ended(x) ? `${text} · ` : ""}${bytes(x.done)}${ended(x) ? "" : ` / ${bytes(x.total)}`}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
+      <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${bytes(x.done)}${ended(x) ? "" : ` / ${bytes(x.total)}`}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
+      {x.resume && <button className="again" title={t("Goes on from where it stopped")} aria-label={`${t("Go on")}: ${x.name}`} onClick={() => resume(x)}>{t("Go on")}</button>}
       <small className="to">→ {showHidden(x.to)}</small>
     </div>
   );

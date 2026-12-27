@@ -9,6 +9,7 @@
 package terminal
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -67,8 +68,23 @@ type Engine struct {
 	live   map[*term]chan struct{}
 	recs   map[string]*recorder // by terminal, also after it has closed
 
+	// Locked tells that nobody may type, as the windows are locked.
+	Locked func() bool
 	// Ended is told when a terminal that had an SSH connection is gone.
 	Ended func(id string)
+}
+
+// Place names what a terminal is connected to, the same for the next terminal
+// there. It is "" without an SSH connection.
+func (e *Engine) Place(id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for t := range e.live {
+		if t.id != "" && t.id == id {
+			return t.place
+		}
+	}
+	return ""
 }
 
 // SSH returns the connection of a terminal, for use beside its shell.
@@ -191,8 +207,9 @@ type term struct {
 	calls     modem.Watch
 	route     sync.Mutex // held while output is handed on
 
-	id  string // guarded by Engine.mu, like ssh
-	ssh *ssh.Client
+	id    string // guarded by Engine.mu, like ssh and place
+	place string
+	ssh   *ssh.Client
 
 	promptWait time.Duration
 }
@@ -255,6 +272,11 @@ func (e *Engine) Serve(s Stream) {
 	id, client := rand.Text(), connection.Client(conn)
 	e.mu.Lock()
 	t.id, t.ssh = id, client
+	if client != nil {
+		// With the address and the user, as a session can be changed in
+		// between, and the key, as an address can lead to another server.
+		t.place = fmt.Sprintf("%q %q %d %q %s", t.sid, t.host, t.eff.Port, client.User(), connection.HostKey(conn))
+	}
 	e.mu.Unlock()
 	if client != nil && e.Ended != nil {
 		defer e.Ended(id)
@@ -349,6 +371,12 @@ func (s secrets) Resolve(ctx context.Context, ref string) (*credentials.Secret, 
 	}), ref)
 }
 
+// answer tells whether this is what a terminal says by itself when it is
+// asked, such as where the cursor is. That goes on while nobody may type.
+func answer(b []byte) bool {
+	return len(b) > 2 && b[0] == 0x1b && strings.IndexByte("[]P", b[1]) >= 0 && !bytes.ContainsAny(b, "\r\n\x03")
+}
+
 // receive handles frontend frames. It must never block on the connection,
 // because the acknowledgements that keep output moving arrive here too.
 func (t *term) receive() {
@@ -361,12 +389,16 @@ func (t *term) receive() {
 		if len(b) == 0 {
 			continue
 		}
+		shut := t.e.Locked != nil && t.e.Locked()
 		if b[0] == frameData || b[0] == framePaste {
+			if shut && !answer(b[1:]) {
+				continue
+			}
 			t.queue(chunk{b: b[1:], paste: b[0] == framePaste})
 			continue
 		}
 		var c control
-		if json.Unmarshal(b[1:], &c) != nil {
+		if json.Unmarshal(b[1:], &c) != nil || shut && c.Type != "resize" && c.Type != "ack" {
 			continue
 		}
 		switch c.Type {

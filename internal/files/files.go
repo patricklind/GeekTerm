@@ -51,12 +51,16 @@ type Manager struct {
 	Emit   func(Transfer)
 	Audit  func(kind, detail string)
 	Limit  time.Duration // for an answer; 30 seconds if not set
+	// Place names what a terminal is connected to, so that a transfer can go on
+	// in a new terminal. It is "" when nobody knows.
+	Place func(term string) string
 
 	mu    sync.Mutex
 	open  map[string]*channel
 	jobs  []*job
 	picks map[string][]string
 	lines map[string]*sync.Mutex // one transfer at a time for a terminal
+	now   map[string]string      // the terminal that shows the transfers of a place
 }
 
 type channel struct {
@@ -72,7 +76,10 @@ func (m *Manager) limit() time.Duration {
 	return 30 * time.Second
 }
 
-var errSilent = errors.New("the server does not answer")
+var (
+	errSilent = errors.New("the server does not answer")
+	errLost   = errors.New("the connection was lost")
+)
 
 // wait runs something that takes no context. What is left behind ends with
 // the connection.
@@ -163,18 +170,71 @@ func (m *Manager) drop(term string, ch *channel) {
 	}
 }
 
-// End forgets a terminal that is gone.
+// End forgets a terminal that is gone. What the lost connection stopped waits
+// for a new terminal at the same place.
 func (m *Manager) End(term string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	delete(m.open, term)
 	delete(m.lines, term)
+	for place, x := range m.now {
+		if x == term {
+			delete(m.now, place)
+		}
+	}
+	var old []*job
+	out := func(j *job) bool {
+		if ended(j.t.State) { // one that still runs cleans up after itself
+			old = append(old, j)
+		}
+		return true
+	}
+	over := -keptPerTerm
 	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
 		if j.t.Term == term {
-			j.cancel()
+			j.cancel(errLost)
+			j.gone = true
+			if j.place == "" || j.rest == nil || ended(j.t.State) && !j.t.Resume {
+				return out(j)
+			}
 		}
-		return j.t.Term == term
+		if j.gone {
+			over++
+		}
+		return false
 	})
+	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
+		if !j.gone || over <= 0 {
+			return false
+		}
+		over--
+		return out(j)
+	})
+	m.mu.Unlock()
+	forget(old)
+}
+
+// Close stops everything. Nothing can go on after the program ends, so the
+// beginnings of files are removed.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	all := slices.Clone(m.jobs)
+	for _, j := range all {
+		j.cancel(errCancelled)
+	}
+	m.mu.Unlock()
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		m.mu.Lock()
+		busy := slices.ContainsFunc(all, func(j *job) bool { return !ended(j.t.State) })
+		m.mu.Unlock()
+		if !busy {
+			break
+		}
+	}
+	m.mu.Lock()
+	all = slices.DeleteFunc(all, func(j *job) bool { return !ended(j.t.State) })
+	m.jobs = nil
+	m.mu.Unlock()
+	forget(all)
 }
 
 // on runs one short operation on the server.
@@ -199,8 +259,8 @@ func plain(err error) error {
 		return errors.New("the server refuses access")
 	case errors.Is(err, fs.ErrExist):
 		return errors.New("the name is in use")
-	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF):
-		return errors.New("the connection was lost")
+	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return errLost
 	}
 	return err
 }

@@ -1,4 +1,5 @@
 // One terminal: an xterm.js instance bound to a stream into the Go core.
+import { isShut } from "./shut";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -348,7 +349,7 @@ export class Term {
         if (i) {
           const sent = performance.now(), now = () => performance.now();
           do await new Promise((r) => setTimeout(r, 30)); while (now() - sent < 1000 && !(this.heard > sent && now() - this.heard > 60));
-          if (this.secretPrompt) return false;
+          if (this.secretPrompt || isShut()) return false;
         }
         if (this.stream !== st || this.state !== "connected") return false;
         this.frame(DATA, enc.encode(keys[i]));

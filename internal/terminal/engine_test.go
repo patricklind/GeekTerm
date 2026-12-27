@@ -175,6 +175,32 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
+// The windows are covered then, and the core must not depend on that.
+func TestNothingIsTypedWhileLocked(t *testing.T) {
+	e, s := setup(t, 1)
+	var shut atomic.Bool
+	e.Locked = shut.Load
+	c, _ := e.start(s[0].ID)
+	defer c.cancel()
+	c.until(t, "connected", connected)
+	shut.Store(true)
+	c.typed("exit 3\r")
+	c.in <- append([]byte{framePaste}, "exit 4\r"...)
+	c.ctl(map[string]any{"type": "break"})
+	c.ctl(map[string]any{"type": "resize", "cols": 90, "rows": 20})
+	time.Sleep(100 * time.Millisecond)
+	shut.Store(false)
+	c.typed("exit 5\r")
+	if ev := c.until(t, "closed", func(ev event) bool { return ev.State == "closed" }); ev.Text != "exit status 5" {
+		t.Errorf("%+v", ev)
+	}
+	for in, want := range map[string]bool{"\x1b[12;40R": true, "\x1b[?1;2c": true, "\x1b[1;1R\r": false, "ls\r": false, "\x1b": false, "": false} {
+		if answer([]byte(in)) != want {
+			t.Errorf("%q", in)
+		}
+	}
+}
+
 func TestBackpressureAndPromptClose(t *testing.T) {
 	e, s := setup(t, 1)
 	c, done := e.start(s[0].ID)

@@ -32,13 +32,53 @@ type Transfer struct {
 	Files   int    `json:"files"`   // finished
 	Skipped int    `json:"skipped"` // links and special files
 	To      string `json:"to"`
+	Resume  bool   `json:"resume"` // it can go on from where it stopped
 }
 
 type job struct {
-	t      Transfer // guarded by Manager.mu
+	t      Transfer // guarded by Manager.mu, as is all but run and rest
 	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	sent   time.Time
+	place  string
+	to     string // as it is, where t.To is for showing
+	gone   bool   // its terminal is
+
+	run  func(*job, *sftp.Client) error
+	rest *rest // nil when it cannot go on after a stop
+}
+
+// rest is how far a job has come.
+type rest struct {
+	list   []item
+	listed bool
+	at     int   // in list
+	got    int64 // of that one
+	ours   bool  // the file on the server was made by us
+
+	mu   sync.Mutex // for what follows, and held in list
+	half string     // the local file that holds this much
+}
+
+// stopped keeps what is needed to go on, if the connection is to blame.
+func (r *rest) stopped(j *job, err error) bool {
+	switch why := context.Cause(j.ctx); {
+	case why == nil && errors.Is(err, errSilent):
+		return true
+	case why == nil && errors.Is(plain(err), errLost), errors.Is(why, errLost):
+		return j.place != "" // or no other terminal can take over
+	}
+	return false
+}
+
+func (r *rest) done() int64 {
+	n := r.got
+	for _, x := range r.list[:min(r.at, len(r.list))] {
+		if !x.dir {
+			n += x.size
+		}
+	}
+	return n
 }
 
 // local is an error from this computer. It hides what it wraps, so that it is
@@ -56,12 +96,23 @@ func here(err error) error {
 
 var errCancelled = errors.New("cancelled")
 
-// Transfers lists the jobs of a terminal, oldest first.
+// Transfers lists the jobs of a terminal, oldest first. It takes over those
+// that a lost connection to the same place stopped.
 func (m *Manager) Transfers(term string) []Transfer {
+	place := m.place(term)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if place != "" {
+		if m.now == nil {
+			m.now = map[string]string{}
+		}
+		m.now[place] = term
+	}
 	out := []Transfer{}
 	for _, j := range m.jobs {
+		if j.gone && place != "" && j.place == place && ended(j.t.State) {
+			j.t.Term, j.gone = term, false
+		}
 		if j.t.Term == term {
 			out = append(out, j.t)
 		}
@@ -69,23 +120,79 @@ func (m *Manager) Transfers(term string) []Transfer {
 	return out
 }
 
+func (m *Manager) place(term string) string {
+	if m.Place == nil {
+		return ""
+	}
+	return m.Place(term)
+}
+
 func (m *Manager) Cancel(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
 		if j.t.ID == id {
-			j.cancel()
+			j.cancel(errCancelled)
 		}
 	}
 }
 
 func ended(s string) bool { return s != "waiting" && s != "running" }
 
-// Clear forgets the finished jobs of a terminal.
+// Clear forgets the finished jobs of a terminal, and removes the local files
+// that are not whole.
 func (m *Manager) Clear(term string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool { return j.t.Term == term && ended(j.t.State) })
+	var old []*job
+	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
+		if j.t.Term != term || !ended(j.t.State) {
+			return false
+		}
+		old = append(old, j)
+		return true
+	})
+	m.mu.Unlock()
+	forget(old)
+}
+
+// forget removes what ended downloads have kept on this computer: beginnings
+// of files, and empty ones that hold a name.
+func forget(old []*job) {
+	for _, j := range old {
+		if j.rest == nil || j.t.Up {
+			continue
+		}
+		if root, err := os.OpenRoot(j.to); err == nil {
+			j.rest.release(root)
+			root.Close()
+		}
+	}
+}
+
+func (r *rest) release(root *os.Root) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.half != "" {
+		_ = root.Remove(r.half)
+		r.half, r.got = "", 0
+	}
+	for i := range r.list {
+		x := &r.list[i]
+		if !x.held {
+			continue
+		}
+		x.held = false
+		if x.dir {
+			_ = root.Remove(x.to) // only an empty one goes
+		} else if empty(root, x.to) {
+			_ = root.Remove(x.to)
+		}
+	}
+}
+
+func empty(root *os.Root, name string) bool {
+	i, err := root.Lstat(name)
+	return err == nil && i.Mode().IsRegular() && i.Size() == 0
 }
 
 func (m *Manager) update(j *job, now bool, do func(*Transfer)) {
@@ -102,14 +209,14 @@ func (m *Manager) update(j *job, now bool, do func(*Transfer)) {
 }
 
 // begin queues a job. The terminal's jobs run one after the other.
-func (m *Manager) begin(how, term, name, to string, up bool, run func(*job) error) error {
+func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Client, run func(*job, *sftp.Client) error) error {
 	if _, err := m.Client(term); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	j := &job{t: Transfer{ID: newID(), Term: term, Name: clean(name), To: clean(to), Up: up, State: "waiting"}, ctx: ctx, cancel: cancel}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	j := &job{run: run, rest: r, place: m.place(term), to: to, t: Transfer{ID: newID(), Term: term, Name: clean(name), To: clean(to), Up: up, State: "waiting"}, ctx: ctx, cancel: cancel}
 	m.mu.Lock()
-	old := 0
+	old, dropped := 0, []*job(nil)
 	for _, x := range m.jobs {
 		if x.t.Term == term && ended(x.t.State) {
 			old++
@@ -118,46 +225,100 @@ func (m *Manager) begin(how, term, name, to string, up bool, run func(*job) erro
 	m.jobs = slices.DeleteFunc(m.jobs, func(x *job) bool {
 		if x.t.Term == term && ended(x.t.State) && old >= keptPerTerm {
 			old--
+			dropped = append(dropped, x)
 			return true
 		}
 		return false
 	})
 	m.jobs = append(m.jobs, j)
-	if m.lines == nil {
-		m.lines = map[string]*sync.Mutex{}
-	}
-	line := m.lines[term]
-	if line == nil {
-		line = &sync.Mutex{}
-		m.lines[term] = line
-	}
+	line := m.line(term)
 	m.mu.Unlock()
+	forget(dropped)
 	kind := how + "-download"
 	if up {
 		kind = how + "-upload"
 	}
 	m.audit(kind, name+" -> "+to)
 	m.update(j, true, func(*Transfer) {})
-	go func() {
-		defer cancel()
-		line.Lock()
-		defer line.Unlock()
-		err := ctx.Err()
-		if err == nil {
-			m.update(j, true, func(t *Transfer) { t.State = "running" })
-			err = run(j)
-		}
-		m.update(j, true, func(t *Transfer) {
-			switch {
-			case err == nil:
-				t.State = "done"
-			case ctx.Err() != nil:
-				t.State = "cancelled"
-			default:
-				t.State, t.Error = "failed", clean(plain(err).Error())
+	go m.work(j, line, c)
+	return nil
+}
+
+// line is called with the lock held.
+func (m *Manager) line(term string) *sync.Mutex {
+	if m.lines == nil {
+		m.lines = map[string]*sync.Mutex{}
+	}
+	if m.lines[term] == nil {
+		m.lines[term] = &sync.Mutex{}
+	}
+	return m.lines[term]
+}
+
+func (m *Manager) work(j *job, line *sync.Mutex, c *sftp.Client) {
+	m.mu.Lock()
+	ctx, cancel := j.ctx, j.cancel // Resume makes new ones
+	m.mu.Unlock()
+	line.Lock()
+	defer line.Unlock()
+	err := ctx.Err()
+	if err == nil {
+		m.update(j, true, func(t *Transfer) { t.State = "running" })
+		err = j.run(j, c)
+	}
+	keep := false
+	m.update(j, true, func(t *Transfer) {
+		// From here on somebody may resume it, so all is decided first.
+		defer func() { keep = t.Resume && slices.Contains(m.jobs, j) }()
+		switch {
+		case err == nil:
+			t.State = "done"
+		case errors.Is(context.Cause(ctx), errCancelled):
+			t.State = "cancelled"
+		default:
+			if ctx.Err() != nil {
+				err = errLost
 			}
-		})
-	}()
+			t.State, t.Error = "failed", clean(plain(err).Error())
+			if j.rest != nil && j.rest.stopped(j, err) {
+				t.Resume, t.Done = true, j.rest.done()
+			}
+		}
+		if !j.gone {
+			return
+		}
+		if to := m.now[j.place]; to != "" && t.Resume {
+			t.Term, j.gone = to, false // it has come back already
+		} else if !t.Resume {
+			m.jobs = slices.DeleteFunc(m.jobs, func(x *job) bool { return x == j })
+		}
+	})
+	cancel(nil)
+	if !keep {
+		forget([]*job{j})
+	}
+}
+
+// Resume goes on with a job that a lost connection stopped.
+func (m *Manager) Resume(term, id string) error {
+	ch, err := m.channel(term)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	i := slices.IndexFunc(m.jobs, func(j *job) bool { return j.t.ID == id && j.t.Term == term && j.t.Resume })
+	if i < 0 {
+		m.mu.Unlock()
+		return errors.New("this transfer cannot go on; start it again")
+	}
+	j := m.jobs[i]
+	j.ctx, j.cancel = context.WithCancelCause(context.Background())
+	j.t.State, j.t.Error, j.t.Resume = "waiting", "", false
+	line := m.line(term)
+	m.mu.Unlock()
+	m.audit("sftp-resumed", j.t.Name+" -> "+j.t.To)
+	m.update(j, true, func(*Transfer) {})
+	go m.work(j, line, ch.c)
 	return nil
 }
 
@@ -175,6 +336,7 @@ type item struct {
 	size     int64
 	dir      bool
 	time     time.Time
+	held     bool // the name was taken on this computer, by something empty
 }
 
 // Download copies to a folder on this computer. Nothing there is replaced; a
@@ -195,53 +357,37 @@ func (m *Manager) Download(term, dir string, names []string, to string) error {
 	if err != nil {
 		return err
 	}
-	c := ch.c
-	return m.begin("sftp", term, title(names), to, false, func(j *job) error {
+	r := &rest{}
+	return m.begin("sftp", term, title(names), to, false, r, ch.c, func(j *job, c *sftp.Client) error {
 		// The root keeps everything inside the folder, whatever the names are.
 		root, err := os.OpenRoot(to)
 		if err != nil {
 			return here(err)
 		}
 		defer root.Close()
-		var list []item
-		for _, n := range names {
-			i, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(path.Join(dir, n)) })
-			if err != nil {
-				return fmt.Errorf("%s: %w", n, plain(err))
-			}
-			if !i.IsDir() && !i.Mode().IsRegular() {
-				return fmt.Errorf("%s: %w", n, errors.New("this is not a file or a folder"))
-			}
-			local, err := free(root, localName(n))
-			if err != nil {
-				return here(err)
-			}
-			if err := m.collect(j, c, path.Join(dir, n), local, i, 0, &list); err != nil {
+		if !r.listed {
+			if err := m.list(j, c, root, dir, names); err != nil {
+				r.release(root)
+				r.list = nil
+				m.update(j, false, func(t *Transfer) { t.Total, t.Skipped = 0, 0 })
 				return err
 			}
-			// Taken now, so that two selected names cannot become one.
-			if i.IsDir() {
-				err = root.Mkdir(local, 0o755)
-			} else {
-				err = touch(root, local)
-			}
-			if err != nil {
-				return here(err)
-			}
+			r.listed = true
 		}
-		for at, x := range list {
-			if err := j.ctx.Err(); err != nil {
-				m.unused(root, list[at:])
-				return err
-			}
-			if x.dir {
+		for ; r.at < len(r.list); r.at++ {
+			x := &r.list[r.at]
+			err := j.ctx.Err()
+			if err == nil && x.dir {
 				if err := root.MkdirAll(x.to, 0o755); err != nil {
 					return here(err)
 				}
 				continue
 			}
-			if err := m.get(j, c, root, x); err != nil {
-				m.unused(root, list[at:])
+			if err == nil {
+				err = m.get(j, c, root, x)
+			}
+			if err != nil {
+				// The names stay taken as long as it can go on: see forget.
 				return fmt.Errorf("%s: %w", path.Base(x.from), plain(err))
 			}
 			m.update(j, false, func(t *Transfer) { t.Files++ })
@@ -250,13 +396,37 @@ func (m *Manager) Download(term, dir string, names []string, to string) error {
 	})
 }
 
-// unused removes the empty files that were made to hold a name.
-func (m *Manager) unused(root *os.Root, list []item) {
-	for _, x := range list {
-		if i, err := root.Lstat(x.to); err == nil && !x.dir && i.Mode().IsRegular() && i.Size() == 0 {
-			_ = root.Remove(x.to)
+// list finds what to fetch, and takes the names on this computer.
+func (m *Manager) list(j *job, c *sftp.Client, root *os.Root, dir string, names []string) error {
+	list := &j.rest.list
+	for _, n := range names {
+		i, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(path.Join(dir, n)) })
+		if err != nil {
+			return fmt.Errorf("%s: %w", n, plain(err))
 		}
+		if !i.IsDir() && !i.Mode().IsRegular() {
+			return fmt.Errorf("%s: %w", n, errors.New("this is not a file or a folder"))
+		}
+		local, err := free(root, localName(n))
+		if err != nil {
+			return here(err)
+		}
+		at := len(*list)
+		if err := m.collect(j, c, path.Join(dir, n), local, i, 0, list); err != nil {
+			return err
+		}
+		// Taken now, so that two selected names cannot become one.
+		if i.IsDir() {
+			err = root.Mkdir(local, 0o755)
+		} else {
+			err = touch(root, local)
+		}
+		if err != nil {
+			return here(err)
+		}
+		(*list)[at].held = true
 	}
+	return nil
 }
 
 func touch(root *os.Root, name string) error {
@@ -303,31 +473,110 @@ func (m *Manager) collect(j *job, c *sftp.Client, from, to string, i fs.FileInfo
 	return nil
 }
 
-func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x item) error {
-	src, err := wait(j.ctx, m.limit(), func() (*sftp.File, error) { return c.Open(x.from) })
+// get fetches one file. After a lost connection the part that came is kept
+// under another name, and the next call goes on from there.
+func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
+	r := j.rest
+	type source struct {
+		f *sftp.File
+		i fs.FileInfo
+	}
+	src, err := wait(j.ctx, m.limit(), func() (source, error) {
+		f, err := c.Open(x.from)
+		if err != nil {
+			return source{}, err
+		}
+		i, err := f.Stat()
+		return source{f, i}, err
+	})
 	if err != nil {
+		if src.f != nil {
+			go src.f.Close()
+		}
 		return err
 	}
-	defer func() { go src.Close() }() // it asks the server, which may be silent
-	dst, err := root.OpenFile(x.to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	defer func() { go src.f.Close() }() // it asks the server, which may be silent
+	at, how := "", 0
+	if r.half != "" {
+		i, err := root.Lstat(r.half)
+		if err == nil && i.Mode().IsRegular() && i.Size() == r.got && src.i.Size() == x.size && src.i.ModTime().Equal(x.time) {
+			at, how = r.half, os.O_WRONLY|os.O_APPEND
+			if _, err := src.f.Seek(r.got, io.SeekStart); err != nil {
+				return err
+			}
+		} else {
+			// One of them has changed. The whole file is fetched.
+			if err == nil && i.Mode().IsRegular() {
+				_ = root.Remove(r.half)
+			}
+			m.update(j, false, func(t *Transfer) { t.Done -= r.got; t.Total += src.i.Size() - x.size })
+			r.half, r.got = "", 0
+			x.size, x.time = src.i.Size(), src.i.ModTime()
+		}
+	}
+	if at == "" {
+		// Somebody may have used the name while the transfer was stopped.
+		if how = os.O_WRONLY; !x.held || !empty(root, x.to) {
+			if x.to, err = free(root, x.to); err != nil {
+				return here(err)
+			}
+			how |= os.O_CREATE | os.O_EXCL
+		}
+		at = x.to
+	}
+	dst, err := root.OpenFile(at, how, 0o644)
 	if err != nil {
 		return here(err)
 	}
-	_, err = m.copy(j, func(w *meter) (int64, error) { return src.WriteTo(w) }, &meter{m: m, j: j, w: dst})
+	x.held = false
+	_, err = m.copy(j, func(w *meter) (int64, error) { return src.f.WriteTo(w) }, &meter{m: m, j: j, w: dst})
 	if err2 := dst.Close(); err == nil {
 		err = here(err2)
 	}
 	if err != nil {
-		_ = root.Remove(x.to)
+		m.keep(j, root, at, x.to, err)
 		return err
 	}
+	if at != x.to {
+		if x.to, err = free(root, x.to); err == nil {
+			err = root.Rename(at, x.to)
+		}
+		if err != nil {
+			return here(err)
+		}
+	}
+	r.half, r.got = "", 0
 	if x.time.Unix() > 0 {
 		_ = root.Chtimes(x.to, x.time, x.time)
 	}
 	return nil
 }
 
-// copy runs until it is done, cancelled, or nothing has moved for a while.
+// keep saves the beginning of a file for later, or removes it.
+func (m *Manager) keep(j *job, root *os.Root, at, to string, why error) {
+	r := j.rest
+	r.half, r.got = "", 0
+	i, err := root.Lstat(at)
+	if err != nil || !r.stopped(j, why) || i.Size() == 0 {
+		_ = root.Remove(at)
+		return
+	}
+	if at == to {
+		half, err := free(root, to+".part")
+		if err == nil {
+			err = root.Rename(at, half)
+		}
+		if err != nil {
+			_ = root.Remove(at)
+			return
+		}
+		at = half
+	}
+	r.half, r.got = at, i.Size()
+}
+
+// copy runs until it is done, cancelled, or nothing has moved for a while. The
+// number is -1 when nobody knows how far it came.
 func (m *Manager) copy(j *job, do func(*meter) (int64, error), w *meter) (int64, error) {
 	ctx, stop := context.WithCancelCause(j.ctx)
 	defer stop(nil)
@@ -347,7 +596,14 @@ func (m *Manager) copy(j *job, do func(*meter) (int64, error), w *meter) (int64,
 		}
 		return r.n, r.err
 	case <-ctx.Done():
-		return 0, context.Cause(ctx)
+		if errors.Is(context.Cause(ctx), errLost) {
+			select { // it ends too, and then tells how far it came
+			case r := <-ch:
+				return r.n, errLost
+			case <-time.After(2 * time.Second):
+			}
+		}
+		return -1, context.Cause(ctx)
 	}
 }
 
@@ -371,7 +627,7 @@ func (x *meter) count(n int, err error) (int, error) {
 
 func (x *meter) Write(b []byte) (int, error) {
 	if x.ctx.Err() != nil {
-		return 0, errCancelled
+		return 0, context.Cause(x.ctx)
 	}
 	n, err := x.w.Write(b)
 	return x.count(n, here(err))
@@ -379,7 +635,7 @@ func (x *meter) Write(b []byte) (int, error) {
 
 func (x *meter) Read(b []byte) (int, error) {
 	if x.ctx.Err() != nil {
-		return 0, errCancelled
+		return 0, context.Cause(x.ctx)
 	}
 	n, err := x.r.Read(b)
 	if err != io.EOF {
@@ -510,9 +766,12 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	c := ch.c
-	err = m.begin("sftp", term, title(names), dir, true, func(j *job) error {
-		var list []item
+	r := &rest{}
+	err = m.begin("sftp", term, title(names), dir, true, r, ch.c, func(j *job, c *sftp.Client) error {
+		list := r.list
+		if r.listed {
+			paths = nil
+		}
 		for n, p := range paths {
 			p, err := filepath.EvalSymlinks(p)
 			if err != nil {
@@ -540,23 +799,27 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 				if err != nil {
 					return err
 				}
-				list = append(list, item{from: at, to: path.Join(dir, names[n], filepath.ToSlash(rel)), size: i.Size(), dir: e.IsDir()})
+				list = append(list, item{from: at, to: path.Join(dir, names[n], filepath.ToSlash(rel)), size: i.Size(), time: i.ModTime(), dir: e.IsDir()})
 				if !e.IsDir() {
 					m.update(j, false, func(t *Transfer) { t.Total += i.Size() })
 				}
 				return nil
 			})
 			if err != nil {
+				m.update(j, false, func(t *Transfer) { t.Total, t.Skipped = 0, 0 }) // it is counted again
 				return err
 			}
 		}
-		for _, x := range list {
+		r.list, r.listed = list, true
+		for ; r.at < len(list); r.at++ {
 			if err := j.ctx.Err(); err != nil {
 				return err
 			}
+			x := &list[r.at]
 			if err := m.put(j, c, x, replace); err != nil {
 				return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
 			}
+			r.ours, r.got = false, 0
 			if !x.dir {
 				m.update(j, false, func(t *Transfer) { t.Files++ })
 			}
@@ -571,7 +834,10 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 	return err
 }
 
-func (m *Manager) put(j *job, c *sftp.Client, x item, replace bool) error {
+// put sends one file. After a lost connection the next call goes on from what
+// the server has.
+func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
+	r := j.rest
 	was, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(x.to) })
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -584,7 +850,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x item, replace bool) error {
 		return err
 	}
 	isNew := err != nil
-	if !isNew && (!replace || !was.Mode().IsRegular()) {
+	if !isNew && (!replace && !r.ours || !was.Mode().IsRegular()) {
 		return fs.ErrExist
 	}
 	src, err := os.Open(x.from)
@@ -592,16 +858,70 @@ func (m *Manager) put(j *job, c *sftp.Client, x item, replace bool) error {
 		return here(err)
 	}
 	defer src.Close()
+	i, err := src.Stat()
+	if err != nil {
+		return here(err)
+	}
+	from := r.got
+	changed := i.Size() != x.size || !i.ModTime().Equal(x.time)
+	fits := !isNew && was.Size() >= from && was.Size() <= i.Size() && !changed
+	if fits && (from > 0 || r.ours) {
+		n := from
+		if n == 0 {
+			n = was.Size() // nobody knows how much of it arrived
+		}
+		fits = m.same(j, c, src, x.to, n, from == 0)
+	}
+	if err := j.ctx.Err(); err != nil {
+		return err
+	}
+	if r.ours && !isNew && !fits && was.Size() > 0 && !replace {
+		// Ours or not, nobody agreed to replace it.
+		return errors.New("the file on the server or on this computer has changed; send it again")
+	}
+	if from > 0 && !fits {
+		m.update(j, false, func(t *Transfer) { t.Done -= from; t.Total += i.Size() - x.size })
+		from, r.got, x.size, x.time = 0, 0, i.Size(), i.ModTime()
+	}
+	if _, err := src.Seek(from, io.SeekStart); err != nil {
+		return here(err)
+	}
+	if isNew {
+		r.ours = true // also when the answer to the next question is lost
+	}
 	dst, err := wait(j.ctx, m.limit(), func() (*sftp.File, error) {
-		return c.OpenFile(x.to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+		how := os.O_WRONLY | os.O_CREATE
+		if from == 0 {
+			how |= os.O_TRUNC
+		}
+		f, err := c.OpenFile(x.to, how)
+		if err == nil {
+			_, err = f.Seek(from, io.SeekStart)
+		}
+		return f, err
 	})
 	if err != nil {
 		return err
 	}
-	_, err = m.copy(j, func(r *meter) (int64, error) { return dst.ReadFromWithConcurrency(r, 0) }, &meter{m: m, j: j, r: src})
+	n, err := m.copy(j, func(w *meter) (int64, error) {
+		_, err := dst.ReadFromWithConcurrency(w, 0)
+		// Pieces arrive out of order. After an error this is where the first
+		// one is missing, which is not the size of the file.
+		at, _ := dst.Seek(0, io.SeekCurrent)
+		return at, err
+	}, &meter{m: m, j: j, r: src})
+	lost := err != nil && r.stopped(j, err)
+	if r.got = 0; lost {
+		r.got = max(from, n)
+	}
+	drop := err != nil && r.ours && r.got == 0
+	if lost && r.got > 0 {
+		go dst.Close()
+		return err
+	}
 	_, end := wait(context.Background(), m.limit(), func() (none, error) {
 		end := dst.Close()
-		if err != nil && isNew {
+		if drop {
 			_ = c.Remove(x.to)
 		}
 		return none{}, end
@@ -609,8 +929,53 @@ func (m *Manager) put(j *job, c *sftp.Client, x item, replace bool) error {
 	if err == nil {
 		err = end
 	}
-	if err != nil && !isNew {
+	if err != nil && !r.ours {
 		return fmt.Errorf("the file on the server is incomplete now: %w", plain(err))
 	}
 	return err
+}
+
+// same compares samples of our file with what the server has of it: the
+// beginning, the end and places in between. Somebody else may have put another
+// file there. With holes, pieces that never arrived may be zero.
+func (m *Manager) same(j *job, c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) bool {
+	const size, count = 32 << 10, 32
+	theirs, err := wait(j.ctx, m.limit(), func() (map[int64][]byte, error) {
+		f, err := c.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		out, last := map[int64][]byte{}, max(0, to-size)
+		for i := range int64(count) {
+			at := last / (count - 1) * i
+			if i == count-1 {
+				at = last
+			}
+			if out[at] != nil || to == 0 {
+				continue
+			}
+			b := make([]byte, min(size, to-at))
+			if _, err := f.ReadAt(b, at); err != nil {
+				return nil, err
+			}
+			out[at] = b
+		}
+		return out, nil
+	})
+	if err != nil {
+		return false
+	}
+	for at, b := range theirs {
+		ours := make([]byte, len(b))
+		if _, err := src.ReadAt(ours, at); err != nil {
+			return false
+		}
+		for i := range b {
+			if b[i] != ours[i] && !(holes && b[i] == 0) {
+				return false
+			}
+		}
+	}
+	return true
 }

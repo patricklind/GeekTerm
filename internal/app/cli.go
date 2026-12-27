@@ -25,12 +25,18 @@ const Usage = `GeekTerm ` + Version + `
   GeekTerm --session NAME       only look for a saved session
 
   -s, --session NAME   -h, --help   -V, --version
+  --forget-lock                 start without the password for the lock;
+                                only when GeekTerm is not running
 
 A session that is found wins over a host with the same name. Passwords are
 never taken from the command line.`
 
 // ErrUsage and ErrVersion are requests for a text instead of a window.
 var ErrUsage, ErrVersion = errors.New("usage"), errors.New("version")
+
+// ErrForgetLock asks for a start without the lock. A program that is running
+// already must not follow it.
+var ErrForgetLock = errors.New("quit GeekTerm before the password for the lock is removed")
 
 const maxTargets = 20
 
@@ -70,6 +76,11 @@ func ParseArgs(args []string) ([]Target, error) {
 			return nil, ErrUsage
 		case flags && (a == "-V" || a == "--version"):
 			return nil, ErrVersion
+		case flags && a == "--forget-lock":
+			if len(args) > 1 {
+				return nil, errors.New("--forget-lock must be alone")
+			}
+			return nil, ErrForgetLock
 		case flags && given && name == "--session":
 			err = session(value)
 		case flags && (a == "-s" || a == "--session"):

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/connection"
+	"github.com/geekterm/geekterm/internal/files"
 	"github.com/geekterm/geekterm/internal/modem"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/zalando/go-keyring"
@@ -459,5 +460,87 @@ func TestLabFiles(t *testing.T) {
 				t.Errorf("%q", got)
 			}
 		})
+	}
+}
+
+// The server side of the connection is killed in the middle, which is what a
+// network that disappears looks like to us.
+func TestLabResume(t *testing.T) {
+	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
+		for _, up := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s up %v", name, up), func(t *testing.T) {
+				t.Parallel()
+				x := newLab(t)
+				id := x.session(name, sessions.ProtocolSSH, "127.0.0.1", port, nil)
+				far, near := fmt.Sprintf("resume-%v", up), t.TempDir()
+				s := x.open(id)
+				s.run("rm -rf " + far + "; mkdir " + far)
+				body := make([]byte, 40_000_000)
+				rand.New(rand.NewSource(5)).Read(body)
+				p := filepath.Join(near, "big.bin")
+				os.WriteFile(p, body, 0o600)
+				m := x.c.Files
+				end := func(term string) (f files.Transfer) {
+					t.Helper()
+					for late := time.Now().Add(40 * time.Second); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
+						if l := m.Transfers(term); len(l) > 0 {
+							if f = l[len(l)-1]; f.State != "waiting" && f.State != "running" {
+								return f
+							}
+						}
+					}
+					t.Fatalf("%+v", f)
+					return
+				}
+				sum := fmt.Sprintf("%x", sha256.Sum256(body))
+				var err error
+				if up {
+					err = m.Upload(s.term, far, m.Pick([]string{p}), false)
+				} else {
+					if err := m.Upload(s.term, far, m.Pick([]string{p}), false); err != nil {
+						t.Fatal(err)
+					}
+					if f := end(s.term); f.State != "done" {
+						t.Fatalf("%+v", f)
+					}
+					os.Remove(p)
+					err = m.Download(s.term, far, []string{"big.bin"}, near)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				for {
+					l := m.Transfers(s.term)
+					if f := l[len(l)-1]; f.State == "running" && f.Done > 6_000_000 {
+						break
+					} else if f.State == "failed" || f.State == "done" {
+						t.Fatalf("%+v", f)
+					}
+				}
+				// The parent of the shell is the server's process for this connection.
+				s.typed("kill -9 $PPID\r")
+				time.Sleep(500 * time.Millisecond)
+				again := x.open(id)
+				f := end(again.term)
+				if !f.Resume || f.Done < 1_000_000 {
+					t.Fatalf("%+v", f)
+				}
+				t.Logf("stopped at %d of %d", f.Done, f.Total)
+				if err := m.Resume(again.term, f.ID); err != nil {
+					t.Fatal(err)
+				}
+				if f = end(again.term); f.State != "done" || f.Done != f.Total {
+					t.Fatalf("%+v", f)
+				}
+				if up {
+					if got := again.run("sha256sum " + far + "/big.bin"); !strings.Contains(got, sum) {
+						t.Error("not the same", got)
+					}
+				} else if b, _ := os.ReadFile(p); fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
+					t.Error("not the same")
+				}
+				again.run("rm -rf " + far)
+			})
+		}
 	}
 }

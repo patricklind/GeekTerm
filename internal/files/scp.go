@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/pkg/sftp"
 )
 
 // SCP is for equipment without SFTP. It has no way to list a folder or to ask
@@ -185,7 +187,7 @@ func (m *Manager) GetSCP(term, from, to string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	return m.begin("scp", term, name, to, false, func(j *job) error {
+	return m.begin("scp", term, name, to, false, nil, nil, func(j *job, _ *sftp.Client) error {
 		root, err := os.OpenRoot(to)
 		if err != nil {
 			return here(err)
@@ -270,7 +272,7 @@ func (m *Manager) PutSCP(term, to, id string) error {
 	if strings.ContainsFunc(name, unicode.IsControl) {
 		return errors.New("the name is not valid")
 	}
-	err = m.begin("scp", term, name, to, true, func(j *job) error {
+	err = m.begin("scp", term, name, to, true, nil, nil, func(j *job, _ *sftp.Client) error {
 		src, err := os.Open(paths[0])
 		if err != nil {
 			return here(err)

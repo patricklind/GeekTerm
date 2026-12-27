@@ -15,7 +15,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH and CSV, and export and import of sessions
 - Tabs that come back after a restart, and reconnection when the network was lost
-- Files over SFTP in a panel next to the terminal, and SCP for equipment without it
+- Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
 - Files through the terminal itself with Zmodem, Ymodem and Xmodem, and a TFTP server that you turn on when equipment needs it
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
@@ -24,7 +24,8 @@ An open source, fully local terminal and session manager for network engineers.
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
-- Danish and English, dark and light, and colours per session or folder
+- Danish and English, dark and light, and your own colours, also per session or folder
+- A lock that hides everything until your password is typed
 
 It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. The interface is drawn by the operating system's web view, from files inside the application.
 
@@ -34,7 +35,7 @@ It is a desktop application with its own window and menus. There is no server, n
 /Applications/GeekTerm.app/Contents/MacOS/GeekTerm core-sw1 Aarhus/sw2 admin@10.0.0.1:2222
 ```
 
-On Windows it is `GeekTerm.exe` in the folder where it is installed. A saved session wins over a host with the same name; `--session` looks for sessions only. Everything opens in the GeekTerm that is running. Passwords are refused, since other programs can read a command line.
+On Windows it is `GeekTerm.exe` in the folder where it is installed. A saved session wins over a host with the same name; `--session` looks for sessions only. Everything opens in the GeekTerm that is running. Passwords are refused, since other programs can read a command line. If you forget the password for the lock, quit GeekTerm and start it with `--forget-lock`.
 
 ## Build
 

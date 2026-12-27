@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, message, type Info, type Preferences, type Settings } from "./api";
 import { t, terr } from "./i18n";
 import { matches } from "./logic";
-import { SCHEMES } from "./schemes";
+import { allSchemes, schemeName } from "./schemes";
 import { Icon, Modal } from "./ui";
 
 /** What can be seen at once, before it is saved. */
@@ -52,11 +52,11 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
     ({ label, hint, keys: ["defaults"], el: <input value={p.defaults[k] ?? ""} placeholder={holder} maxLength={256} spellCheck={false} autoCapitalize="off" onChange={(e) => all({ [k]: e.target.value || undefined })} /> });
   const every = (k: "logEnabled" | "logDaily" | "logAppend", label: string, hint?: string): Opt => ({ label, hint, keys: ["defaults"], el: <input type="checkbox" checked={!!p.defaults[k]} onChange={(e) => all({ [k]: e.target.checked || undefined })} /> });
   const colours = (dark: boolean, label: string): Opt => {
-    const k = dark ? "darkScheme" : "lightScheme", list = SCHEMES.filter((s) => s.dark === dark), now = list.some((s) => s.id === p[k]) ? p[k] : "";
-    return { label, keys: [k], tall: true, plain: true, more: list.map((s) => t(s.name)).join(" "), el: <div className="schemes" role="radiogroup" aria-label={label}>{list.map((s) => <label className="scheme" key={s.id}>
+    const k = dark ? "darkScheme" : "lightScheme", list = allSchemes().filter((s) => s.dark === dark), now = list.some((s) => s.id === p[k]) ? p[k] : "";
+    return { label, keys: [k], tall: true, plain: true, more: list.map(schemeName).join(" "), el: <div className="schemes" role="radiogroup" aria-label={label}>{list.map((s) => <label className="scheme" key={s.id}>
       <input type="radio" name={k} checked={s.id === now} onChange={() => up({ [k]: s.id })} />
       <span className="swatch" aria-hidden="true" style={{ background: s.theme.background, color: s.theme.foreground }}>sw1# show ip<br />{[s.theme.red, s.theme.green, s.theme.yellow, s.theme.blue, s.theme.magenta, s.theme.cyan].map((c) => <i key={c} style={{ background: c }} />)}</span>
-      <span>{t(s.name)}</span></label>)}</div> };
+      <span>{schemeName(s)}</span></label>)}</div> };
   };
 
   const pages: { name: string; groups: Group[] }[] = [
@@ -72,6 +72,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         pick("theme", t("Theme"), [["system", t("Follow the system")], ["dark", t("Dark")], ["light", t("Light")]]),
         pick("uiSize", t("Size of everything"), [80, 90, 100, 110, 125, 150, 175, 200].map((n) => [n, `${n} %`]), t("Lists, dialogs and terminals.")) ] },
       { name: t("Colours in terminals"), rows: [colours(true, t("With the dark theme")), colours(false, t("With the light theme")),
+        button(t("Your own colours"), t("Own colours…"), "schemes", t("Make them here, or import from another terminal.")),
         pick("contrast", t("Contrast"), [[1, t("As the program chose")], [3, t("Normal")], [4.5, t("High")], [7, t("Highest")]], t("Makes text that is hard to read darker or lighter.")),
         yes("boldBright", t("Bold text in bright colours")),
         button(t("Colour words and addresses"), t("Highlighting…"), "highlight") ] },
@@ -108,6 +109,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         { label: t("Timeout (seconds)"), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
         text("termType", t("Terminal type"), "xterm-256color") ] } ] },
     { name: t("Security"), groups: [
+      { name: t("When you leave the computer"), rows: [button(t("Lock GeekTerm with a password"), t("Lock…"), "lock-setup", t("Hides all windows until the password is typed. Terminals stay connected."))] },
       { name: t("Passwords and keys"), rows: [
         num("lockMinutes", t("Lock password managers after (minutes)"), 1, 1440, t("Counted from the last use. The passwords are then forgotten.")),
         button(t("Logins used by several sessions"), t("Credential profiles…"), "credentials"), button(t("Your own SSH keys"), t("SSH keys…"), "keys"), button(t("Servers you trust"), t("Host keys…"), "hostkeys") ] } ] },
