@@ -22,6 +22,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/modem"
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"golang.org/x/crypto/ssh"
@@ -143,7 +144,7 @@ type control struct {
 }
 
 type event struct {
-	Type     string               `json:"type"` // state, notice, question, withdrawn, log
+	Type     string               `json:"type"` // state, notice, question, withdrawn, log, modem, look
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
 	Error    bool                 `json:"error,omitempty"`
@@ -186,6 +187,9 @@ type term struct {
 	rec       *recorder // follows what the user does
 	tap       *Tap      // the script that has the terminal
 	sending   *Tap      // the one whose text is being sent
+	raw       *Raw      // has the connection instead of the terminal
+	calls     modem.Watch
+	route     sync.Mutex // held while output is handed on
 
 	id  string // guarded by Engine.mu, like ssh
 	ssh *ssh.Client
@@ -463,6 +467,14 @@ func (t *term) queue(c chunk) {
 		t.mu.Unlock()
 		return
 	}
+	if t.raw != nil {
+		// Only Ctrl+C has a meaning now; anything else would hurt the file.
+		if !c.paste && len(b) == 1 && b[0] == 3 {
+			t.raw.p.cancel(ErrTaken)
+		}
+		t.mu.Unlock()
+		return
+	}
 	t.typed(b)
 	if !c.paste {
 		// Esc and Ctrl+C stop a slow paste, and are then sent themselves.
@@ -542,24 +554,10 @@ func (t *term) pump(conn connection.Conn) {
 		n, err := conn.Read(b[1:])
 		if n > 0 {
 			b[0] = frameData
-			if werr := t.log.write(b[1 : n+1]); werr != nil {
-				t.Notice("Session log stopped: " + werr.Error())
-				t.send(event{Type: "log", State: "off"})
-			}
-			t.mu.Lock()
-			t.out.see(b[1 : n+1])
-			if t.rec != nil {
-				t.rec.see(b[1 : n+1])
-			}
-			if t.auto != nil {
-				t.auto.see(b[1 : n+1])
-			}
-			if t.tap != nil {
-				t.tap.see(b[1 : n+1])
-			}
-			t.inflight += n
-			t.mu.Unlock()
-			if t.s.Send(b[:n+1]) != nil {
+			t.route.Lock()
+			ok := t.take(b[1:n+1]) || t.show(b[:n+1])
+			t.route.Unlock()
+			if !ok {
 				return
 			}
 		}
@@ -567,6 +565,38 @@ func (t *term) pump(conn connection.Conn) {
 			return
 		}
 	}
+}
+
+// show sends a frame of output to the frontend, and to all that follow it. The
+// caller holds route. It returns false when the frontend is gone.
+func (t *term) show(b []byte) bool {
+	text := b[1:]
+	if err := t.log.write(text); err != nil {
+		t.Notice("Session log stopped: " + err.Error())
+		t.send(event{Type: "log", State: "off"})
+	}
+	t.mu.Lock()
+	t.out.see(text)
+	if t.rec != nil {
+		t.rec.see(text)
+	}
+	if t.auto != nil {
+		t.auto.see(text)
+	}
+	if t.tap != nil {
+		t.tap.see(text)
+	}
+	t.inflight += len(text)
+	asks := t.calls.See(text)
+	if t.tap != nil {
+		asks = ""
+	}
+	t.mu.Unlock()
+	ok := t.s.Send(b) == nil
+	if ok && asks != "" {
+		t.send(event{Type: "modem", Text: asks})
+	}
+	return ok
 }
 
 func (t *term) connect(open control) (connection.Conn, error) {
@@ -598,6 +628,7 @@ func (t *term) connect(open control) (connection.Conn, error) {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
+	t.send(event{Type: "look", Text: t.eff.Scheme})
 	t.mu.Lock()
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()

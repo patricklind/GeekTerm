@@ -163,3 +163,32 @@ func FuzzTelnet(f *testing.F) {
 		}
 	})
 }
+
+func TestTelnetBinary(t *testing.T) {
+	tg := listen(t, func(c net.Conn) {
+		expectBytes(t, c, iac, will, optBinary, iac, do, optBinary)
+		c.Write([]byte{iac, do, optBinary, iac, will, optBinary, '\r', 0, 'x'})
+		// The connection may say again what it has agreed to.
+		expectBytes(t, c, iac, will, optBinary, iac, do, optBinary, 'a', '\r', 'b', '\r', '\n', iac, iac)
+		expectBytes(t, c, iac, wont, optBinary, iac, dont, optBinary, '\r', 0)
+		c.Write([]byte{iac, dont, optBinary, iac, wont, optBinary, '\r', 0, 'y'})
+		io.Copy(io.Discard, c)
+	})
+	x, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, true, "xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	x.(Binary).Binary(true)
+	if s := readUntil(t, x, "x"); s != "\r\x00x" {
+		t.Fatalf("%q", s)
+	}
+	x.Write([]byte("a\rb\r\n\xff"))
+	time.Sleep(50 * time.Millisecond)
+	x.(Binary).Binary(false)
+	time.Sleep(50 * time.Millisecond)
+	go x.Write([]byte("\r"))
+	if s := readUntil(t, x, "y"); !strings.HasSuffix(s, "\ry") {
+		t.Fatalf("%q", s)
+	}
+}

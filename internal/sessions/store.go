@@ -515,7 +515,7 @@ type Change struct {
 // together lists the settings that Change may touch: those a folder can have.
 // What weakens security is decided for one session at a time.
 var together = strings.Fields(`username port credentialId jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
-	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand`)
+	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand scheme`)
 
 // Edit changes several sessions, or none if one of them does not allow it.
 func (st *Store) Edit(ctx context.Context, c Change) error {

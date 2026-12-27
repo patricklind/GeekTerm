@@ -15,6 +15,7 @@ type Command struct {
 	Text    string `json:"text"`
 	Enter   bool   `json:"enter"`   // press Enter after the last line
 	Confirm bool   `json:"confirm"` // always ask first
+	Folder  string `json:"folder"`  // "" for none
 }
 
 // Highlight colours text in terminal output. Pattern is a JavaScript regular
@@ -76,6 +77,11 @@ func (s *SystemService) SaveCommands(ctx context.Context, list []Command) error 
 		c.Text = strings.ReplaceAll(c.Text, "\r\n", "\n")
 		if err := errors.Join(plainText(c.Name, 64, false), plainText(c.Text, 8192, true)); err != nil {
 			return err
+		}
+		if c.Folder = strings.TrimSpace(c.Folder); c.Folder != "" {
+			if err := plainText(c.Folder, 64, false); err != nil {
+				return err
+			}
 		}
 	}
 	if list == nil {

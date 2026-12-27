@@ -66,6 +66,9 @@ type Settings struct {
 	DeviceKind    *string `json:"deviceKind,omitempty"`
 	ConfigCommand *string `json:"configCommand,omitempty"`
 
+	// Scheme is the colours of its terminals, "" for those of the settings.
+	Scheme *string `json:"scheme,omitempty"`
+
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
 	// must be decided for each session.
@@ -142,6 +145,7 @@ type Effective struct {
 	AntiIdleText      string            `json:"antiIdleText"`
 	DeviceKind        string            `json:"deviceKind"`
 	ConfigCommand     string            `json:"configCommand"`
+	Scheme            string            `json:"scheme"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -190,6 +194,7 @@ func resolve(layers []layer) Effective {
 	pick(&e.AntiIdleText, e.Origin, "antiIdleText", layers, func(s *Settings) *string { return s.AntiIdleText })
 	pick(&e.DeviceKind, e.Origin, "deviceKind", layers, func(s *Settings) *string { return s.DeviceKind })
 	pick(&e.ConfigCommand, e.Origin, "configCommand", layers, func(s *Settings) *string { return s.ConfigCommand })
+	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -215,6 +220,8 @@ func (s Settings) Common() Settings {
 }
 
 func (s *Settings) Check() error { return s.validate() }
+
+var schemeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
 
 // A kind that a newer version knows is kept, and looked for when it is used.
 var deviceKind = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
@@ -282,6 +289,9 @@ func (s *Settings) validate() error {
 	}
 	if s.DeviceKind != nil && !deviceKind.MatchString(*s.DeviceKind) {
 		return errors.New("unknown kind of equipment")
+	}
+	if s.Scheme != nil && !schemeName.MatchString(*s.Scheme) {
+		return errors.New("unknown colours")
 	}
 	if s.ConfigCommand != nil {
 		if err := cleanText("command", *s.ConfigCommand, 256); err != nil {

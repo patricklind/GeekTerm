@@ -1,6 +1,6 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
+import { api, message, type Command, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
 import { KeysDialog } from "./keys";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
@@ -8,6 +8,7 @@ import { themeOf } from "./schemes";
 import { CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
 import { isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { FilesPanel } from "./files";
+import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
 import { cleanPaste, fill, isRisky, keyOf, lineCount, literal, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, unescape, variables, type Layout, type Quick } from "./logic";
@@ -19,11 +20,11 @@ import { Term, type LogState, type Mark, type Question, type Spec, type State } 
 import { ImportDialog } from "./transfer";
 import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
-type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" } | null;
+type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -150,7 +151,7 @@ export function App({ initial }: { initial: Preferences }) {
         if (!live.current.prefs.confirmPaste && !isRisky(text)) return ok(true);
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
-          body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text)}</pre></> });
+          body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text.slice(0, 20_000))}</pre>{text.length > 20_000 && <p className="note">{t("Only the first part is shown here.")}</p>}</> });
       }),
       link: (raw) => {
         // The parsed form shows look-alike letters in the host name as xn--.
@@ -160,7 +161,9 @@ export function App({ initial }: { initial: Preferences }) {
       },
       log: (log) => patch({ log }),
       files: (files) => patch({ files }),
-      term: (run) => patch({ run }),
+      term: (run) => patch({ run, offer: "" }),
+      offer: (offer) => { patch({ offer }); setSpoken(`${title}: ${t("Waiting for you")}`); },
+      scheme: (scheme) => patch({ scheme }),
       waiting: (again) => patch({ again }),
       key: (e) => {
         const name = keys.current.length ? keyOf(e) : "", k = name && keys.current.find((x) => x.key === name);
@@ -173,7 +176,7 @@ export function App({ initial }: { initial: Preferences }) {
     }, idle);
     term.el.setAttribute("role", "group");
     term.el.setAttribute("aria-label", title);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "" };
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "" };
   };
   const addTab = (p: Pane) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -364,6 +367,21 @@ export function App({ initial }: { initial: Preferences }) {
     say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed");
   }), [say]);
 
+  // Files through the terminal itself.
+  const moves = useMoves(useCallback((x: Move) => {
+    const p = Object.values(live.current.panes).find((y) => y.run === x.term), all = x.saved ?? [], got = all.slice(0, 5).map(showHidden).join(", ") + (all.length > 5 ? ` … (${all.length})` : "");
+    if (!p) return;
+    const kept = !x.up && got ? t("Saved in {folder}: {names}", { folder: x.folder, names: got }) : "";
+    if (x.state === "done") return say(x.up ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : kept || t("No files came"));
+    say(`${p.title}: ${x.state === "stopped" ? t("The transfer was stopped") : terr(x.error)}${kept ? `. ${kept}` : ""}`, x.state === "failed");
+  }, [say]));
+  const patchPane = (id: string, x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
+  const answerOffer = (p: Pane, yes: boolean) => {
+    if (!yes) { patchPane(p.id, { offer: "" }); p.term.focus(); return void api.refuseMove(p.run).catch(fail); }
+    (p.offer === "send" ? api.sendMove(p.run, "zmodem") : api.receiveMove(p.run, "zmodem", "")).then((on) => { if (on) { patchPane(p.id, { offer: "" }); p.term.focus(); } }, fail);
+  };
+  const tftpOn = useTftp();
+
   const toggleDock = (d: Dock) => { if (dock === d) focusTerm(); setDock(dock === d ? "" : d); };
   // The keyboard follows into the panel that was opened.
   useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); }); }, [dock]);
@@ -413,7 +431,7 @@ export function App({ initial }: { initial: Preferences }) {
       case "quick": case "credentials": case "keys": case "hostkeys": case "settings": return setDialog({ k: a });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
-      case "highlight": case "layouts": case "open-list": case "palette": return setDialog({ k: a });
+      case "highlight": case "layouts": case "open-list": case "palette": case "tftp": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
         if (pane.state !== "connected") return say(t("No connected terminals"), true);
@@ -425,6 +443,11 @@ export function App({ initial }: { initial: Preferences }) {
         return toggleDock("files");
       }
       case "scratchpad": case "scripts": case "configs": return toggleDock(a);
+      case "modem": {
+        if (pane?.state !== "connected") return say(t("Connect to a server first"), true);
+        if (moves[pane.run]) return say(t("A file is already on its way in this terminal"), true);
+        return setDialog({ k: "modem", pane });
+      }
       case "disconnect": return pane && disconnect(pane);
       case "break": return pane?.term.sendBreak();
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
@@ -546,6 +569,7 @@ export function App({ initial }: { initial: Preferences }) {
       { label: t("Highlight the selected text"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), run: () => setMarked([]) }] : []), { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
       { label: p.log === "off" ? t("Start log") : t("Stop log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
       ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
+      { label: t("File through the terminal…"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
       { label: t("Files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
       { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, null, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), run: () => close(p.id) }] });
   };
@@ -601,8 +625,9 @@ export function App({ initial }: { initial: Preferences }) {
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, r]) => {
               const p = panes[id], on = l.id === current, many = Object.keys(l.rects).length > 1;
               return p && <div key={id} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}${p.state === "closed" && !p.again ? " ending" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
-                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }}><Host term={p.term} visible={on} />
+                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h), ...(p.scheme && { "--term": themeOf(prefs, isDark, p.scheme).background }) } as React.CSSProperties}><Host term={p.term} visible={on} />
                 {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}
+                {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
                 {p.state === "closed" && !p.again && <div className="ended"><button className="primary" onClick={() => { p.term.focus(); p.term.reconnect(); }}>{t("Connect")}</button>{!("local" in p.term.spec) && <button onClick={() => editPane(p)}>{editText(p)}</button>}<button onClick={() => drop(p.id)}>{t("Close")}</button></div>}</div>;
             }))}
             {layouts.find((l) => l.id === current)?.dividers.map((d) => <Splitter key={d.path || "root"} className={`divider ${d.dir}`} label={t("Dividing line between terminals")} across={d.dir === "row"} value={((d.dir === "row" ? d.x : d.y) - d.start) / d.span * 100} move={(n) => setTabs((all) => all.map((x) => (x.id === current ? { ...x, layout: setRatio(x.layout, d.path, ((d.dir === "row" ? d.x : d.y) - d.start) / d.span + n * 0.05) } : x)))} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
@@ -622,7 +647,7 @@ export function App({ initial }: { initial: Preferences }) {
         {configs && <ConfigPanel reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} onClose={() => run("configs")} />}
         </div></>}
       </main>
-      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{pane && <span>UTF-8 · xterm</span>}</footer>
+      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>UTF-8 · xterm</span>}</footer>
       <div className="hear" role="status">{spoken}</div>
       <div className="toasts">{toasts.map((x) => <div key={x.id} className={`toast${x.error ? " bad" : ""}`} role={x.error ? "alert" : "status"}><span>{x.text}{x.n > 1 && ` (${x.n})`}</span><button aria-label={t("Close")} onClick={() => unsay(x.id)}><Icon name="close" /></button></div>)}</div>
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
@@ -638,6 +663,8 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "fill" && <FillDialog command={dialog.v} go={(v) => { const { v: c, scope } = dialog; setDialog(null); sendCommand(c.text, c.enter, c.confirm, scope, v); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "palette" && <Palette commands={canSend("pane") ? commands : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
         menu={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} command={(c) => { setDialog(null); sendSaved(c, "pane"); }} show={(id) => { setDialog(null); show(id); }} open={(i) => { setDialog(null); openItems([i]); }} onClose={() => setDialog(null)} />}
+      {dialog?.k === "modem" && <MoveDialog term={dialog.pane.run} title={dialog.pane.title} text={(x) => { dialog.pane.term.paste(x).catch(fail); }} onClose={() => setDialog(null)} />}
+      {dialog?.k === "tftp" && <TftpDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "highlight" && <HighlightDialog prefs={saved} onClose={() => setDialog(null)} />}
       {dialog?.k === "layouts" && <LayoutsDialog now={tabs.length ? layoutNow() : ""} open={openLayout} onClose={() => setDialog(null)} />}
       {dialog?.k === "open-list" && <OpenDialog panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail, state: panes[id].state, again: panes[id].again, waits: waits(id) }] : [])} show={(id) => { setDialog(null); show(id); }} act={actOn} onClose={() => setDialog(null)} />}

@@ -7,7 +7,7 @@ import { t } from "./i18n";
 import { matches } from "./logic";
 import { Modal } from "./ui";
 
-const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["configs", "Configurations"], ["key-map", "Keys"], ["new-folder", "New folder"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
+const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["configs", "Configurations"], ["modem", "File through the terminal"], ["tftp", "TFTP server"], ["key-map", "Keys"], ["new-folder", "New folder"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
   ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"]];
 interface Entry { id: string; kind: string; name: string; detail: string; run: () => void }
 const FIRST = 8, MOST = 20; // terminals before anything is typed; and of each kind
@@ -26,7 +26,7 @@ export function Palette({ commands, panes, menu, command, show, open, onClose }:
   const seen = new Set<string>();
   const all: Entry[] = [
     ...panes.filter((p) => matches(q.trim(), `${p.title} ${p.detail}`)).slice(0, q.trim() ? MOST : FIRST).map((p) => ({ id: `t${p.id}`, kind: t("Open terminal"), name: p.title, detail: p.detail, run: () => show(p.id) })),
-    ...commands.map((c, i) => ({ id: `c${i}`, kind: t("Saved command"), name: c.name, detail: c.text.split("\n")[0], run: () => command(c) })),
+    ...commands.map((c, i) => ({ id: `c${i}`, kind: t("Saved command"), name: c.name, detail: `${c.folder ? `${c.folder} · ` : ""}${c.text.split("\n")[0]}`, run: () => command(c) })),
     ...[...ACTIONS, ...MORE].filter(([a]) => !seen.has(a) && seen.add(a)).map(([a, n]) => ({ id: `m${a}`, kind: t("Menu"), name: t(n), detail: "", run: () => menu(a) })),
   ].filter((x) => matches(q.trim(), `${x.name} ${x.detail}`));
   // A name that starts with what was typed comes first.

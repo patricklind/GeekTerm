@@ -40,8 +40,10 @@ export const SCHEMES: Scheme[] = [
     "#222a32 #a6262e #20653c #6f4f00 #22569c #76328f #125f6d #5a6570",
     "#46515b #861820 #144e2c #573d00 #174279 #5c2371 #0b4a55 #333d47"),
 ];
-/** The chosen one, or the standard when it is not known any more. */
-export function themeOf(p: { darkScheme: string; lightScheme: string }, dark: boolean) {
+/** The session's own, the one chosen in the settings, or the standard when it is not known any more. */
+export function themeOf(p: { darkScheme: string; lightScheme: string }, dark: boolean, own = "") {
+  const mine = own && SCHEMES.find((s) => s.id === own);
+  if (mine) return mine.theme;
   const all = SCHEMES.filter((s) => s.dark === dark);
   return (all.find((s) => s.id === (dark ? p.darkScheme : p.lightScheme)) ?? all[0]).theme;
 }

@@ -19,9 +19,13 @@ type tube struct {
 	ctx  context.Context
 	in   chan []byte
 	term chan string
+	seen func(frame []byte) // may be nil
 }
 
 func (s *tube) Send(b []byte) error {
+	if s.seen != nil {
+		s.seen(b)
+	}
 	if b[0] == 1 {
 		var e struct{ State, Term string }
 		if json.Unmarshal(b[1:], &e) == nil && e.State == "connected" {

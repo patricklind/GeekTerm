@@ -11,7 +11,7 @@ export CGO_LDFLAGS := -mmacosx-version-min=13.0
 
 WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
-.PHONY: all deps notices sbom scan frontend app dmg windows windows-resources icon test test-go test-frontend bench vet
+.PHONY: all deps notices sbom scan frontend app dmg windows windows-resources icon test test-go test-frontend bench vet lab lab-down
 all: app
 
 deps:
@@ -91,3 +91,18 @@ test: vet test-go test-frontend
 bench:
 	go test -run xxx -bench . ./internal/sessions
 	GEEKTERM_SCALE=1 go test -count=1 -run TestScale -v ./internal/terminal
+
+# Tests against OpenSSH, Dropbear, lrzsz, telnetd and TFTP clients in local
+# containers. The password is new each time and is never written down.
+LAB := docker compose -f test/lab/compose.yaml
+lab:
+	@export LAB_PASSWORD=$$(openssl rand -hex 16) && \
+	$(LAB) up -d --build --force-recreate --wait && \
+	mkdir -p build/lab && \
+	CGO_ENABLED=0 GOOS=linux go test -c -o build/lab/tftp.test ./internal/tftp && \
+	$(LAB) cp build/lab/tftp.test server:/tmp/tftp.test && \
+	$(LAB) exec -T -e LAB_TFTP=1 -w /tmp server ./tftp.test -test.run 'Lab|AddressAsked' && \
+	SSH_AUTH_SOCK= go test -count=1 -parallel 8 -run Lab ./internal/app
+
+lab-down:
+	LAB_PASSWORD=x $(LAB) down

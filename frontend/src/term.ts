@@ -37,6 +37,10 @@ export interface Hooks {
   mark(what: Mark): void;
   /** Names the connected terminal, for scripts. */
   term(id: string): void;
+  /** The other end has started to send files, or waits for some. */
+  offer(dir: "send" | "receive"): void;
+  /** The session has colours of its own. */
+  scheme(id: string): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
@@ -85,6 +89,7 @@ export class Term {
   private gone = false;
   private seen = false; // on the screen now
   private marked: Mark = "";
+  private own = ""; // colours of the session itself
   private ackTimer = 0;
   private up = 0; // when the connection was made, 0 when there is none
   private tries = 0;
@@ -92,15 +97,15 @@ export class Term {
   private wish = 0; // counts what the user has asked for
   private observer: ResizeObserver;
 
-  constructor(readonly spec: Spec, private prefs: Preferences, isDark: boolean, private hooks: Hooks, private idle = false) {
+  constructor(readonly spec: Spec, private prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false) {
     this.el.className = "xt";
     this.xterm = new Terminal({
-      allowProposedApi: true, ...this.look(prefs, isDark),
+      allowProposedApi: true, ...this.look(prefs, dark),
       // OSC 8 links can show one address and open another, so the real one is confirmed.
       linkHandler: { activate: (_e, uri) => hooks.link(uri) },
     });
     this.marks = new Highlighter(this.xterm);
-    this.marks.refresh(themeOf(prefs, isDark));
+    this.marks.refresh(themeOf(prefs, dark));
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
     this.xterm.loadAddon(new Unicode11Addon());
@@ -136,7 +141,7 @@ export class Term {
   private look(p: Preferences, isDark: boolean) {
     return {
       fontFamily: `${p.fontFamily ? `"${p.fontFamily}", ` : ""}ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`,
-      fontSize: p.fontSize, scrollback: p.scrollback, theme: themeOf(p, isDark), minimumContrastRatio: p.contrast, screenReaderMode: p.screenReader,
+      fontSize: p.fontSize, scrollback: p.scrollback, theme: themeOf(p, isDark, this.own), minimumContrastRatio: p.contrast, screenReaderMode: p.screenReader,
       lineHeight: p.lineHeight, letterSpacing: p.letterSpacing, cursorStyle: p.cursorStyle, cursorBlink: p.cursorBlink && !still.matches, drawBoldTextInBrightColors: p.boldBright,
       wordSeparator: p.separators, scrollSensitivity: p.scrollSpeed, fastScrollSensitivity: p.fastScroll, scrollOnUserInput: p.typeScrolls, scrollOnEraseInDisplay: p.keepErased, macOptionClickForcesSelection: p.forceSelect,
       macOptionIsMeta: p.optionMeta, rightClickSelectsWord: mac && p.rightClick === "menu",
@@ -145,9 +150,10 @@ export class Term {
 
   apply(p: Preferences, isDark: boolean) {
     this.prefs = p;
+    this.dark = isDark;
     if (!p.reconnect) this.stopRetry();
     Object.assign(this.xterm.options, this.look(p, isDark));
-    this.marks.refresh(themeOf(p, isDark));
+    this.marks.refresh(themeOf(p, isDark, this.own));
     this.fit();
   }
 
@@ -216,6 +222,13 @@ export class Term {
       if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
+      else if (m.type === "modem") this.hooks.offer(m.text);
+      else if (m.type === "look") {
+        if (this.own === (m.text ?? "")) return;
+        this.own = m.text ?? "";
+        this.apply(this.prefs, this.dark);
+        this.hooks.scheme(this.own);
+      }
       else if (m.type === "log") this.hooks.log(m.state);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);

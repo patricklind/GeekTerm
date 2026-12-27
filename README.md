@@ -2,7 +2,7 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. Scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
@@ -16,6 +16,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Import from OpenSSH and CSV, and export and import of sessions
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, and SCP for equipment without it
+- Files through the terminal itself with Zmodem, Ymodem and Xmodem, and a TFTP server that you turn on when equipment needs it
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
@@ -23,9 +24,9 @@ An open source, fully local terminal and session manager for network engineers.
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
-- Danish and English, dark and light
+- Danish and English, dark and light, and colours per session or folder
 
-It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port. The interface is drawn by the operating system's web view, from files inside the application.
+It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. The interface is drawn by the operating system's web view, from files inside the application.
 
 ## Command line
 
@@ -45,6 +46,7 @@ make app      # build/GeekTerm.app for Apple silicon and Intel
 make dmg      # disk image
 make windows  # build/windows/<arch>/GeekTerm.exe, from any system
 make test
+make lab      # tests against real servers in local Docker containers
 make scan     # known vulnerabilities
 make sbom     # lists of components (CycloneDX)
 ```

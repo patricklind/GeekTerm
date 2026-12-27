@@ -1,0 +1,10 @@
+# What old equipment offers, and nothing newer.
+Port 2022
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKeyAlgorithms ssh-rsa
+KexAlgorithms diffie-hellman-group1-sha1
+Ciphers aes128-cbc,3des-cbc
+MACs hmac-sha1
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PidFile none

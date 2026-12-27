@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "palette", "import", "import-openssh", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "palette", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -136,6 +136,8 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Vis logmappe", "Show Log Folder", "", func() { d.showLogs() })
 	t.AddSeparator()
 	item(t, "Filer (SFTP og SCP)", "Files (SFTP and SCP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
+	item(t, "Send eller modtag fil gennem terminalen…", "Send or Receive a File Through the Terminal…", "", send("modem"))
+	item(t, "TFTP-server…", "TFTP Server…", "", send("tftp"))
 	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
 	item(t, "Scripts", "Scripts", "", send("scripts"))

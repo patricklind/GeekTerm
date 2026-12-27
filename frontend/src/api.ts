@@ -25,6 +25,8 @@ export interface Settings {
   antiIdleSec?: number; antiIdleText?: string;
   remoteCommand?: string;
   deviceKind?: string; configCommand?: string;
+  /** The colours of the terminal; empty follows the settings. */
+  scheme?: string;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
@@ -51,7 +53,7 @@ export interface Preferences { theme: "system" | "dark" | "light"; language: "da
   confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
-export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
+export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
 export interface NamedLayout { name: string; layout: string }
 export interface KeyMap { key: string; menu: string; text: string }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
@@ -62,6 +64,10 @@ export interface Listing { path: string; entries: Entry[]; total: number }
 export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string }
 export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
+/** Files through the terminal itself. */
+export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
+export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
+export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
 export interface Device { device: string; name: string; host: string; count: number; at: number; seen: number }
 export interface ConfigVersion { id: string; device: string; name: string; host: string; kind: string; at: number; seen: number; lines: number }
@@ -81,6 +87,8 @@ const f = bind("FileService");
 const k = bind("KeyService");
 const r = bind("ScriptService");
 const g = bind("ConfigService");
+const m = bind("ModemService");
+const d = bind("TftpService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -150,6 +158,16 @@ export const api = {
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
   cancelTransfer: (id: string) => f<void>("Cancel", id),
   clearTransfers: (term: string) => f<void>("Clear", term),
+
+  sendMove: (term: string, protocol: string) => m<boolean>("Send", term, protocol),
+  receiveMove: (term: string, protocol: string, name: string) => m<boolean>("Receive", term, protocol, name),
+  stopMove: (id: string) => m<void>("Stop", id),
+  refuseMove: (term: string) => m<void>("Refuse", term),
+  textFile: () => m<{ name: string; text: string } | null>("Text"),
+  tftp: () => d<TftpState>("State"),
+  tftpFolder: () => d<string>("Folder"),
+  startTftp: (port: number, allow: string, write: boolean) => d<void>("Start", port, allow, write),
+  stopTftp: () => d<void>("Stop"),
 
   info: () => y<Info>("Info"),
   preferences: () => y<Preferences>("Preferences"),

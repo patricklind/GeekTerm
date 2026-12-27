@@ -3,16 +3,23 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, type Colour, type Command, type Highlight, type Preferences } from "./api";
 import { t } from "./i18n";
 import { variables } from "./logic";
-import { Icon, Modal, Row } from "./ui";
+import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
 
 export type Scope = "pane" | "tab" | "all";
+/** In the order of their first command. */
+export const commandFolders = (l: Command[]) => [...new Set(l.map((c) => c.folder).filter(Boolean))];
 
 export function CommandBar({ commands, can, send, saved, edit, onClose }: { saved: (c: Command, scope: Scope) => void; commands: Command[]; can: (s: Scope) => boolean; send: (text: string, enter: boolean, confirm: boolean, scope: Scope) => boolean; edit: () => void; onClose: () => void }) {
   const [text, setText] = useState(""), [scope, setScope] = useState<Scope>("pane");
   // Kept in memory only: a password typed here by mistake must not be saved.
   const history = useRef<string[]>([]), at = useRef(0), input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.focus(), []);
-  const off = !can(scope);
+  const off = !can(scope), [menu, setMenu] = useState<MenuAt | null>(null);
+  const choose = (c: Command) => { input.current!.focus(); saved(c, scope); };
+  const drop = (e: React.MouseEvent, name: string) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: r.left, y: r.top, items: commands.filter((c) => c.folder === name).map((c) => ({ label: c.name, run: () => choose(c) })) });
+  };
   const go = () => {
     if (off) return;
     const keep = send(text, true, false, scope);
@@ -36,7 +43,8 @@ export function CommandBar({ commands, can, send, saved, edit, onClose }: { save
       </select>
       <input ref={input} className="mono" value={text} aria-label={t("Command")} placeholder={t("Command")} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => setText(e.target.value)} onKeyDown={key} />
       <button disabled={off} onClick={() => { input.current!.focus(); go(); }}>{t("Send")}</button>
-      <div className="buttons">{commands.map((c, i) => <button key={i} disabled={off} title={c.text} onClick={() => { input.current!.focus(); saved(c, scope); }}>{c.name}</button>)}</div>
+      <div className="buttons">{commandFolders(commands).map((n) => <button key={`f${n}`} disabled={off} aria-haspopup="menu" onClick={(e) => drop(e, n)}><Icon name="folder" />{n}</button>)}{commands.map((c, i) => !c.folder && <button key={i} disabled={off} title={c.text} onClick={() => choose(c)}>{c.name}</button>)}</div>
+      {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
       <button onClick={edit}>{t("Edit…")}</button>
       <button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>
@@ -81,6 +89,8 @@ export function CommandsDialog({ initial, onClose }: { initial: Command[]; onClo
   if (c) return (
     <Modal key="edit" title={at < 0 ? t("New command") : t("Edit command")} wide onClose={() => setC(null)} onSubmit={async () => { await store(at < 0 ? [...list, c] : list.map((x, i) => (i === at ? c : x))); setC(null); }}>
       <Row label={t("Name")}><input data-first="" required maxLength={64} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></Row>
+      <Row label={t("Folder")} hint={t("Commands with the same folder share one button. Leave it empty for a button of its own.")}><input maxLength={64} list="command-folders" value={c.folder} spellCheck={false} onChange={(e) => setC({ ...c, folder: e.target.value })} /></Row>
+      <datalist id="command-folders">{commandFolders(list).map((n) => <option key={n} value={n} />)}</datalist>
       <Row label={t("Command")} hint={`${t("One command per line. Do not write passwords here; they would be stored unprotected.")} ${t("{a} asks for a value each time. {b} and {c} are the terminal's own.", { a: "{{vlan}}", b: "{{session}}", c: "{{host}}" })}`}><textarea required rows={5} className="mono" value={c.text} spellCheck={false} onChange={(e) => setC({ ...c, text: e.target.value })} /></Row>
       <Row label={t("Press Enter afterwards")}><input type="checkbox" checked={c.enter} onChange={(e) => setC({ ...c, enter: e.target.checked })} /></Row>
       <Row label={t("Always ask first")} hint={t("GeekTerm also asks before common commands that restart or delete, and before sending to several terminals.")}><input type="checkbox" checked={c.confirm} onChange={(e) => setC({ ...c, confirm: e.target.checked })} /></Row>
@@ -90,9 +100,9 @@ export function CommandsDialog({ initial, onClose }: { initial: Command[]; onClo
     <Modal key="list" title={t("Saved commands")} wide onClose={onClose}>
       {err && <p className="error" role="alert">{err}</p>}
       {!list.length && <p className="note">{t("Saved commands are shown as buttons in the command line.")}</p>}
-      <ul className="list">{list.map((x, i) => <li key={i}><span><b>{x.name}</b><small className="mono clip">{x.text}</small></span><Move list={list} i={i} name={x.name} set={quick} />
+      <ul className="list">{list.map((x, i) => <li key={i}><span><b>{x.folder && <span className="note">{x.folder} / </span>}{x.name}</b><small className="mono clip">{x.text}</small></span><Move list={list} i={i} name={x.name} set={quick} />
         <button type="button" onClick={() => { setAt(i); setC(x); }}>{t("Edit…")}</button><button type="button" onClick={() => setDrop(i)}>{t("Delete")}</button></li>)}</ul>
-      <button type="button" onClick={() => { setAt(-1); setC({ name: "", text: "", enter: true, confirm: false }); }}>{t("New command")}</button>
+      <button type="button" onClick={() => { setAt(-1); setC({ name: "", text: "", enter: true, confirm: false, folder: "" }); }}>{t("New command")}</button>
     </Modal>
   );
 }

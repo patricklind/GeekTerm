@@ -1,0 +1,463 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/connection"
+	"github.com/geekterm/geekterm/internal/modem"
+	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/zalando/go-keyring"
+)
+
+// These tests use the programs of others, in the containers of test/lab. Run
+// them with "make lab".
+type lab struct {
+	t      *testing.T
+	c      *Core
+	ctx    context.Context
+	pw     string
+	events chan ModemEvent
+	modem  *ModemService
+	jump   string // the session of the first server
+}
+
+func newLab(t *testing.T) *lab {
+	pw := os.Getenv("LAB_PASSWORD")
+	if pw == "" {
+		t.Skip("needs the containers; run make lab")
+	}
+	keyring.MockInit()
+	if os.Getenv("SSH_AUTH_SOCK") != "" {
+		t.Fatal("not with the keys of whoever runs this; run make lab")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); c.Close() })
+	x := &lab{t: t, c: c, ctx: ctx, pw: pw, events: make(chan ModemEvent, 1000)}
+	c.Engine.NoDefaultKeys = true
+	x.modem = NewModemService(c, NewFileService(c))
+	x.modem.emit = func(e ModemEvent) {
+		if e.State != "running" {
+			x.events <- e
+		}
+	}
+	x.jump = x.session("server", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
+	return x
+}
+
+func (x *lab) session(name, protocol, host string, port int, more func(*sessions.Settings)) string {
+	x.t.Helper()
+	user := "lab"
+	s := &sessions.Session{Name: name, Protocol: protocol, Host: host, Settings: sessions.Settings{Port: &port, Username: &user, AllowPlaintext: protocol == sessions.ProtocolTelnet}}
+	if more != nil {
+		more(&s.Settings)
+	}
+	if err := x.c.Sessions.Save(x.ctx, s); err != nil {
+		x.t.Fatal(err)
+	}
+	return s.ID
+}
+
+type screen struct {
+	x      *lab
+	w      *tube
+	term   string
+	mu     sync.Mutex
+	text   bytes.Buffer
+	asked  []connection.Question
+	failed string
+	n      int
+}
+
+// open connects, and answers as a user who knows the password.
+func (x *lab) open(id string) *screen {
+	x.t.Helper()
+	s := &screen{x: x}
+	s.w = &tube{ctx: x.ctx, in: make(chan []byte, 1000), term: make(chan string, 1)}
+	bad := make(chan string, 1)
+	s.w.seen = func(b []byte) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if b[0] == 0 {
+			s.text.Write(b[1:])
+			return
+		}
+		var e struct {
+			Type, State, Error string
+			ID                 int
+			Question           *connection.Question
+		}
+		json.Unmarshal(b[1:], &e)
+		if e.Question != nil {
+			s.asked = append(s.asked, *e.Question)
+			var v []string
+			for range e.Question.Fields {
+				v = append(v, x.pw)
+			}
+			a, _ := json.Marshal(map[string]any{"type": "reply", "id": e.ID, "ok": e.Question.Kind != "hostkey-changed", "values": v})
+			s.w.in <- append([]byte{1}, a...)
+		}
+		if e.State != "" && e.State != "connected" && e.State != "connecting" {
+			select {
+			case bad <- string(b[1:]):
+			default:
+			}
+		}
+	}
+	s.w.in <- fmt.Appendf(nil, "\x01"+`{"type":"open","sessionId":%q,"cols":120,"rows":40}`, id)
+	go x.c.Engine.Serve(s.w)
+	select {
+	case s.term = <-s.w.term:
+	case s.failed = <-bad:
+	case <-time.After(30 * time.Second):
+		x.t.Fatal("no connection")
+	}
+	if s.failed == "" && s.asked != nil {
+		time.Sleep(200 * time.Millisecond) // a login throws away what comes too early
+	}
+	return s
+}
+
+func (s *screen) typed(b string) { s.w.in <- append([]byte{0}, b...) }
+
+func (s *screen) until(want string) string {
+	s.x.t.Helper()
+	for end := time.Now().Add(40 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		text := s.text.String()
+		if i := strings.Index(text, want); i >= 0 {
+			s.text.Reset()
+			s.text.WriteString(text[i+len(want):])
+			s.mu.Unlock()
+			return text[:i]
+		}
+		s.mu.Unlock()
+		if time.Now().After(end) {
+			s.x.t.Fatalf("no %q in %q", want, text[max(0, len(text)-2000):])
+		}
+	}
+}
+
+// run runs a command and returns what it wrote.
+func (s *screen) run(cmd string) string {
+	s.x.t.Helper()
+	s.n++
+	// The quotes keep the marks from being found in the echo of the command.
+	s.typed(fmt.Sprintf("echo 'A''%d'; %s; echo 'Z''%d'\r", s.n, cmd, s.n))
+	s.until(fmt.Sprintf("A%d\r\n", s.n))
+	return s.until(fmt.Sprintf("Z%d\r\n", s.n))
+}
+
+func (s *screen) login() {
+	s.until("login: ")
+	s.typed("lab\r")
+	s.until("assword: ")
+	s.typed(s.x.pw + "\r")
+	s.until("$ ")
+}
+
+func (x *lab) ended(state string) ModemEvent {
+	x.t.Helper()
+	select {
+	case e := <-x.events:
+		if e.State != state {
+			x.t.Errorf("%+v", e)
+		}
+		return e
+	case <-time.After(90 * time.Second):
+		x.t.Fatal("the transfer does not end")
+	}
+	return ModemEvent{}
+}
+
+func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+type way struct {
+	name, protocol string
+	port           int
+}
+
+var ways = []way{{"openssh", sessions.ProtocolSSH, 22022}, {"dropbear", sessions.ProtocolSSH, 22024}, {"telnet", sessions.ProtocolTelnet, 22025}}
+
+// each runs do in a terminal of its own for each way and name, all at once:
+// the programs wait up to ten seconds between their first signs of life.
+func each(t *testing.T, names []string, do func(x *lab, s *screen, name string)) {
+	for _, w := range ways {
+		for _, name := range names {
+			t.Run(w.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				x := newLab(t)
+				s := x.open(x.session(w.name, w.protocol, "127.0.0.1", w.port, nil))
+				if s.failed != "" {
+					t.Fatal(s.failed)
+				}
+				if w.protocol == sessions.ProtocolTelnet {
+					s.login()
+				}
+				s.run(`d=$(mktemp -d); cd "$d"`)
+				do(x, s, name)
+				s.run(`cd; rm -rf "$d"`)
+			})
+		}
+	}
+}
+
+// start types a command that begins a transfer. END follows when it is over.
+func (s *screen) start(cmd string) {
+	s.typed(cmd + "; echo 'EN''D'$?\r")
+	time.Sleep(150 * time.Millisecond)
+}
+
+// samples makes files of the sizes that are at the edges of a packet.
+func samples(t *testing.T) (string, []int) {
+	dir, sizes := t.TempDir(), []int{0, 1, 128, 1024, 300_000}
+	for _, size := range sizes {
+		body := make([]byte, size)
+		rand.New(rand.NewSource(int64(size))).Read(body)
+		os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d", size)), body, 0o600)
+	}
+	return dir, sizes
+}
+
+func TestLabTransfers(t *testing.T) {
+	programs := map[string]struct{ rz, sz string }{
+		modem.Z: {"rz", "sz"}, modem.Y: {"rz --ymodem", "sz --ymodem"}, modem.XK: {"rz -X", "sz -X -k"}, modem.X: {"rz -X", "sz -X"},
+	}
+	each(t, []string{modem.Z, modem.Y, modem.XK, modem.X}, func(x *lab, s *screen, id string) {
+		t, p := x.t, programs[id]
+		dir, sizes := samples(t)
+		xm := id == modem.X || id == modem.XK
+		for _, size := range sizes {
+			if xm && size == 0 {
+				continue // the programs do not agree on what that is
+			}
+			name := fmt.Sprintf("f%d", size)
+			body, _ := os.ReadFile(filepath.Join(dir, name))
+			cmd := p.rz
+			if xm {
+				cmd += " " + name
+			}
+			s.start(cmd)
+			if err := x.modem.send(s.term, id, []string{filepath.Join(dir, name)}); err != nil {
+				t.Fatal(err)
+			}
+			x.ended("done")
+			s.until("END")
+			if got := s.run(fmt.Sprintf("head -c %d %s | sha256sum; ls -l %s", size, name, name)); !strings.Contains(got, sum(body)) {
+				t.Fatalf("%s sent: %q", name, got)
+			}
+			// And back.
+			in := t.TempDir()
+			s.start(p.sz + " " + name)
+			if err := x.modem.receive(s.term, id, name, in); err != nil {
+				t.Fatal(err)
+			}
+			x.ended("done")
+			s.until("END")
+			got, err := os.ReadFile(filepath.Join(in, name))
+			if err != nil || len(got) < size || !bytes.Equal(got[:size], body) || !xm && len(got) != size {
+				t.Fatalf("%s received: %d bytes, %v", name, len(got), err)
+			}
+		}
+	})
+}
+
+// Several files at once, and one that is there already.
+func TestLabSeveral(t *testing.T) {
+	each(t, []string{modem.Z}, func(x *lab, s *screen, _ string) {
+		t := x.t
+		dir, _ := samples(t)
+		s.run("echo mine > f1")
+		s.start("rz")
+		x.modem.send(s.term, modem.Z, []string{filepath.Join(dir, "f1"), filepath.Join(dir, "f128"), filepath.Join(dir, "f1024")})
+		if e := x.ended("failed"); !strings.HasSuffix(e.Error, ": f1") {
+			t.Errorf("%+v", e)
+		}
+		s.until("END")
+		if got := s.run("cat f1; echo n=$(ls | wc -l)"); !strings.Contains(got, "mine") || !strings.Contains(got, "n=3") {
+			t.Errorf("%q", got)
+		}
+		s.start("sz *")
+		x.modem.receive(s.term, modem.Z, "", t.TempDir())
+		if e := x.ended("done"); len(e.Saved) != 3 {
+			t.Errorf("%+v", e)
+		}
+		s.until("END")
+	})
+}
+
+func (x *lab) stopAll() {
+	x.modem.mu.Lock()
+	defer x.modem.mu.Unlock()
+	for id := range x.modem.runs {
+		go x.modem.Stop(id)
+	}
+}
+
+// Stopped here: the program there ends, and the shell works.
+func TestLabStop(t *testing.T) {
+	each(t, []string{modem.Z, modem.Y}, func(x *lab, s *screen, id string) {
+		s.run("head -c 50000000 /dev/zero > big")
+		s.start(map[string]string{modem.Z: "sz big", modem.Y: "sz --ymodem big"}[id])
+		x.modem.receive(s.term, id, "", x.t.TempDir())
+		time.Sleep(700 * time.Millisecond)
+		x.stopAll()
+		x.ended("stopped")
+		time.Sleep(300 * time.Millisecond)
+		s.typed("\r")
+		if got := s.run("echo fine; pgrep -t $(tty | cut -c6-) sz"); got != "fine\r\n" {
+			x.t.Errorf("%q", got)
+		}
+	})
+}
+
+// The receiving program dies while a script is sent. The shell gets the rest,
+// and must not run it.
+func TestLabReceiverDies(t *testing.T) {
+	t.Parallel()
+	x := newLab(t)
+	s := x.open(x.jump)
+	s.run("rm -f ran big.sh; killall -q rz")
+	p := filepath.Join(t.TempDir(), "big.sh")
+	os.WriteFile(p, bytes.Repeat([]byte("echo x >> ~/ran\n"), 4_000_000), 0o600)
+	s.typed("(sleep 1; pkill -9 -x rz) & rz\r")
+	time.Sleep(200 * time.Millisecond)
+	if err := x.modem.send(s.term, modem.Z, []string{p}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * time.Second)
+	x.stopAll()
+	<-x.events
+	s.typed("\x03")
+	// Seen from another terminal: this one has a very long line to show.
+	if got := x.open(x.jump).run("sleep 1; ls ran 2>&1; pgrep -x rz"); !strings.Contains(got, "No such file") || strings.Contains(got, "\n1") {
+		t.Fatalf("the shell ran the file: %q", got)
+	}
+}
+
+func TestLabLogin(t *testing.T) {
+	t.Parallel()
+	x := newLab(t)
+	s := x.open(x.jump)
+	if s.failed != "" || !strings.Contains(s.run("id -un"), "lab") {
+		t.Fatal(s.failed)
+	}
+	if len(s.asked) != 2 || s.asked[0].Kind != "hostkey" {
+		t.Errorf("%+v", s.asked)
+	}
+	// Known the next time.
+	if s = x.open(x.jump); len(s.asked) != 1 || s.asked[0].Kind != "auth" {
+		t.Errorf("%+v", s.asked)
+	}
+	if got := s.run("stty size"); !strings.Contains(got, "40 120") {
+		t.Errorf("%q", got)
+	}
+
+	// Through a server to one that cannot be reached from here.
+	s = x.open(x.session("inner", sessions.ProtocolSSH, "inner", 22, func(o *sessions.Settings) { o.JumpHostID = &x.jump }))
+	if s.failed != "" || len(s.asked) != 3 {
+		t.Fatal(s.failed, s.asked)
+	}
+	if got := s.run("getent hosts inner; hostname -i"); got == "" {
+		t.Error("not inside")
+	}
+
+	// Old algorithms only with the user's consent for the session.
+	old := x.session("old", sessions.ProtocolSSH, "127.0.0.1", 22023, nil)
+	if s = x.open(old); !strings.Contains(s.failed, "legacy algorithms") || len(s.asked) != 0 {
+		t.Errorf("%q %+v", s.failed, s.asked)
+	}
+	s = x.open(x.session("old2", sessions.ProtocolSSH, "127.0.0.1", 22023, func(o *sessions.Settings) { o.LegacyAlgorithms = true }))
+	if s.failed != "" || !strings.Contains(s.run("id -un"), "lab") {
+		t.Error(s.failed)
+	}
+	s = x.open(x.session("small", sessions.ProtocolSSH, "127.0.0.1", 22024, nil))
+	if s.failed != "" || !strings.Contains(s.run("id -un"), "lab") {
+		t.Error(s.failed)
+	}
+}
+
+func TestLabFiles(t *testing.T) {
+	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newLab(t)
+			s := x.open(x.session(name, sessions.ProtocolSSH, "127.0.0.1", port, nil))
+			s.run("rm -rf files; mkdir -p files/sub")
+			dir, back := t.TempDir(), t.TempDir()
+			body := make([]byte, 5_000_000)
+			rand.New(rand.NewSource(4)).Read(body)
+			os.Mkdir(filepath.Join(dir, "up"), 0o700)
+			os.WriteFile(filepath.Join(dir, "up", "æ b.bin"), body, 0o600)
+			m := x.c.Files
+			done := func(n int) {
+				t.Helper()
+				for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+					l := m.Transfers(s.term)
+					k := 0
+					for _, f := range l {
+						if f.State == "done" {
+							k++
+						} else if f.State == "failed" {
+							t.Fatalf("%+v", f)
+						}
+					}
+					if k == n {
+						return
+					}
+					if time.Now().After(end) {
+						t.Fatalf("%+v", l)
+					}
+				}
+			}
+			if err := m.Upload(s.term, "files", m.Pick([]string{filepath.Join(dir, "up")}), false); err != nil {
+				t.Fatal(err)
+			}
+			done(1)
+			if err := m.Download(s.term, "files", []string{"up"}, back); err != nil {
+				t.Fatal(err)
+			}
+			done(2)
+			if b, _ := os.ReadFile(filepath.Join(back, "up", "æ b.bin")); !bytes.Equal(b, body) {
+				t.Error("SFTP: not the same", len(b))
+			}
+			if err := m.Rename(x.ctx, s.term, "files", "up", "moved"); err != nil {
+				t.Error(err)
+			}
+			if err := m.Chmod(x.ctx, s.term, "files", "moved", 0o750); err != nil {
+				t.Error(err)
+			}
+			if err := m.PutSCP(s.term, "files/scp x.bin", m.Pick([]string{filepath.Join(dir, "up", "æ b.bin")})); err != nil {
+				t.Fatal(err)
+			}
+			done(3)
+			if err := m.GetSCP(s.term, "files/scp x.bin", back); err != nil {
+				t.Fatal(err)
+			}
+			done(4)
+			if b, _ := os.ReadFile(filepath.Join(back, "scp x.bin")); !bytes.Equal(b, body) {
+				t.Error("SCP: not the same", len(b))
+			}
+			if err := m.Delete(x.ctx, s.term, "files", []string{"moved", "sub", "scp x.bin"}); err != nil {
+				t.Error(err)
+			}
+			if got := s.run("ls files | wc -l"); !strings.Contains(got, "0") {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}

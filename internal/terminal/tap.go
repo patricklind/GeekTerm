@@ -63,7 +63,7 @@ func (e *Engine) Attach(ctx context.Context, id string) (*Tap, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.tap != nil {
-		return nil, errors.New("a script is already running in this terminal")
+		return nil, errors.New("something is already running in this terminal")
 	}
 	if t.auto != nil && t.auto.on {
 		return nil, errors.New("the automatic login has not finished")

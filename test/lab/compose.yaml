@@ -1,0 +1,23 @@
+# Started by "make lab". Everything listens on this computer only.
+name: geekterm-lab
+services:
+  server:
+    build: {context: ., target: server}
+    environment: [LAB_PASSWORD]
+    ports: ["127.0.0.1:22022:22", "127.0.0.1:22023:2022"]
+    networks: [outside, inside]
+    init: true
+  small:
+    build: {context: ., target: small}
+    environment: [LAB_PASSWORD]
+    ports: ["127.0.0.1:22024:22", "127.0.0.1:22025:23"]
+    networks: [outside]
+    init: true
+  inner: # can only be reached through server
+    build: {context: ., target: server}
+    environment: [LAB_PASSWORD]
+    networks: [inside]
+    init: true
+networks:
+  outside:
+  inside: {internal: true}

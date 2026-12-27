@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 43 done, 38 partly, 29 not started, of 110.
+Status: 45 done, 38 partly, 27 not started, of 110.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -54,7 +54,7 @@ Status: 43 done, 38 partly, 29 not started, of 110.
 |  | Other character sets, national replacement sets | No |  | 2 |
 |  | 80/132 column switching, fixed column count | No |  | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
-|  | Colour schemes | Partly | Nine to choose from, for the whole application; none of your own and none per session | 2 |
+|  | Colour schemes | Partly | Nine to choose from, for the whole application, a folder or a session; none of your own | 2 |
 |  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |
 |  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
@@ -98,7 +98,7 @@ Status: 43 done, 38 partly, 29 not started, of 110.
 |  | Tab groups, tile and cascade | No |  | 2 |
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |
-|  | Command Manager | Partly | Create, edit, order, and variables that are asked for; no folders | 2 |
+|  | Command Manager | Done | Create, edit, order, folders, and variables that are asked for | 2 |
 |  | Scratchpad | Done | One text for the whole application, stored unprotected | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
@@ -110,8 +110,8 @@ Status: 43 done, 38 partly, 29 not started, of 110.
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. Not by the clock | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. No dragging out of it, no resuming | 5 |
-|  | X/Y/Zmodem, Kermit, ASCII and binary send | No |  | 5 |
-|  | TFTP server | No |  | 5 |
+|  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | Everything except Kermit; tested with `sz`/`rz` over SSH and Telnet, not with equipment | 5 |
+|  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
