@@ -5,11 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -204,7 +207,7 @@ func TestGoOnBesideNewFiles(t *testing.T) {
 	b.cut(t, all["t"], "t", 1<<20)
 	x := b.ends(t, "t2")
 	if n := names(b.near); !slices.Equal(n, []string{"a.part", "b", "c", "d"}) {
-		t.Fatal("the names are not held", n)
+		t.Fatalf("the names are not held: %q %+v", n, x)
 	}
 	write(t, []byte("mine"), b.near, "b")
 	os.Remove(filepath.Join(b.near, "c"))
@@ -354,5 +357,33 @@ func TestHalfFilesAreRemoved(t *testing.T) {
 	b.Resume("t2", x.ID)
 	if x := b.ends(t, "t2"); x.State != "done" || read(t, b.near, "f") != "mine" || len(names(b.near)) != 2 {
 		t.Errorf("%+v %v", x, names(b.near))
+	}
+}
+
+// A lost connection is known for what it is, also when it is seen while sending.
+func TestLostWhileSending(t *testing.T) {
+	a, b := net.Pipe()
+	b.Close()
+	a.Close()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	_, closed := c.Write([]byte("x"))
+	_, pipe := a.Write([]byte("x"))
+	reset := &net.OpError{Op: "write", Net: "tcp", Err: syscall.ECONNRESET}
+	for _, err := range []error{closed, pipe, reset, fmt.Errorf("sending: %w", reset)} {
+		if !errors.Is(plain(err), errLost) {
+			t.Error(err)
+		}
+	}
+	if errors.Is(plain(here(reset)), errLost) {
+		t.Error("a fault on this computer is not a lost connection")
 	}
 }

@@ -7,6 +7,7 @@
 - Equipment profiles. When you say what a session or folder is, such as Cisco IOS, Junos or FortiOS, it gets ready commands in the command line and the command palette, and colours for its log messages, errors and interfaces. GeekTerm can also turn off the pauses in long output by itself, if you choose it. 13 kinds are known.
 - Sessions from LibreNMS, the same way as from NetBox: File > Get Equipment from NetBox or LibreNMS. It is only read.
 - Keys of their own for a session or a folder. A key can send a text, choose something in the menu, run one of your scripts, or do as usual where the folder has changed it.
+- A transfer goes on from where it was, also when the lost connection was seen while GeekTerm was sending.
 - [TODO.md](TODO.md) lists everything that is missing.
 - An SSH key of its own for a session or a folder: a file, or one key in the SSH agent or in 1Password's. Only that key is offered, so a server does not hang up after too many.
 - A scheduled reading tries again by itself when equipment does not answer, as often and with as long between as you choose. A login that was refused is never repeated.

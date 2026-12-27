@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"path"
 	"slices"
 	"strings"
@@ -260,6 +261,10 @@ func plain(err error) error {
 	case errors.Is(err, fs.ErrExist):
 		return errors.New("the name is in use")
 	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return errLost
+	}
+	// When it is seen while sending, it comes as the network has it.
+	if n := (*net.OpError)(nil); errors.As(err, &n) || errors.Is(err, net.ErrClosed) {
 		return errLost
 	}
 	return err
