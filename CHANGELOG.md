@@ -1,14 +1,13 @@
 # Changelog
 
-## Next
+## 0.4.0
 
 - Packages for computers that an IT department manages: `.pkg` for Mac and `.msi` for Windows, Intel/AMD and ARM. They install for everybody and do not update themselves.
-- Fixed: with another character set than UTF-8, a click far to the right or far down in a large window could reach a program with the old mouse protocol as a click somewhere else.
 - The port check and DNS lookup can go through the SSH connection of a terminal, so that you can see what a server behind a jump host reaches. Tick it under Terminal > Network Tools. Ping and traceroute still work from this computer, as SSH carries only TCP.
 - Flow control on serial lines: RTS/CTS or XON/XOFF. XON/XOFF is off while a file is transferred.
 - Character sets for equipment that does not write UTF-8, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. The status bar shows which one is used.
 - Send a change to equipment, under Terminal > Configurations. You see every line first, with those that may cut the connection marked, and nothing is sent before you say yes. GeekTerm stops at the first line that is refused, and shows what became different. Several devices are taken one at a time.
-- Import of the sessions of PuTTY and KiTTY, under File > Import from PuTTY, or from a file of the Windows registry editor under File > Import Sessions. Addresses, ports, users, keys, proxies, jump hosts serial settings with flow control, and character sets come along. Passwords are never read, and what needs your permission is left out and listed.
+- Import of the sessions of PuTTY and KiTTY, under File > Import from PuTTY, or from a file of the Windows registry editor under File > Import Sessions. Addresses, ports, users, keys, proxies, jump hosts, serial settings with flow control, and character sets come along. Passwords are never read, and what needs your permission is left out and listed.
 - Imported sessions can go in a folder that you have, or at the top. Folders with the same name are joined. The login of your folder is not given to the hosts in the file unless you tick it.
 - Session templates. Right-click a session and choose Save as Template, and choose the template when you make a new session. They are under File > Templates.
 

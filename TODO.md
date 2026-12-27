@@ -14,7 +14,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Certificate for Windows: sign the program, the installer and the `.msi` packages
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
-- [ ] 💻 Test an upgrade with the installers. The data of 0.1.0 has been opened by the core of 0.2.0 on macOS, with a session and its folder kept
+- [ ] 💻 Test an upgrade with the installers. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
 - [ ] 💻 Automated tests of the interface in the packaged program
 
 ## 2. Built, but not tried with the real thing
