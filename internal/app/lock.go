@@ -34,6 +34,7 @@ type guard struct {
 	again  time.Time // no attempt before this
 	stop   chan struct{}
 	once   sync.Once
+	open   map[*int]context.CancelCauseFunc // what must not go on once it is locked
 }
 
 // LockState is what the interface knows.
@@ -98,6 +99,30 @@ func (c *Core) Locked() bool {
 	return c.guard.locked
 }
 
+var errLocked = errors.New("GeekTerm is locked")
+
+// whileOpen gives a context that ends when GeekTerm is locked.
+func (c *Core) whileOpen(ctx context.Context) (context.Context, func(), error) {
+	g := &c.guard
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.locked {
+		return nil, nil, errLocked
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	if g.open == nil {
+		g.open = map[*int]context.CancelCauseFunc{}
+	}
+	key := new(int)
+	g.open[key] = cancel
+	return ctx, func() {
+		cancel(nil)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		delete(g.open, key)
+	}, nil
+}
+
 // LockApp hides all windows and forgets passwords. Connections stay.
 func (c *Core) LockApp() error {
 	g := &c.guard
@@ -108,6 +133,9 @@ func (c *Core) LockApp() error {
 	}
 	was := g.locked
 	g.locked = true
+	for _, end := range g.open {
+		end(errLocked)
+	}
 	g.mu.Unlock()
 	if !was {
 		c.plans.halt(errLockedRun)

@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -102,6 +102,7 @@ func (d *desktop) menu() *application.Menu {
 	f.AddSeparator()
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
 	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
+	item(f, "Hent udstyr fra NetBox…", "Get Equipment from NetBox…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
 	f.AddSeparator()

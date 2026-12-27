@@ -19,6 +19,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
 )
@@ -75,6 +76,7 @@ type login struct {
 	profile, proxyProfile *string // names; "" chooses none
 	key, agent            string
 	proxy                 string // the name of a saved one
+	own                   string // the key it has chosen itself
 }
 
 // Plan is a file that has been read but not imported. IDs are the file's own.
@@ -155,12 +157,15 @@ func (p *Plan) finish() error {
 			p.left(NoAgent, f.Name, "")
 			f.Settings.AgentForwarding = nil
 		}
+		p.ownKey(f.ID, f.Name, &f.Settings)
 		p.quiet(f.Name, &f.Settings)
 		p.tell(f.Name, f.Settings)
 	}
 	kept := p.Sessions[:0]
 	for _, s := range p.Sessions {
 		set := &s.Settings
+		delete(s.Meta, sessions.InventoryField)
+		p.ownKey(s.ID, s.Name, set)
 		switch s.Protocol {
 		case sessions.ProtocolTelnet, sessions.ProtocolTCP:
 			p.left(NoPlaintext, s.Name, "")
@@ -204,6 +209,23 @@ func (p *Plan) finish() error {
 		return errors.New("the file is too large")
 	}
 	return nil
+}
+
+// ownKey sets a chosen key aside until the user has agreed to use it.
+func (p *Plan) ownKey(id, name string, s *sessions.Settings) {
+	k := s.Key
+	if s.Key = nil; k == nil {
+		return
+	}
+	if *k == "" {
+		s.Key = k
+	} else if connection.CheckKey(*k) != nil {
+		p.left(NoKey, name, *k)
+	} else {
+		l := p.logins[id]
+		l.own = *k
+		p.logins[id] = l
+	}
 }
 
 // quiet drops what would type by itself: a file must not send commands.
@@ -373,6 +395,8 @@ func (p *Plan) each(do func(id, name string)) {
 
 func (l login) title() string {
 	switch {
+	case l.own != "":
+		return l.own
 	case l.key != "" && l.agent != "":
 		return l.key + " + " + l.agent
 	case l.key != "":
@@ -458,6 +482,10 @@ func (p *Plan) Apply(ctx context.Context, st *sessions.Store, prof *credentials.
 			}
 		}
 		if !c.Keys || l.title() == "" {
+			return nil
+		}
+		if l.own != "" {
+			s.Key = &l.own
 			return nil
 		}
 		k := login{key: l.key, agent: l.agent}

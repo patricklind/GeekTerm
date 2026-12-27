@@ -54,7 +54,12 @@
 - [x] Kermit
 - [x] Language that follows the system
 - [x] Kermit and sessions at the start corrected after a review (10 findings)
-- [ ] Keys per session, and keys that run a script or a program
+- [x] SSH key per session and folder
+- [x] New attempts at a scheduled reading
+- [x] Equipment from NetBox, tried against NetBox 4.7.8
+- [x] Keys, new attempts and NetBox corrected after two reviews (17 findings)
+- [ ] Equipment from LibreNMS
+- [ ] Keyboard keys per session, and keys that run a script or a program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)
 

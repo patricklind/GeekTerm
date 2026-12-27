@@ -8,6 +8,7 @@ import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
 import { StartupDialog } from "./startup";
 import { ProxiesDialog } from "./proxies";
+import { InventoryDialog } from "./inventory";
 import { endText, SchedulesDialog } from "./schedules";
 import { LockDialog } from "./lock";
 import { setOwn, themeOf } from "./schemes";
@@ -31,7 +32,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs";
-type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -449,7 +450,7 @@ export function App({ initial }: { initial: Preferences }) {
         return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
       }
       case "new-session": return setDialog({ k: "session", v: newSession("") });
-      case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "schedules": case "startup": case "settings": return setDialog({ k: a });
+      case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "inventory": case "schedules": case "startup": case "settings": return setDialog({ k: a });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
       case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
@@ -682,6 +683,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "startup" && <StartupDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "proxies" && <ProxiesDialog onClose={() => setDialog(null)} />}
+      {dialog?.k === "inventory" && <InventoryDialog onClose={() => setDialog(null)} done={(n) => say(n === 1 ? t("1 session was saved") : t("{n} sessions were saved", { n }))} />}
       {dialog?.k === "schedules" && <SchedulesDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}

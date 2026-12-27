@@ -699,3 +699,26 @@ func TestOnlyAnUnreachableHostIsTriedAgain(t *testing.T) {
 		t.Errorf("refused login (%d): %v", asked.Load(), err)
 	}
 }
+
+type cancelledVault struct{}
+
+func (cancelledVault) Resolve(context.Context, string) (*credentials.Secret, error) {
+	return nil, credentials.ErrCancelled
+}
+
+// Whoever does not want to open the password manager is not asked for the
+// password instead.
+func TestCancelledUnlockAsksNoMore(t *testing.T) {
+	s := testssh.Start(t, testssh.Options{Password: "s3cret", Interactive: map[string]string{"Password: ": "s3cret"}})
+	n := 0
+	d, _ := dialer(t, func(q Question) Answer {
+		if q.Kind == "auth" {
+			n++
+		}
+		return yes(q)
+	})
+	d.Secrets = cancelledVault{}
+	if _, err := d.SSH(ctxT(t), []Target{target(s, &credentials.Profile{Username: "admin", PasswordRef: "op://a/b/pw"})}, "xterm", 80, 24); !errors.Is(err, errCancelled) || n != 0 {
+		t.Error(err, n)
+	}
+}

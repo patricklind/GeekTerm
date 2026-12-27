@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Folder, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
+import { api, message, type Effective, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
 import { allSchemes, schemeName } from "./schemes";
 import { t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
@@ -32,6 +32,34 @@ function inheritedText(e: Effective | null, key: keyof Settings, shown?: string)
 }
 const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
 
+const AGENT = "agent:";
+/** What a person calls a chosen key. */
+const keyName = (key: string) => (key.startsWith(AGENT) ? `${key.startsWith("agent:1password:") ? "1Password" : t("SSH agent")}: ${key.slice(key.indexOf("SHA256:"))}` : key);
+
+/** The one key that this session or folder offers. */
+function KeyRow({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const [own, setOwn] = useState(""), [keys, setKeys] = useState<AgentKey[] | null>(null), [err, setErr] = useState("");
+  const none = s.key === "?", value = none ? "" : s.key ?? "", of = (v?: string) => (v === undefined ? "$inherit" : v === "" ? "" : v.startsWith("agent:1password:") ? "1password" : v.startsWith(AGENT) ? "system" : "file");
+  const at = own || of(s.key), agent = at === "system" || at === "1password" ? at : null;
+  // A profile that is chosen here counts instead of a key further out.
+  const profile = t("As the credential profile"), outer = inh && s.credentialId !== undefined && s.key === undefined ? { ...inh, key: "", origin: {} } : inh;
+  const latest = useRef(0);
+  const load = (a: "system" | "1password") => { const n = ++latest.current; setKeys(null); setErr(""); api.agentKeys(a).then((l) => { if (n === latest.current) setKeys(l); }, (e) => { if (n === latest.current) setErr(message(e)); }); };
+  const pick = (v: string) => {
+    setOwn(v === "file" || v === "system" || v === "1password" ? v : ""); setErr("");
+    set({ key: v === "$inherit" ? undefined : v && "?" });
+    if (v === "system" || v === "1password") load(v);
+  };
+  const chosen = keys?.find((k) => k.key === s.key);
+  return <Row k="key" label={t("SSH key")} hint={at === "file" ? t("Only this key is offered. The passphrase is asked for when you connect.") : agent ? t("Only this key is offered, and it stays in the agent.") : undefined}>
+    <select value={at} onChange={(e) => pick(e.target.value)}><option value="$inherit">{inheritedText(outer, "key", outer?.key ? keyName(outer.key) : profile)}</option><option value="">{profile}</option><option value="file">{t("Key file")}</option><option value="system">{t("A key in the SSH agent")}</option><option value="1password">{t("A key in 1Password")}</option></select>
+    {at === "file" && <div className="split wideleft"><input required aria-label={t("Private key file")} value={value} placeholder="~/.ssh/id_ed25519" onChange={(e) => { setOwn("file"); set({ key: e.target.value || "?" }); }} spellCheck={false} autoCapitalize="off" /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) set({ key: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div>}
+    {agent && (keys ? <select required aria-label={`${t("SSH key")}: ${t("Select…")}`} value={value} onChange={(e) => { setOwn(agent); set({ key: e.target.value || "?" }); }}><option value="">{keys.length ? t("Select…") : t("The agent has no keys")}</option>{value && !chosen && <option value={value}>{keyName(value)}</option>}{keys.map((k) => <option key={k.key} value={k.key}>{[k.comment, k.type.replace(/^ssh-/, ""), k.fingerprint].filter(Boolean).join(" · ")}</option>)}</select>
+      : err ? <small className="error" role="alert">{err} <button type="button" onClick={() => load(agent)}>{t("Try again")}</button></small> : value ? <div className="split wideleft"><small className="mono">{keyName(value)}</small><button type="button" onClick={() => load(agent)}>{t("Change")}</button></div> : <small role="status">{t("Loading…")}</small>)}
+    {err && !agent && <small className="error" role="alert">{err}</small>}
+  </Row>;
+}
+
 function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }: { login?: boolean; onNew?: () => void; s: Settings; set: Setter; inh: Effective | null; profiles: Profile[]; jumpName: string }) {
   const [jump, setJump] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; host: string }[]>([]);
@@ -47,7 +75,8 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }:
         {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       {onNew && <button type="button" onClick={onNew}>{t("New profile…")}</button>}
-    </Row></>}
+    </Row>
+    <KeyRow s={s} set={set} inh={inh} /></>}
     <Row k="jumpHostId" label={t("Jump host")}>
       <select value={s.jumpHostId === undefined ? "$inherit" : s.jumpHostId === "" ? "" : "$set"} onChange={(e) => { const v = e.target.value; setJump(""); if (v === "$inherit") set({ jumpHostId: undefined }); else if (v === "") set({ jumpHostId: "" }); else setLabel(""), set({ jumpHostId: "?" }); }}>
         <option value="$inherit">{inheritedText(inh, "jumpHostId", inh?.jumpHostId ? "…" : "")}</option><option value="">{t("None")}</option><option value="$set">{label || t("Select…")}</option>
@@ -193,7 +222,7 @@ function useJumpName(id?: string) {
   useEffect(() => { if (id && id !== "?") api.session(id).then((s) => set(s.name), () => set("?")); else set(""); }, [id]);
   return n;
 }
-const checkJump = (s: Settings) => { if (s.jumpHostId === "?") throw new Error(`${t("Jump host")}: ${t("Select…")}`); };
+const checkChosen = (s: Settings) => { if (s.jumpHostId === "?") throw new Error(`${t("Jump host")}: ${t("Select…")}`); if (s.key === "?") throw new Error(t("Choose a key first.")); };
 
 const META = ["platform", "site", "environment", "rack", "vrf"] as const;
 const META_LABEL = { platform: "Platform", site: "Site", environment: "Environment", rack: "Rack", vrf: "VRF" };
@@ -204,8 +233,9 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   const [tags, setTags] = useState(initial.tags.join(", "));
   const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
   const inh = useInherited(x.folderId, fail), [profiles, setProfiles] = useProfiles(fail), jump = useJumpName(x.settings.jumpHostId);
-  const up = (p: Partial<Session>) => setX({ ...x, ...p });
-  const set: Setter = (p) => up({ settings: { ...x.settings, ...p } });
+  // From what is there when it happens: a file is chosen while the rest can change.
+  const up = (p: Partial<Session>) => setX((o) => ({ ...o, ...p }));
+  const set: Setter = (p) => setX((o) => ({ ...o, settings: { ...o.settings, ...p } }));
   const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
   // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
   const otherHost = useRef("");
@@ -217,9 +247,11 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
   // A new session is most often wanted at once, one that is changed is not.
   const save = async (also: boolean) => {
-    if (net) checkJump(x.settings);
+    const settings = { ...x.settings };
+    if (!ssh && settings.key === "?") delete settings.key; // the row is not shown
+    if (net) checkChosen(settings);
     const made = await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
-      settings: { ...x.settings, forwards: x.settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
+      settings: { ...settings, forwards: settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
     if (!x.id !== also) connect(made);
   };
@@ -279,14 +311,14 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
   const [f, setF] = useState(initial);
   const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
   const inh = useInherited(f.parentId, fail), [profiles] = useProfiles(fail), jump = useJumpName(f.settings.jumpHostId);
-  const set: Setter = (p) => setF({ ...f, settings: { ...f.settings, ...p } });
+  const set: Setter = (p) => setF((o) => ({ ...o, settings: { ...o.settings, ...p } }));
   return (
-    <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkJump(f.settings); await api.saveFolder(f); onClose(); }} wide guard>
+    <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkChosen(f.settings); await api.saveFolder(f); onClose(); }} wide guard>
       {err && <p className="error" role="alert">{err}</p>}
       <Row label={t("Name")}><input data-first="" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
       <Row label={t("Folder")}><select value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).filter((x) => x.id !== f.id).map((x) => <option key={x.id} value={x.id}>{x.path}</option>)}</select></Row>
       <p className="note">{t("Sessions in this folder inherit these settings.")}</p>
-      <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
+      <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "key", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Colours")} s={initial.settings} keys={["scheme"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
@@ -300,11 +332,11 @@ const words = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose: () => void; done: () => void }) {
   const [s, setS] = useState<Settings>({}), [keys, setKeys] = useState(() => new Set<string>()), [add, setAdd] = useState(""), [drop, setDrop] = useState("");
   const [err, setErr] = useState(""), [profiles] = useProfiles((e) => setErr(message(e))), jump = useJumpName(s.jumpHostId);
-  const set: Setter = (p) => setS({ ...s, ...p });
+  const set: Setter = (p) => setS((o) => ({ ...o, ...p }));
   const toggle = (k: string) => { const n = new Set(keys); if (!n.delete(k)) n.add(k); setKeys(n); };
   const tags = words(add).length + words(drop).length > 0;
   const save = async () => {
-    if (keys.has("jumpHostId")) checkJump(s);
+    checkChosen({ jumpHostId: keys.has("jumpHostId") ? s.jumpHostId : undefined, key: keys.has("key") ? s.key : undefined });
     await api.editSessions({ ids: items.map((x) => x.id), keys: [...keys], settings: s, addTags: words(add), removeTags: words(drop) });
     done();
     onClose();
@@ -399,7 +431,7 @@ const managers: Record<string, { name: string; form: string }> = {
 const managerOf = (ref: string) => managers[ref.split("://")[0]]?.name;
 
 /** Edits a reference. A typed secret goes straight to the keychain and is never kept here. */
-function RefField({ label, quiet, value, onChange, keychain, none }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
+export function RefField({ label, quiet, value, onChange, keychain, none }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
   const [mode, setMode] = useState(managerOf(value) ? value.split("://")[0] : value.startsWith("keychain://") ? "kc" : "");
   const [pick, setPick] = useState(false), [secret, setSecret] = useState(""), [shown, setShown] = useState(""), [err, setErr] = useState("");
   const store = () => api.storeInKeychain(secret).then((ref) => { setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));

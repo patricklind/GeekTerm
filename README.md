@@ -20,10 +20,11 @@ An open source, fully local terminal and session manager for network engineers.
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
-- Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock ([guide](docs/CONFIGURATIONS.md))
+- Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock, which tries again when something does not answer ([guide](docs/CONFIGURATIONS.md))
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
-- Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
+- Sessions made from the equipment in NetBox, which is only read
+- Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder
 - A lock that hides everything until your password is typed
 

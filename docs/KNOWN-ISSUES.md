@@ -24,7 +24,7 @@
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
 - SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
 - Files through the terminal have been tried with `sz`, `rz`, C-Kermit and G-Kermit in containers, but not with equipment or a serial line.
-- A server may hang up after a few SSH keys. GeekTerm then connects once more without the keys of the agent, so a key far down in a full agent is not found by itself: name it in a credential profile.
+- A server may hang up after a few SSH keys. GeekTerm then connects once more without the keys of the agent, so a key far down in a full agent is not found by itself: choose it in the session or its folder.
 - Xmodem does not send the length of a file, so up to 127 (1K: 1,023) extra characters can follow it. Zmodem does not number its packets; a line that loses whole packets can damage a file without either end seeing it, so compare a checksum after moving firmware. A size that the sender gives is shown but not enforced, so a hostile sender can fill the disk while an accepted transfer runs.
 - Kermit sends one packet at a time, so it is slow over a long distance. It does not go on with a file that was cut short, does not control a Kermit server, and does not notice by itself that the other end has started. Dates of files are taken in the time zone of each end.
 - A Kermit at the other end that does not understand attributes must be told itself that a file is not text (`SET FILE TYPE BINARY`), or it may change it.
@@ -46,7 +46,9 @@
 - Equipment that needs `enable` or another step after the login can only be read by the clock if automatic login of the session does that step.
 - Host keys whose names are scrambled (`HashKnownHosts`), patterns and certificate authorities are not imported. Names for other servers on the same line are.
 - After Xmodem and Ymodem, GeekTerm may say that the end was not confirmed although the file is whole. `rz` sometimes leaves before its last answer arrives.
-- A scheduled reading that fails, for example since a VPN is not connected, is not tried again until the next time.
+- A scheduled reading tries again only what did not answer before the login, up to five times. What fails in another way waits for the next time. The new attempts are forgotten when GeekTerm is closed, locked, or the reading is stopped; what was found out until then is kept.
+- NetBox: a session is matched by the address of the device in NetBox, so if the server gets another name, its devices are listed as new. A name in the filter that NetBox does not know is ignored by NetBox, which then gives more than expected. Only the primary address is used, and at most 20,000 devices. Nothing is fetched by the clock.
+- An SSH key in the agent on Windows can be chosen, but has not been tried there. A key that was chosen for a session is not shown by name if the agent is not running, only by its fingerprint.
 - A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.

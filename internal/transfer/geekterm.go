@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
@@ -123,6 +124,8 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, pr
 	}
 	for _, s := range all {
 		x := fileSession{Session: *s, HadProxyCommand: s.Settings.ProxyCommand != "", HadLoginSteps: len(s.Settings.LoginSteps) > 0}
+		x.Meta = maps.Clone(x.Meta) // the store has the same map
+		delete(x.Meta, sessions.InventoryField)
 		x.fileLogin = logins(&x.Settings)
 		x.Settings.ProxyCommand, x.Settings.LoginSteps = "", nil
 		out.Sessions = append(out.Sessions, x)

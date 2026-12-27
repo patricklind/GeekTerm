@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An SSH key of its own for a session or a folder: a file, or one key in the SSH agent or in 1Password's. Only that key is offered, so a server does not hang up after too many.
+- A scheduled reading tries again by itself when equipment does not answer, as often and with as long between as you choose. A login that was refused is never repeated.
+- Sessions from NetBox, under File > Get Equipment from NetBox: GeekTerm fetches the list, shows what is new and what has another address, and saves what you tick, in a folder for each site or role. It only reads, and only when you ask it to.
 - Sessions that open and connect by themselves each time GeekTerm starts, in the order you choose, besides the tabs that come back. Choose them with a right click on a session, or under Settings > General.
 - Files with Kermit, in both directions, for equipment that has nothing newer, and a slower kind for lines that only carry seven bits.
 - The language follows the computer: Danish or English, whichever comes first in its list, and otherwise English. A language that was chosen before is kept.

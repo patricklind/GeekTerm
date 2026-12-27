@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 50 done, 34 partly, 26 not started, of 110.
+Status: 51 done, 34 partly, 26 not started, of 111.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -25,6 +25,7 @@ Status: 50 done, 34 partly, 26 not started, of 110.
 |  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
 |  | DSA keys | No | Broken algorithm; decision pending | 7 |
 |  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
+|  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then | 3 |
 |  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
@@ -119,6 +120,10 @@ Status: 50 done, 34 partly, 26 not started, of 110.
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | No | Must be opt-in | 8 |
 
+## Beyond the list
+
+Sessions from the equipment in NetBox, which is only read: done, tried against NetBox 4.7.8.
+
 ## Also planned
 
-NetBox and LibreNMS inventory (read-only), vendor profiles, configuration comparison and optional AI that is off by default. None of it is started.
+LibreNMS inventory (read-only), vendor profiles and optional AI that is off by default. None of it is started.

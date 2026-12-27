@@ -14,6 +14,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/keys"
+	"github.com/geekterm/geekterm/internal/terminal"
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/crypto/ssh"
@@ -81,6 +82,16 @@ func (s *KeyService) List() ([]keys.Info, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
+}
+
+// InAgent lists the keys in an agent, "system" or "1password", so that one
+// can be chosen for a session.
+func (s *KeyService) InAgent(ctx context.Context, socket string) ([]connection.AgentKey, error) {
+	list, err := connection.AgentKeys(ctx, socket)
+	for i := range list {
+		list[i].Comment = terminal.Printable(list[i].Comment)
+	}
+	return list, err
 }
 
 // Open lets the user choose a key file. It returns nil when cancelled.

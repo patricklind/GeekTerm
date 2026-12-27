@@ -105,6 +105,7 @@ func main() {
 	d.app.RegisterService(application.NewService(d.tftp))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
+	d.app.RegisterService(application.NewService(app.NewInventoryService(core)))
 	d.app.RegisterService(application.NewService(app.NewConfigService(core)))
 	d.app.RegisterService(application.NewService(app.NewWorkspaceService(d.workspace)))
 	d.app.HandleStream("terminal", d.terminal)

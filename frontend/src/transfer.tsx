@@ -38,7 +38,7 @@ function Notes({ list }: { list: Left[] }) {
 
 export function ImportDialog({ v, onClose, done }: { v: Preview; onClose: () => void; done: (n: number) => void }) {
   const [folder, setFolder] = useState(v.name), [skip, setSkip] = useState(v.existing > 0);
-  const [profiles, setProfiles] = useState(false), [keys, setKeys] = useState(true), [columns, setColumns] = useState(false);
+  const [profiles, setProfiles] = useState(false), [keys, setKeys] = useState(v.source !== "geekterm"), [columns, setColumns] = useState(false);
   const along = v.left.filter((l) => comesAlong.has(l.what)), out = v.left.filter((l) => !comesAlong.has(l.what));
   return (
     <Modal title={t("Import sessions")} submit={t("Import")} disabled={!folder.trim()} onClose={onClose} wide
@@ -46,7 +46,7 @@ export function ImportDialog({ v, onClose, done }: { v: Preview; onClose: () => 
       <p>{t("Found: {n} sessions and {m} folders.", { n: v.sessions, m: v.folders })} {t("They get a folder of their own. Nothing you have is changed.")}</p>
       <Row label={t("New folder")}><input value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} /></Row>
       {v.existing > 0 && <Row label={t("Skip known sessions")} hint={t("{n} have the same name, protocol and host as one you have.", { n: v.existing })}><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} /></Row>}
-      {v.keys.length > 0 && <Row label={t("Create credential profiles")} hint={`${t("For these keys and agents:")} ${v.keys.join(", ")}`}><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} /></Row>}
+      {v.keys.length > 0 && <Row label={v.source === "geekterm" ? t("Use the SSH keys the file names") : t("Create credential profiles")} hint={`${v.source === "geekterm" ? t("The hosts in the file will be offered these keys of yours:") : t("For these keys and agents:")} ${v.keys.join(", ")}`}><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} /></Row>}
       {v.profiles.length > 0 && <Row label={t("Use my credential profiles")} hint={`${t("The hosts in the file will be sent your logins. Only do this with a file you trust.")} ${v.profiles.join(", ")}`}><input type="checkbox" checked={profiles} onChange={(e) => setProfiles(e.target.checked)} /></Row>}
       {v.columns.length > 0 && <Row label={t("Keep other columns")} hint={`${t("Only if none of them hold passwords. They are saved as plain text:")} ${v.columns.join(", ")}`}><input type="checkbox" checked={columns} onChange={(e) => setColumns(e.target.checked)} /></Row>}
       {along.length > 0 && <><h3>{t("Worth knowing")}</h3><Notes list={along} /></>}

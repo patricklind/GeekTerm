@@ -46,6 +46,8 @@ type Schedule struct {
 	Folder   string   `json:"folder"`   // "" is all sessions
 	Sessions []string `json:"sessions"` // when not Whole
 	Since    int64    `json:"since"`    // times before this do not count
+	Tries    int      `json:"tries"`    // how often to try again what did not answer
+	Wait     int      `json:"wait"`     // minutes before each of them
 }
 
 // ScheduleResult is how it went with one session.
@@ -54,6 +56,7 @@ type ScheduleResult struct {
 	Name    string `json:"name"`
 	State   string `json:"state"` // first, changed, same, failed
 	Error   string `json:"error"`
+	Away    bool   `json:"away"` // it did not answer, which may be different later
 }
 
 // ScheduleRun is the last time a schedule was due.
@@ -75,12 +78,15 @@ type ScheduleState struct {
 	Running bool              `json:"running"`
 	Done    int               `json:"done"`
 	Total   int               `json:"total"`
+	Again   int64             `json:"again"` // it waits until then to try some once more
 	Last    *ScheduleRun      `json:"last"`
 }
 
 type progress struct {
 	cancel      context.CancelCauseFunc
 	done, total int
+	again       int64
+	partly      bool // it tries some once more, or waits to: another run may take over
 }
 
 type schedules struct {
@@ -91,11 +97,13 @@ type schedules struct {
 	cancel context.CancelFunc
 	all    sync.WaitGroup
 	slots  chan struct{} // one for each connection
+	minute time.Duration // shorter in tests
 }
 
 func (p *schedules) start(c *Core) {
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.runs, p.slots = map[string]*progress{}, make(chan struct{}, atOnce)
+	p.minute = time.Minute
 	p.all.Go(func() {
 		tick := time.NewTicker(lookEach)
 		defer tick.Stop()
@@ -166,6 +174,12 @@ func (x *Schedule) check() error {
 	if x.Days[0] < 0 || x.Days[len(x.Days)-1] > 6 {
 		return errors.New("the day is not valid")
 	}
+	if x.Tries < 0 || x.Tries > 5 || x.Tries > 0 && (x.Wait < 1 || x.Wait > 120) {
+		return errors.New("it can try again up to 5 times, with 1 to 120 minutes between")
+	}
+	if x.Tries == 0 {
+		x.Wait = 0
+	}
 	if x.Whole {
 		x.Sessions = []string{}
 		return nil
@@ -233,10 +247,18 @@ func (c *Core) lookAtSchedules(now time.Time) {
 		if last != nil && last.Slot >= slot.Unix() && last.Slot <= now.Unix() {
 			continue
 		}
+		missed := !x.Late && now.Sub(slot) > onTime
 		c.plans.mu.Lock()
-		busy := c.plans.runs[x.ID] != nil
+		r := c.plans.runs[x.ID]
+		busy, over := r != nil, r != nil && r.partly && !missed
+		if over { // only for some: the new time takes over, at the next look
+			r.cancel(errStoppedRun)
+		}
 		c.plans.mu.Unlock()
-		if busy { // the user started it, and that will do
+		if over {
+			continue
+		}
+		if busy { // one that has just read them all will do, and nothing takes the place of a missed one
 			c.desk.Lock()
 			_ = c.changeRuns(ctx, func(all map[string]ScheduleRun) {
 				if r, ok := all[x.ID]; ok {
@@ -247,7 +269,7 @@ func (c *Core) lookAtSchedules(now time.Time) {
 			c.desk.Unlock()
 			continue
 		}
-		if !x.Late && now.Sub(slot) > onTime {
+		if missed {
 			_ = c.keepRun(ctx, x.ID, ScheduleRun{Due: slot.Unix(), Slot: slot.Unix(), Missed: true, Results: []ScheduleResult{}})
 			changed(schedulesKey)
 			continue
@@ -280,7 +302,7 @@ func (c *Core) keepRun(ctx context.Context, id string, r ScheduleRun) error {
 	c.desk.Lock()
 	defer c.desk.Unlock()
 	return c.changeRuns(ctx, func(all map[string]ScheduleRun) {
-		if r.Slot == 0 { // started by the user: the next time still counts
+		if was := all[id]; r.Slot == 0 || was.Started == r.Started && was.Slot > r.Slot { // started by the user: the next time still counts
 			r.Slot = all[id].Slot
 		}
 		all[id] = r
@@ -393,17 +415,56 @@ func (c *Core) runSchedule(x Schedule, slot int64, now time.Time) error {
 		p.mu.Unlock()
 		changed(schedulesKey)
 		run.Results = make([]ScheduleResult, len(list))
-		var each sync.WaitGroup
-		for i, s := range list {
-			each.Go(func() {
-				run.Results[i] = c.takeAlone(ctx, s)
-				p.mu.Lock()
-				at.done++
-				p.mu.Unlock()
-				changed(schedulesKey)
+		pass := func(which []int, keep func(i int, r ScheduleResult)) {
+			var each sync.WaitGroup
+			for _, i := range which {
+				each.Go(func() {
+					keep(i, c.takeAlone(ctx, list[i]))
+					p.mu.Lock()
+					at.done++
+					p.mu.Unlock()
+					changed(schedulesKey)
+				})
+			}
+			each.Wait()
+		}
+		all := make([]int, len(list))
+		for i := range all {
+			all[i] = i
+		}
+		pass(all, func(i int, r ScheduleResult) { run.Results[i] = r })
+		for range x.Tries {
+			var left []int
+			for i, r := range run.Results {
+				if r.Away {
+					left = append(left, i)
+				}
+			}
+			if len(left) == 0 || ctx.Err() != nil {
+				break
+			}
+			// What is known now is kept, whatever happens while it waits.
+			run.Ended = wall().Unix()
+			_ = c.keepRun(ctx, x.ID, run)
+			wait := time.Duration(x.Wait) * p.minute
+			p.mu.Lock()
+			at.partly, at.again, at.done, at.total = true, wall().Add(wait).Unix(), 0, len(left)
+			p.mu.Unlock()
+			changed(schedulesKey)
+			ok := pause(ctx, wait)
+			p.mu.Lock()
+			at.again = 0
+			p.mu.Unlock()
+			if !ok {
+				break
+			}
+			changed(schedulesKey)
+			pass(left, func(i int, r ScheduleResult) {
+				if ctx.Err() == nil || r.State != "failed" { // stopped: the first answer is the better one
+					run.Results[i] = r
+				}
 			})
 		}
-		each.Wait()
 		p.mu.Lock()
 		closing := p.shut
 		p.mu.Unlock()
@@ -420,6 +481,26 @@ func (c *Core) runSchedule(x Schedule, slot int64, now time.Time) error {
 		}
 	})
 	return nil
+}
+
+// pause waits by the clock on the wall, which also runs while the computer
+// sleeps. It reports whether to go on.
+func pause(ctx context.Context, wait time.Duration) bool {
+	began, until := time.Now(), wall().Add(wait)
+	tick := time.NewTicker(min(lookEach, max(wait/4, time.Millisecond)))
+	defer tick.Stop()
+	var asleep napper
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+			// The second is for a clock that was set back.
+			if now := wall(); !asleep.just(now) && (!now.Before(until) || time.Since(began) >= wait) {
+				return ctx.Err() == nil
+			}
+		}
+	}
 }
 
 // ScheduleEnd is told to the windows when a schedule has run.
@@ -482,7 +563,7 @@ func (c *Core) takeAlone(ctx context.Context, s sessions.Item) (out ScheduleResu
 		}
 	}
 	if err != nil {
-		out.State, out.Error = "failed", terminal.Printable(err.Error())
+		out.State, out.Error, out.Away = "failed", terminal.Printable(err.Error()), terminal.Away(err)
 	}
 	return out
 }
@@ -499,6 +580,13 @@ func (s *ConfigService) Schedules(ctx context.Context) ([]ScheduleState, error) 
 	if err != nil {
 		return nil, err
 	}
+	// First how far they are: a result is saved before that changes.
+	s.c.plans.mu.Lock()
+	far := map[string]progress{}
+	for id, p := range s.c.plans.runs {
+		far[id] = *p
+	}
+	s.c.plans.mu.Unlock()
 	runs, err := s.c.readRuns(ctx)
 	if err != nil {
 		return nil, err
@@ -514,11 +602,9 @@ func (s *ConfigService) Schedules(ctx context.Context) ([]ScheduleState, error) 
 		if r, ok := runs[x.ID]; ok {
 			st.Last = &r
 		}
-		s.c.plans.mu.Lock()
-		if p := s.c.plans.runs[x.ID]; p != nil {
-			st.Running, st.Done, st.Total = true, p.done, p.total
+		if p, ok := far[x.ID]; ok {
+			st.Running, st.Done, st.Total, st.Again = true, p.done, p.total, p.again
 		}
-		s.c.plans.mu.Unlock()
 		out = append(out, st)
 	}
 	return out, nil
@@ -526,11 +612,18 @@ func (s *ConfigService) Schedules(ctx context.Context) ([]ScheduleState, error) 
 
 // SaveSchedule saves x. before is what the user began with, so that a change
 // in another window is not lost.
-func (s *ConfigService) SaveSchedule(ctx context.Context, x, before Schedule) error {
+func (s *ConfigService) SaveSchedule(ctx context.Context, x, before Schedule) (err error) {
 	if err := x.check(); err != nil {
 		return err
 	}
 	c := s.c
+	defer func() { // after the lists are unlocked: a run that starts takes them in the other order
+		c.plans.mu.Lock()
+		defer c.plans.mu.Unlock()
+		if p := c.plans.runs[x.ID]; err == nil && p != nil && p.partly {
+			p.cancel(errStoppedRun) // no new attempts at what it was before
+		}
+	}()
 	c.desk.Lock()
 	defer c.desk.Unlock()
 	list, err := repair[Schedule](ctx, c, schedulesKey)
