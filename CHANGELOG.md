@@ -2,6 +2,8 @@
 
 ## Next
 
+- Packages for computers that an IT department manages: `.pkg` for Mac and `.msi` for Windows, Intel/AMD and ARM. They install for everybody and do not update themselves.
+- Fixed: with another character set than UTF-8, a click far to the right or far down in a large window could reach a program with the old mouse protocol as a click somewhere else.
 - The port check and DNS lookup can go through the SSH connection of a terminal, so that you can see what a server behind a jump host reaches. Tick it under Terminal > Network Tools. Ping and traceroute still work from this computer, as SSH carries only TCP.
 - Flow control on serial lines: RTS/CTS or XON/XOFF. XON/XOFF is off while a file is transferred.
 - Character sets for equipment that does not write UTF-8, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. The status bar shows which one is used.

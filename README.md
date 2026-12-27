@@ -50,6 +50,7 @@ You need Go 1.27+, Node 26+ and, on macOS, the Xcode command line tools.
 make deps
 make app      # build/GeekTerm.app for Apple silicon and Intel
 make dmg      # disk image
+make pkg      # disk image, and a package for managed Macs
 make windows  # build/windows/<arch>/GeekTerm.exe, from any system
 make test
 make lab      # tests against real servers in local Docker containers
@@ -57,11 +58,11 @@ make scan     # known vulnerabilities
 make sbom     # lists of components (CycloneDX)
 ```
 
-The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. It is not signed either.
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it. [docs/RELEASING.md](docs/RELEASING.md) has all the steps, also the key that signs updates.
+Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, `.msi` and `.pkg` packages for managed computers, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it. [docs/RELEASING.md](docs/RELEASING.md) has all the steps, also the key that signs updates.
 
 ## 1Password
 

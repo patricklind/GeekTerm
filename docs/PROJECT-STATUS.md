@@ -12,7 +12,7 @@ Updated 2026-12-27, version 0.3.0.
 | 5 | Scripting, automation, file transfer, configuration management | SFTP, which goes on after a lost connection, and SCP built; Xmodem, Ymodem, Zmodem, Kermit and a TFTP server built, not tested with equipment; scripts built, tested with simulated equipment; saved configurations with comparison, search and reading by the clock built, tested with simulated equipment; sending configurations built, tested with simulated equipment and FRRouting |
 | 6 | Plugins, themes, migration, optional AI | Not started |
 | 7 | Remaining features, performance, security testing | Not started |
-| 8 | Signed installers, releases | Unsigned packages; a `v*` tag makes a draft release; done for 0.1.0, whose checksums and Mac signature were checked |
+| 8 | Signed installers, releases | Unsigned packages; a `v*` tag makes a draft release. 0.3.0 was published on 2026-12-27, after its checksums, update signature and Mac signature were checked |
 
 ## Platforms
 

@@ -82,8 +82,8 @@ func (c *Codec) Decode(b []byte) []byte {
 }
 
 // Encode gives b as the other end reads it. A character it does not have
-// becomes a question mark. What is not UTF-8 is a report from the mouse, and
-// goes as it is.
+// becomes a question mark. What is not UTF-8 goes
+// as it is.
 func (c *Codec) Encode(b []byte) []byte {
 	if c == nil || !slices.ContainsFunc(b, func(x byte) bool { return x >= utf8.RuneSelf }) {
 		return b

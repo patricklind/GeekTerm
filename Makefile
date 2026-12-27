@@ -11,7 +11,7 @@ export CGO_LDFLAGS := -mmacosx-version-min=13.0
 
 WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
-.PHONY: all deps notices sbom scan frontend app dmg windows windows-resources icon test test-go test-frontend bench vet lab lab-down
+.PHONY: all deps notices sbom scan frontend app dmg pkg windows windows-resources icon test test-go test-frontend bench vet lab lab-down
 all: app
 
 deps:
@@ -62,6 +62,18 @@ dmg: app
 	ln -sfn /Applications $(STAGE)-dmg/Applications
 	hdiutil create -quiet -ov -volname GeekTerm -srcfolder $(STAGE)-dmg -format UDZO build/GeekTerm-$(VERSION).dmg
 	ditto -c -k --norsrc --noextattr --keepParent $(STAGE)-dmg/GeekTerm.app build/GeekTerm-$(VERSION)-macos.zip
+
+# For work Macs that are managed: it goes in /Applications for everybody. The
+# application may not be moved to where another copy happens to be.
+pkg: dmg
+	rm -rf $(STAGE)-pkg
+	mkdir -p $(STAGE)-pkg/root
+	ditto $(STAGE)/GeekTerm.app $(STAGE)-pkg/root/GeekTerm.app
+	pkgbuild --quiet --analyze --root $(STAGE)-pkg/root $(STAGE)-pkg/parts.plist
+	plutil -replace 0.BundleIsRelocatable -bool NO $(STAGE)-pkg/parts.plist
+	pkgbuild --quiet --root $(STAGE)-pkg/root --component-plist $(STAGE)-pkg/parts.plist --install-location /Applications --identifier io.github.geekterm.desktop --version $(VERSION) $(STAGE)-pkg/GeekTerm.pkg
+	cp LICENSE $(STAGE)-pkg/LICENSE.txt
+	productbuild --quiet --distribution packaging/macos/distribution.xml --resources $(STAGE)-pkg --package-path $(STAGE)-pkg build/GeekTerm-$(VERSION).pkg
 
 # Windows programs for both architectures; they can be built on any system.
 windows: frontend notices windows-resources

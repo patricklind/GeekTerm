@@ -44,11 +44,12 @@ func TestCharset(t *testing.T) {
 	defer c.cancel()
 	c.until(t, "connected", connected)
 	c.typed("å")
+	c.in <- append([]byte{frameRaw}, "\x1b[M \xc3\xa9"...) // a click whose place looks like an é
 	c.in <- append([]byte{framePaste}, "ø日\r"...)
 	c.until(t, "text", func(event) bool { return strings.Contains(c.screen.String(), "blåbær>") })
 	select {
 	case s := <-got:
-		if s != "\xe5\xf8?\r" {
+		if s != "\xe5\x1b[M \xc3\xa9\xf8?\r" {
 			t.Errorf("%q", s)
 		}
 	case <-time.After(10 * time.Second):

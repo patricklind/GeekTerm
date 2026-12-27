@@ -1,0 +1,30 @@
+<!-- For work PCs that are managed: it goes in Program Files for everybody.
+     Build with WiX 5, once for each architecture:
+       wix build -arch x64 -d Version=0.1.0 -d Exe=build\windows\amd64\GeekTerm.exe -o GeekTerm.msi packaging\windows\geekterm.wxs
+     UpgradeCode must never change; it is how a new version finds the old. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="GeekTerm" Manufacturer="GeekTerm contributors" Version="$(Version)" UpgradeCode="B0C1B7E4-6D0B-4B6E-9C53-3B1F0C7A52E9" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="GeekTerm $(Version)"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of GeekTerm is installed already."/>
+    <Launch Condition="Installed OR (VersionNT64 AND WINBUILD &gt;= 17763)" Message="GeekTerm needs 64-bit Windows 10 version 1809 or later."/>
+    <Property Id="WINBUILD" Secure="yes">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw"/>
+    </Property>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="GeekTerm.ico" SourceFile="packaging\windows\GeekTerm.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="GeekTerm.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/patricklind/GeekTerm"/>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="GeekTerm">
+        <Component>
+          <File Id="App" Source="$(Exe)" Name="GeekTerm.exe" KeyPath="yes">
+            <Shortcut Id="Start" Directory="ProgramMenuFolder" Name="GeekTerm" WorkingDirectory="INSTALLFOLDER" Icon="GeekTerm.ico" Advertise="yes"/>
+          </File>
+        </Component>
+        <Component><File Source="LICENSE"/></Component>
+        <Component><File Source="build\THIRD-PARTY-LICENSES.txt"/></Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder"/>
+  </Package>
+</Wix>
