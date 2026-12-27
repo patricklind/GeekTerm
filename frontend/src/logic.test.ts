@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { bytes, joinPath, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -92,4 +92,20 @@ test("file sizes and paths on the server", () => {
   expect([0, 999, 1000, 1536, 10 * 1024, 5 * 1024 ** 3].map(bytes)).toEqual(["0 B", "999 B", "1.0 kB", "1.5 kB", "10 kB", "5.0 GB"]);
   expect([joinPath("/", "a"), joinPath("/a/", "b")]).toEqual(["/a", "/a/b"]);
   expect(["/a/b", "/a", "/", "/a/b/", ""].map(parentPath)).toEqual(["/a", "/", "/", "/a", ""]);
+});
+
+test("keys are named by their place, and typing is left alone", () => {
+  const ev = (code: string, mods = "", graph = false) => ({ code, ctrlKey: mods.includes("c"), altKey: mods.includes("a"), shiftKey: mods.includes("s"), metaKey: mods.includes("m"), isComposing: false, getModifierState: () => graph });
+  expect(keyOf(ev("KeyA", "cs"))).toBe("Ctrl+Shift+KeyA");
+  expect([keyOf(ev("ShiftLeft", "s")), keyOf(ev("Digit2", "ca", true)), keyOf({ ...ev("KeyA"), isComposing: true }), keyOf(ev(""))]).toEqual(["", "", "", ""]);
+  expect(["KeyA", "Shift+KeyA", "Space", "Enter", "Backspace", "Tab", "Shift+Digit1"].some(mappable)).toBe(false);
+  expect(["Ctrl+KeyA", "F5", "Shift+F12", "Numpad1", "NumpadEnter", "Alt+Digit1", "PageUp"].every(mappable)).toBe(true);
+  expect([keyText("Alt+Meta+KeyA", true), keyText("Alt+Digit1", false), keyText("Shift+F5", false)]).toEqual(["Option+Cmd+A", "Alt+1", "Shift+F5"]);
+});
+
+test("texts for mapped keys and marked words", () => {
+  expect(unescape(String.raw`show ver\r\e[A\t\\r\q`)).toBe("show ver\r\x1b[A\t\\r\\q");
+  for (const s of ["Gi1/0/1 (up)", "a.b*c[1]", "$x^|\\{}+?"]) expect(new RegExp(`^${literal(s)}$`).test(s)).toBe(true);
+  expect([matches("SW  lan", "sw1 core.lan"), matches("", "x"), matches("sw2", "sw1")]).toEqual([true, true, false]);
+  expect([layoutSize('{"tabs":[{"layout":{"pane":"a"}}],"panes":{"a":{"spec":{"local":true}}}}'), layoutSize("x")]).toEqual([1, 0]);
 });

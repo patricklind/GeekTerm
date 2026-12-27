@@ -48,6 +48,8 @@ export interface Preferences { theme: "system" | "dark" | "light"; language: "da
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
+export interface NamedLayout { name: string; layout: string }
+export interface KeyMap { key: string; menu: string; text: string }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
 export interface Preview { id: string; source: string; name: string; sessions: number; folders: number; existing: number; profiles: string[]; keys: string[]; columns: string[]; left: Left[] }
 export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
@@ -123,6 +125,13 @@ export const api = {
   savePreferences: (p: Preferences) => y<void>("SavePreferences", p),
   commands: () => y<Command[]>("Commands"),
   saveCommands: (c: Command[]) => y<void>("SaveCommands", c),
+  layouts: () => y<NamedLayout[]>("Layouts"),
+  keepLayout: (l: NamedLayout, replace: boolean) => y<void>("SaveLayout", l, replace),
+  deleteLayout: (name: string) => y<void>("DeleteLayout", name),
+  keys: () => y<KeyMap[]>("Keys"),
+  saveKeys: (l: KeyMap[]) => y<void>("SaveKeys", l),
+  scratchpad: () => y<string>("Scratchpad"),
+  saveScratchpad: (text: string) => y<void>("SaveScratchpad", text),
   serialPorts: () => y<string[]>("SerialPorts"),
   hostKeys: () => y<HostKey[]>("HostKeys"),
   forgetHostKey: (h: string) => y<void>("ForgetHostKey", h),

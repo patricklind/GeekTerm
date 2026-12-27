@@ -33,6 +33,9 @@
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Automatic reconnection
 - [ ] Lower the memory per tab
+- [x] Named layouts, list of open terminals, scratchpad, keys, copy with colours, highlighting of a selection
+- [ ] Keys per session, and keys that run a script or a program
+- [ ] Session lock
 
 ## Phase 3
 

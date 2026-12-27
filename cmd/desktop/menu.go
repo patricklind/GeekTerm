@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "import", "import-openssh", "export":
+	case "new-session", "quick", "local", "credentials", "keys", "hostkeys", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -125,6 +125,7 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Søg i terminal…", "Find in Terminal…", shortcut("Cmd+F", "Ctrl+Shift+F"), send("find"))
 	item(t, "Ryd skærm og historik", "Clear Screen and Scrollback", shortcut("Cmd+Shift+K", "Ctrl+Shift+L"), send("clear"))
 	item(t, "Forbind igen", "Reconnect", shortcut("Cmd+R", "Ctrl+Shift+R"), send("reconnect"))
+	item(t, "Afbryd", "Disconnect", "", send("disconnect"))
 	item(t, "Send Break", "Send Break", "", send("break"))
 	t.AddSeparator()
 	item(t, "Start eller stop log", "Start or Stop Log", shortcut("Cmd+L", "Ctrl+Shift+G"), send("log"))
@@ -134,6 +135,7 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Filer (SFTP og SCP)", "Files (SFTP and SCP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
 	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
+	item(t, "Tastaturgenveje…", "Keys…", "", send("key-map"))
 	item(t, "Fremhævning…", "Highlighting…", "", send("highlight"))
 	t.AddSeparator()
 	item(t, "Del til højre", "Split Right", shortcut("Cmd+D", "Ctrl+Shift+D"), send("split-right"))
@@ -143,6 +145,9 @@ func (d *desktop) menu() *application.Menu {
 	v := m.AddSubmenu(d.tr("Vis", "View"))
 	item(v, "Sessionsliste", "Session List", shortcut("Cmd+B", "Ctrl+Shift+B"), send("sidebar"))
 	item(v, "Søg i sessioner", "Search Sessions", shortcut("Cmd+P", "Ctrl+Shift+P"), send("search"))
+	item(v, "Åbne terminaler…", "Open Terminals…", shortcut("Cmd+Shift+O", "Ctrl+Shift+I"), send("open-list"))
+	item(v, "Opstillinger…", "Layouts…", "", send("layouts"))
+	item(v, "Notesblok", "Scratchpad", "", send("scratchpad"))
 	v.AddSeparator()
 	item(v, "Næste fane", "Next Tab", shortcut("Cmd+Shift+]", "Ctrl+Page Down"), send("next-tab"))
 	item(v, "Forrige fane", "Previous Tab", shortcut("Cmd+Shift+[", "Ctrl+Page Up"), send("prev-tab"))

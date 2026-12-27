@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Layouts, under View: save the tabs and panes of a window under a name, and open them again together, connected or waiting for Enter. Nothing that was typed is kept or repeated.
+- A list of the open terminals, under View, with a filter and a choice of several to connect, disconnect or close at once.
+- Keys, under Terminal: make a key send a text or choose something in the menu.
+- A scratchpad next to the terminal. The selected text or the current line can be pasted in the terminal, with the usual question about several lines. It is stored unprotected, so it is not for passwords.
+- Copy with colours, and highlight a selected text, from the right-click menu.
+- Disconnect without closing the terminal.
 - SSH keys, under File > SSH Keys: make a key, save a copy with another passphrase, convert a PuTTY key (.ppk), add a key to the SSH agent, and put the public key on the server a terminal is connected to. Files are never replaced.
 - PuTTY keys can be used directly in a credential profile.
 - Login with OpenSSH certificates, beside the key or at a path of their own, also when the key is in an agent. An expired one is reported and not used.
