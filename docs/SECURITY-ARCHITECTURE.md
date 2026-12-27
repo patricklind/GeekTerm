@@ -37,7 +37,7 @@ Passwords the user types for a prompt do pass from the interface to the core. St
 - GeekTerm runs the manager's own program and never reads its files. Secrets are not put in arguments, where other users could see them.
 - Bitwarden gets the master password, and later its session key, in the environment of its own process. Programs run by the same user can read that. `bw` offers no input for this that is safer. GeekTerm keeps the session key only, not the master password.
 - KeePassXC gets the password on standard input for every lookup, so GeekTerm must keep it in memory while it is open.
-- What is kept is overwritten and dropped after 15 minutes without use, with **Lock Password Managers**, and on quit. Copies made by Go or the web view on the way cannot be wiped.
+- What is kept is overwritten and dropped after 15 minutes without use, with **Lock and Forget Passwords**, and on quit. Copies made by Go or the web view on the way cannot be wiped.
 - The question for a master password is a kind of its own, sent only by the core. A server can choose the words of a login prompt, but cannot open this dialog. A server can still write lookalike text in the terminal.
 - Vault keeps its own token, normally in `~/.vault-token`. GeekTerm neither reads nor copies it.
 
@@ -55,6 +55,11 @@ The database has file mode 0600 and holds host names, user names, references and
 - The interface runs in the operating system's web view. Its files are bundled and it may load nothing else, but its security depends on the updates of the operating system (WebView2 on Windows).
 - File mode 0600 has no effect on Windows. There the database is protected by the permissions of your user folder.
 - Keychain items on macOS can be read by other software you run, for example through `/usr/bin/security`.
+- A typed password or passphrase is remembered only if you tick it, for that user and server or key file, after a login that worked. It stays in memory, without a time limit, until it is refused, **Lock and Forget Passwords** is chosen, or GeekTerm quits. One-time codes are never offered to be remembered.
+- The interface names key files by an id. It can reach the keys in `~/.ssh` and files chosen in a dialog of the system, and never gets the private part. Passphrases for keys go from the interface to the core once, when they are typed.
+- New keys are saved with access for the owner only. On Windows, Go does not set this: the file gets the permissions of its folder.
+- A PuTTY key file is used only if its checksum is right and its private part belongs to its public part. How much memory and time it may ask for is limited.
+- Putting a key on a server gives whoever has the key access to it. It is done only after a confirmation that names the server, sends only the public part, and is noted in the audit list.
 - Default key files are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.
 - `~/.ssh/known_hosts` is trusted for reading, and never written.
 - No external security review has been made.

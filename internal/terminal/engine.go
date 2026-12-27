@@ -54,6 +54,7 @@ type Engine struct {
 	Sessions *sessions.Store
 	Profiles *credentials.Store
 	Secrets  connection.Resolver
+	Memory   *credentials.Memory
 	HostKeys *security.HostKeys
 	Audit    func(kind, detail string)
 	LogDir   func() string
@@ -130,13 +131,14 @@ type control struct {
 		Port int    `json:"port"`
 		User string `json:"user"`
 	} `json:"quick"`
-	Cols   int      `json:"cols"`
-	Rows   int      `json:"rows"`
-	Bytes  int      `json:"bytes"`
-	ID     int      `json:"id"`
-	OK     bool     `json:"ok"`
-	Values []string `json:"values"`
-	Action string   `json:"action"` // log: on, off, pause, resume
+	Cols     int      `json:"cols"`
+	Rows     int      `json:"rows"`
+	Bytes    int      `json:"bytes"`
+	ID       int      `json:"id"`
+	OK       bool     `json:"ok"`
+	Remember bool     `json:"remember"`
+	Values   []string `json:"values"`
+	Action   string   `json:"action"` // log: on, off, pause, resume
 }
 
 type event struct {
@@ -390,7 +392,7 @@ func (t *term) receive() {
 			t.mu.Lock()
 			if ch := t.replies[c.ID]; ch != nil {
 				delete(t.replies, c.ID)
-				ch <- connection.Answer{OK: c.OK, Values: c.Values}
+				ch <- connection.Answer{OK: c.OK, Values: c.Values, Remember: c.Remember}
 			}
 			t.mu.Unlock()
 		}
@@ -593,7 +595,7 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 	if s.Protocol == sessions.ProtocolLocal {
 		return connection.Local("xterm-256color", t.cols, t.rows)
 	}
-	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: secrets{t}, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
+	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: secrets{t}, UI: t, Memory: t.e.Memory, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	if s.Protocol == sessions.ProtocolSerial {
 		line := connection.Serial{}
 		if s.Settings.Serial != nil {

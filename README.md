@@ -6,7 +6,7 @@ An open source, fully local terminal and session manager for network engineers.
 
 ## What works
 
-- SSH2 with password, key, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
+- SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
 - Telnet and raw TCP, off until you allow them for a session
 - SOCKS and HTTP proxies, or a proxy command
 - Serial console (not tried with real hardware yet)
@@ -66,7 +66,7 @@ GeekTerm uses the programs these come with, and stores only a reference to the e
 | KeePassXC | KeePassXC with `keepassxc-cli` | `keepassxc:///path/file.kdbx?entry=/Group/Entry&field=Password` |
 | HashiCorp Vault | The `vault` CLI, and `vault login` in a terminal | `vault://server:8200/mount/path#field` |
 
-Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes after the last use; **File > Lock Password Managers** closes it at once. These have been tested with simulated programs, not yet with real accounts.
+Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes after the last use; **File > Lock and Forget Passwords** closes it at once. These have been tested with simulated programs, not yet with real accounts.
 
 ## Documentation
 

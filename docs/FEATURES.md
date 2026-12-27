@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 34 done, 29 partly, 44 not started, of 107.
+Status: 38 done, 31 partly, 38 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -24,16 +24,16 @@ Status: 34 done, 29 partly, 44 not started, of 107.
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
 |  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
 |  | DSA keys | No | Broken algorithm; decision pending | 7 |
-|  | PuTTY PPK keys | No |  | 3 |
-|  | OpenSSH certificates | No | Includes a separate path for certificate and key, as Teleport needs | 3 |
+|  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
+|  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
 |  | Agent login | Partly | Windows agent written, never run | 1–3 |
 |  | Agent forwarding | Partly | No test of its own | 1 |
-|  | Preload keys in the agent | No |  | 3 |
-|  | Generate and convert keys | No |  | 3 |
-|  | Public Key Assistant (upload a key to a server) | No |  | 3 |
-|  | Remember a typed password while the application runs | No |  | 3 |
+|  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
+|  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
+|  | Public Key Assistant (upload a key to a server) | Done | Servers with a Unix shell and `~/.ssh/authorized_keys` | 3 |
+|  | Remember a typed password while the application runs | Done | In memory, if you tick it, and only after a login that worked | 3 |
 | SSH | Modern ciphers and key exchange | Partly | What Go's SSH library offers; group15 and group17 are not among them | 1, 7 |
 |  | Legacy algorithms per session | Done | Off by default | 1 |
 |  | Host key verification | Done |  | 1 |

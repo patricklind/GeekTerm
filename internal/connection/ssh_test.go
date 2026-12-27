@@ -136,7 +136,7 @@ func TestStoredPasswordShellResizeExit(t *testing.T) {
 
 func TestWrongStoredPasswordFallsBackToPrompt(t *testing.T) {
 	s := testssh.Start(t, testssh.Options{Password: "other"})
-	d, u := dialer(t, func(q Question) Answer { return Answer{true, []string{"other"}} })
+	d, u := dialer(t, func(q Question) Answer { return Answer{OK: true, Values: []string{"other"}} })
 	c, err := d.SSH(ctxT(t), []Target{target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})}, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestChangedHostKey(t *testing.T) {
 	if q.Kind != "hostkey-changed" || len(q.Recorded) != 1 || !strings.Contains(q.Recorded[0], ssh.FingerprintSHA256(s.Key.PublicKey())) || !strings.Contains(q.Fingerprint, ssh.FingerprintSHA256(s2.Key.PublicKey())) {
 		t.Fatalf("%+v", q)
 	}
-	reply = func(q Question) Answer { return Answer{true, []string{s.Addr}} }
+	reply = func(q Question) Answer { return Answer{OK: true, Values: []string{s.Addr}} }
 	if c, err = d.SSH(ctxT(t), tg, "xterm", 80, 24); err != nil {
 		t.Fatal(err)
 	}

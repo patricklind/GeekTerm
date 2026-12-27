@@ -26,6 +26,8 @@ export interface Settings {
   remoteCommand?: string;
   loginSteps?: LoginStep[];
 }
+/** An SSH key file, named by id: the interface never chooses a path itself. */
+export interface KeyInfo { id: string; path: string; type: string; fingerprint: string; comment: string; public: string; encrypted: boolean; putty: boolean; cert: string }
 export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
@@ -38,7 +40,7 @@ export interface Effective extends Required<Omit<Settings, "forwards" | "serial"
 export interface Tree { folders: Folder[]; rootCount: number; favorites: Item[]; recent: Item[] }
 export interface Profile {
   id: string; name: string; username: string; usernameRef: string; passwordRef: string; otpRef: string;
-  keyPath: string; passphraseRef: string; agentSocket: string;
+  keyPath: string; certPath?: string; passphraseRef: string; agentSocket: string;
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
@@ -62,6 +64,7 @@ const c = bind("CredentialService");
 const y = bind("SystemService");
 const w = bind("WorkspaceService");
 const f = bind("FileService");
+const k = bind("KeyService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -85,6 +88,12 @@ export const api = {
   saveProfile: (p: Profile) => c<Profile>("Save", p),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
+  sshKeys: () => k<KeyInfo[]>("List"),
+  openKey: () => k<KeyInfo | null>("Open"),
+  makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),
+  convertKey: (id: string, pass: string, comment: string, newPass: string) => k<KeyInfo | null>("Convert", id, pass, comment, newPass),
+  keyToAgent: (id: string, pass: string, hours: number) => k<void>("AddToAgent", id, pass, hours),
+  installKey: (id: string, term: string) => k<boolean>("Install", id, term),
   secretSearch: (scheme: string, place: string, q: string) => c<OPEntry[]>("Search", scheme, place, q),
   secretFields: (scheme: string, place: string, id: string) => c<OPField[]>("Fields", scheme, place, id),
   unlock: (scheme: string, place: string, password: string) => c<void>("Unlock", scheme, place, password),

@@ -91,6 +91,7 @@ func main() {
 	d.app.RegisterService(application.NewService(d.system))
 	d.workspace = app.NewWorkspace(context.Background(), core)
 	d.app.RegisterService(application.NewService(app.NewFileService(core)))
+	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewWorkspaceService(d.workspace)))
 	d.app.HandleStream("terminal", d.terminal)
 	d.app.Event.On("changed", func(e *application.CustomEvent) {
