@@ -7,6 +7,11 @@
 - The Windows program has only been started by the build server. The local shell, the SSH agent and the dialogs have not been tried there. Its packages are not signed, so Windows will warn about them.
 - The macOS build is not notarized.
 - macOS pauses drawing in windows that are fully covered; the terminal catches up when it becomes visible.
+- 1Password, Bitwarden, KeePassXC and Vault have been tried with simulated command line programs only, never with a real account or database.
+- When GeekTerm unlocks Bitwarden, a `bw` session that was open in another terminal is locked, and the other way round. This is how `bw` works. GeekTerm then asks again.
+- `bw` reads its own copy of the vault. Run `bw sync` after a change made elsewhere.
+- KeePassXC entries are found by their path, so a reference stops working when the entry is moved or renamed, and entries with `/` in the name cannot be used. YubiKey is not supported.
+- Vault references must be typed, and only `https` servers with a key/value engine are supported.
 - Windows Credential Manager holds at most 2,560 bytes per entry; a longer password fails there.
 - Replacing a file on a server writes straight into it, so an interrupted upload leaves it incomplete. Transfers cannot be resumed, and stop when the terminal is closed.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.

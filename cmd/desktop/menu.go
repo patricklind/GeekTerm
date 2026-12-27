@@ -83,6 +83,7 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow("") })
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
+	item(f, "Lås adgangskodeprogrammer", "Lock Password Managers", "", d.core.Secrets.Lock)
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
 	f.AddSeparator()
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))

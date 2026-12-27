@@ -40,7 +40,7 @@ func (r *Registry) find(ref string) (Provider, error) {
 	if p := r.byScheme[scheme]; ok && p != nil {
 		return p, nil
 	}
-	return nil, errors.New("not a supported secret reference (expected op:// or keychain://)")
+	return nil, errors.New("not a supported secret reference (expected op://, bw://, keepassxc://, vault:// or keychain://)")
 }
 
 func (r *Registry) Validate(ref string) error {
@@ -60,6 +60,48 @@ func (r *Registry) Resolve(ctx context.Context, ref string) (*Secret, error) {
 		return nil, err
 	}
 	return p.Resolve(ctx, ref)
+}
+
+// Browser is a password manager that can list what it has. place is where to
+// look, for those that have more than one.
+type Browser interface {
+	Provider
+	Search(ctx context.Context, place, q string) ([]OPEntry, error)
+	Fields(ctx context.Context, place, id string) ([]OPField, error)
+}
+
+func (r *Registry) Browser(scheme string) (Browser, error) {
+	if b, ok := r.byScheme[scheme].(Browser); ok {
+		return b, nil
+	}
+	return nil, errors.New("this password manager has no list")
+}
+
+// Unlock opens a password manager with what the user typed.
+func (r *Registry) Unlock(ctx context.Context, scheme, place string, pw *Secret) error {
+	defer pw.Wipe()
+	b, err := r.Browser(scheme)
+	if err != nil {
+		return err
+	}
+	first := true
+	_, err = b.Search(WithAsk(ctx, func(_ context.Context, u Unlock) (*Secret, error) {
+		if !first {
+			return nil, errors.New(u.Detail)
+		}
+		first = false
+		return NewSecret(bytes.Clone(pw.Bytes())), nil
+	}), place, "")
+	return err
+}
+
+// Lock forgets everything that opens a password manager.
+func (r *Registry) Lock() {
+	for _, p := range r.byScheme {
+		if l, ok := p.(interface{ Lock() }); ok {
+			l.Lock()
+		}
+	}
 }
 
 // ---- operating system credential store ----

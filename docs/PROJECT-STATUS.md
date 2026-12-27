@@ -7,7 +7,7 @@ Updated 2026-12-27, version 0.1.0.
 | 0 | Research, feature list, technology check, security design | Done |
 | 1 | Desktop application, terminal, SSH, database, session manager | Working on macOS; on Windows it starts, but only the build server has run it; remaining items in the tracker |
 | 2 | Telnet, serial, proxies, highlighting, logging, commands, layouts | Telnet, raw TCP, serial (no hardware test yet), proxies, highlighting, commands, restored layouts, reconnection, import and export, automatic login, opening from the command line built; the rest not started |
-| 3 | Credential providers | 1Password, keychain and agent built; the rest not started |
+| 3 | Credential providers | 1Password, Bitwarden, KeePassXC, HashiCorp Vault, keychain and agent built. The password managers are tested with simulated CLIs only |
 | 4 | Vendor profiles, multi-session, NetBox, LibreNMS, network tools | Not started |
 | 5 | Scripting, automation, file transfer, configuration management | SFTP and SCP built; the rest not started |
 | 6 | Plugins, themes, migration, optional AI | Not started |

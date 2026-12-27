@@ -40,4 +40,6 @@
 - [x] System keychain
 - [x] SSH agent selection
 - [ ] Try 1Password with a real account
-- [ ] Bitwarden, KeePassXC and others
+- [x] Bitwarden, KeePassXC and HashiCorp Vault through their own CLIs, with a question to unlock and a lock that closes by itself
+- [ ] Try Bitwarden, KeePassXC and Vault with real accounts and databases
+- [ ] Other password managers

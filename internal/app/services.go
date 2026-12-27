@@ -35,6 +35,7 @@ type Core struct {
 	Sessions *sessions.Store
 	Profiles *credentials.Store
 	OP       credentials.OnePassword
+	Secrets  *credentials.Registry
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
 	Files    *files.Manager
@@ -68,12 +69,12 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 		return nil, err
 	}
 	op := credentials.OnePassword{}
-	reg := credentials.NewRegistry(op, credentials.Keychain{})
+	reg := credentials.NewRegistry(op, credentials.Keychain{}, credentials.NewBitwarden(""), credentials.NewKeePassXC(""), credentials.Vault{})
 	hk := &security.HostKeys{Path: filepath.Join(dir, "known_hosts")}
 	if home, err := os.UserHomeDir(); err == nil {
 		hk.ReadOnly = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, HostKeys: hk, Dir: dir}
+	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, HostKeys: hk, Dir: dir}
 	c.Engine = &terminal.Engine{
 		Sessions: st, Profiles: c.Profiles, Secrets: reg, HostKeys: hk,
 		Audit:  func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
@@ -90,6 +91,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 
 func (c *Core) Close() error {
 	c.Engine.Close(2 * time.Second)
+	c.Secrets.Lock()
 	return c.DB.Close()
 }
 
@@ -267,6 +269,53 @@ func (s *CredentialService) OPItems(ctx context.Context, vault string) ([]creden
 
 func (s *CredentialService) OPFields(ctx context.Context, vault, item string) ([]credentials.OPField, error) {
 	return s.c.OP.Fields(ctx, vault, item)
+}
+
+// Search lists what a password manager has. It fails with ErrLocked until
+// Unlock is called.
+func (s *CredentialService) Search(ctx context.Context, scheme, place, q string) ([]credentials.OPEntry, error) {
+	b, err := s.c.Secrets.Browser(scheme)
+	if err != nil {
+		return nil, err
+	}
+	return b.Search(ctx, place, q)
+}
+
+func (s *CredentialService) Fields(ctx context.Context, scheme, place, id string) ([]credentials.OPField, error) {
+	b, err := s.c.Secrets.Browser(scheme)
+	if err != nil {
+		return nil, err
+	}
+	return b.Fields(ctx, place, id)
+}
+
+func (s *CredentialService) Unlock(ctx context.Context, scheme, place, password string) error {
+	if len(password) > 4096 {
+		return errors.New("the secret is empty or too long")
+	}
+	return s.c.Secrets.Unlock(ctx, scheme, place, credentials.NewSecret([]byte(password)))
+}
+
+// PickKeePass lets the user choose a database, or a key file for the one in
+// place. It returns where to look, for Search.
+func (s *CredentialService) PickKeePass(place string, key bool) (string, error) {
+	k := &credentials.KeePassXC{}
+	if !key {
+		p, err := application.Get().Dialog.OpenFile().SetTitle("KeePassXC").AddFilter("KeePass (*.kdbx)", "*.kdbx").PromptForSingleSelection()
+		if err != nil || p == "" {
+			return "", err
+		}
+		return k.Place(p, "")
+	}
+	db, err := k.Database(place)
+	if err != nil {
+		return "", err
+	}
+	p, err := application.Get().Dialog.OpenFile().SetTitle("Key file").PromptForSingleSelection()
+	if err != nil || p == "" {
+		return "", err
+	}
+	return k.Place(db, p)
 }
 
 // ---- system ----
