@@ -27,7 +27,7 @@ type LoginStep struct {
 const maxLoginSteps = 20
 
 // AsksSecret matches a line that asks for a password or a code.
-var AsksSecret = regexp.MustCompile(`(?i)(pass(word|wd|phrase|code)|adgangskode|kodeord|kennwort|\bpin\b|secret|token|verification code|\botp\b).*[:?>]?\s*$`)
+var AsksSecret = regexp.MustCompile(`(?i)(pass(word|wort|wd|phrase|code)|adgangskode|kodeord|kennwort|contraseña|mot de passe|\bpin\b|secret|token|verification code|\botp\b).*[:?>]?\s*$`)
 
 func (s *LoginStep) validate() error {
 	if err := cleanText("login step", s.Wait, 256); err != nil {

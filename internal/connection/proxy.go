@@ -66,7 +66,7 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 			err = errTimeout
 		}
 		if err != nil {
-			err = early{err}
+			err = early{explain(addr, err)}
 		}
 	}
 	if ctx.Err() != nil {
@@ -74,6 +74,10 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 			nc.Close()
 		}
 		return nil, ctx.Err()
+	}
+	var why reason // names the address itself
+	if errors.As(err, &why) {
+		return nil, err
 	}
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", addr, err)

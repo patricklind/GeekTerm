@@ -9,6 +9,7 @@ require (
 	github.com/wailsapp/wails/v3 v3.2.0
 	github.com/zalando/go-keyring v0.2.9
 	go.bug.st/serial v1.8.0
+	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0

@@ -23,6 +23,7 @@ type chunk struct {
 	b     []byte
 	paste bool
 	wipe  bool // may be a secret; cleared when it has been sent
+	tap   *Tap // the script it comes from
 }
 
 // watch follows the last line of the output.
@@ -43,7 +44,7 @@ func (w *watch) see(b []byte) {
 	}
 }
 
-var escapes = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\)?|[@-Z\\\\^_=>()][0-9A-B]?)")
+var escapes = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b\r\n]*(\x07|\x1b\\\\)?|[@-Z\\\\^_=>()][0-9A-B]?)")
 
 // text is the line as a person sees it.
 func (w *watch) text() string {
@@ -65,6 +66,10 @@ func (t *term) typed(b []byte) {
 		t.auto.on = false
 		t.auto.cancel() // the user has taken over
 		go t.Notice("The automatic login stopped because you typed")
+	}
+	if t.tap != nil {
+		t.tap.cancel(ErrTaken)
+		t.tap.drop()
 	}
 	t.lastInput = time.Now()
 	for _, c := range b {
@@ -88,6 +93,9 @@ func (t *term) pace(conn connection.Conn, b []byte) bool {
 	t.mu.Lock()
 	t.pasting, t.stopPaste = true, make(chan struct{})
 	stop := t.stopPaste
+	if t.sending != nil && t.sending.dropped {
+		close(stop)
+	}
 	t.mu.Unlock()
 	defer func() {
 		t.mu.Lock()
@@ -204,7 +212,7 @@ func (t *term) antiIdle(sec int, text string) {
 		wait := every - time.Since(t.lastInput)
 		if wait <= 0 {
 			wait = every
-			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on) && !sessions.AsksSecret.MatchString(t.out.text()) {
+			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on) && t.tap == nil && !sessions.AsksSecret.MatchString(t.out.text()) {
 				t.input = append(t.input, chunk{b: keys})
 				t.inputSize += len(keys)
 				t.cond.Broadcast()

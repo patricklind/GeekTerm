@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -43,7 +44,11 @@ var ErrLocked = errors.New("the password manager is locked")
 var ErrCancelled = errors.New("authentication cancelled")
 
 // openFor is how long a password manager stays open without being used.
-const openFor = 15 * time.Minute
+var openFor atomic.Int64
+
+func init() { SetOpenFor(15 * time.Minute) }
+
+func SetOpenFor(d time.Duration) { openFor.Store(int64(d)) }
 
 // box keeps what opens a password manager, in memory only.
 type box struct {
@@ -53,11 +58,11 @@ type box struct {
 	timer  *time.Timer
 	opened chan struct{} // closed when key is set
 	busy   chan struct{} // one attempt at a time
-	keep   time.Duration
+	keep   time.Duration // instead of openFor, for tests
 }
 
 func newBox() *box {
-	return &box{opened: make(chan struct{}), busy: make(chan struct{}, 1), keep: openFor}
+	return &box{opened: make(chan struct{}), busy: make(chan struct{}, 1)}
 }
 
 // get returns a copy, or nil when it is locked.
@@ -65,7 +70,7 @@ func (b *box) get() []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	// By the clock on the wall: a timer stands still while the computer sleeps.
-	if b.key != nil && time.Now().Round(0).Sub(b.used) > b.keep {
+	if b.key != nil && b.left() <= 0 {
 		b.drop()
 	}
 	if b.key == nil {
@@ -80,7 +85,33 @@ func (b *box) touch() {
 	if b.timer != nil {
 		b.timer.Stop()
 	}
-	b.timer = time.AfterFunc(b.keep, func() { b.get() })
+	b.watch()
+}
+
+// left is measured by the clock on the wall.
+func (b *box) left() time.Duration {
+	keep := b.keep
+	if keep == 0 {
+		keep = time.Duration(openFor.Load())
+	}
+	return keep - time.Now().Round(0).Sub(b.used)
+}
+
+// watch looks at least once a minute, as the limit can be changed meanwhile.
+func (b *box) watch() {
+	b.timer = time.AfterFunc(min(b.left(), time.Minute), func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.key == nil {
+			return
+		}
+		if b.left() <= 0 {
+			b.drop()
+			return
+		}
+		b.timer.Stop()
+		b.watch()
+	})
 }
 
 func (b *box) drop() {

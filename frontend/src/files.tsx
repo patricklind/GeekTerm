@@ -94,12 +94,12 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     else if (e.key === " ") select(at, "add");
     else if (e.key === "a" && (e.metaKey || e.ctrlKey)) setPicked(new Set(shown.map((x) => x.name)));
     else if (e.key === "F2" && cur) setAsk({ k: "rename", e: cur });
+    else if (cur && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { const r = list.current?.querySelector(`[data-i="${at}"]`)?.getBoundingClientRect(); if (r) rowMenu({ clientX: r.left + 24, clientY: r.bottom }, at); }
     else if (e.key === "Delete" && names.length) setAsk({ k: "delete", names });
     else return;
     e.preventDefault();
   };
-  const rowMenu = (ev: React.MouseEvent, i: number) => {
-    ev.preventDefault(); ev.stopPropagation();
+  const rowMenu = (ev: { clientX: number; clientY: number }, i: number) => {
     const e = shown[i], all = picked.has(e.name) ? names : [e.name];
     if (!picked.has(e.name)) select(i, "one");
     setMenu({ x: ev.clientX, y: ev.clientY, items: [
@@ -127,10 +127,10 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       </div>
       {err && <p className="error" role="alert">{err}</p>}
       {err && !dir && <p className="note scp">{t("If the equipment only has SCP, one file can be moved by its name.")}</p>}
-      <div className="list" ref={list} role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
+      <div className="list" ref={list} data-area="" role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
         {shown.map((e, i) => (
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
-            onClick={(ev) => select(i, ev.shiftKey ? "range" : ev.metaKey || ev.ctrlKey ? "add" : "one")} onDoubleClick={() => open(e)} onContextMenu={(ev) => rowMenu(ev, i)}>
+            onClick={(ev) => select(i, ev.shiftKey ? "range" : ev.metaKey || ev.ctrlKey ? "add" : "one")} onDoubleClick={() => open(e)} onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); rowMenu(ev, i); }}>
             <Icon name={e.dir ? "folder" : "file"} /><span>{showHidden(e.name)}{e.link && " ↗"}</span><small>{e.dir ? "" : bytes(e.size)}</small><small>{e.modified ? new Date(e.modified).toLocaleDateString(locale()) : ""}</small></div>))}
         {!busy && !err && !shown.length && <p className="note">{t("The folder is empty")}</p>}
         {busy && !entries.length && <p className="note">{t("Loading…")}</p>}

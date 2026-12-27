@@ -11,15 +11,20 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/geekterm/geekterm/internal/files"
+	"github.com/geekterm/geekterm/internal/script"
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/terminal"
@@ -37,11 +42,13 @@ type Core struct {
 	OP       credentials.OnePassword
 	Secrets  *credentials.Registry
 	Memory   *credentials.Memory
-	desk     sync.Mutex // named layouts are read and written back
+	desk     sync.Mutex // lists that are read and written back
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
 	Files    *files.Manager
+	Scripts  *script.Manager
 	Dir      string
+	prefs    atomic.Pointer[Preferences] // as they were last read or saved
 }
 
 // DataDir is the per-user application data directory.
@@ -79,19 +86,41 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, Memory: &credentials.Memory{}, HostKeys: hk, Dir: dir}
 	c.Engine = &terminal.Engine{
 		Sessions: st, Profiles: c.Profiles, Secrets: reg, Memory: c.Memory, HostKeys: hk,
-		Audit:  func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
-		LogDir: func() string { return filepath.Join(dir, "logs") },
+		Audit: func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
+		LogDir: func() string {
+			if d := c.prefs.Load().LogDir; d != "" {
+				return d
+			}
+			return filepath.Join(dir, "logs")
+		},
 	}
+	p := defaults()
+	c.use(&p)
+	if p, err = NewSystemService(c).Preferences(ctx); err == nil {
+		c.use(&p)
+	}
+	st.Defaults = func() sessions.Settings { return c.prefs.Load().Defaults }
 	c.Files = &files.Manager{Client: c.Engine.SSH, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("transfer", t)
 		}
 	}}
 	c.Engine.Ended = c.Files.End
+	c.Scripts = &script.Manager{Engine: c.Engine, Audit: c.Engine.Audit, Dir: func() string { return filepath.Join(dir, "output") }, Emit: func(e script.Event) {
+		if a := application.Get(); a != nil {
+			a.Event.Emit("script", e)
+		}
+	}}
 	return c, nil
 }
 
+func (c *Core) use(p *Preferences) {
+	c.prefs.Store(p)
+	credentials.SetOpenFor(time.Duration(p.LockMinutes) * time.Minute)
+}
+
 func (c *Core) Close() error {
+	c.Scripts.Stop()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
 	return c.DB.Close()
@@ -337,9 +366,12 @@ type Info struct {
 	OS      string `json:"os"`
 	Arch    string `json:"arch"`
 	DataDir string `json:"dataDir"`
+	LogDir  string `json:"logDir"` // when none is chosen
 }
 
-func (s *SystemService) Info() Info { return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir} }
+func (s *SystemService) Info() Info {
+	return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs")}
+}
 
 type Preferences struct {
 	Theme      string `json:"theme"`    // system, dark, light
@@ -359,18 +391,51 @@ type Preferences struct {
 	Highlights   []Highlight `json:"highlights"`
 	Reconnect    bool        `json:"reconnect"` // after a lost connection
 	Restore      string      `json:"restore"`   // at start: off, tabs, connect
+
+	// How the terminal looks. A scheme the interface does not know is the
+	// standard one.
+	UISize        int     `json:"uiSize"` // per cent
+	DarkScheme    string  `json:"darkScheme"`
+	LightScheme   string  `json:"lightScheme"`
+	LineHeight    float64 `json:"lineHeight"`
+	LetterSpacing int     `json:"letterSpacing"`
+	CursorStyle   string  `json:"cursorStyle"` // block, bar, underline
+	CursorBlink   bool    `json:"cursorBlink"`
+	BoldBright    bool    `json:"boldBright"`
+	Contrast      float64 `json:"contrast"` // the least between text and background
+
+	Bell         string `json:"bell"`     // off, mark, sound
+	Activity     bool   `json:"activity"` // mark hidden tabs with new output
+	ScrollSpeed  int    `json:"scrollSpeed"`
+	Separators   string `json:"separators"` // end a word at a double click
+	Reuse        bool   `json:"reuse"`      // show a session that is already open
+	TypeScrolls  bool   `json:"typeScrolls"`
+	FastScroll   int    `json:"fastScroll"`  // with Alt held down
+	KeepErased   bool   `json:"keepErased"`  // a cleared screen goes to the scrollback
+	LinkClick    bool   `json:"linkClick"`   // without Cmd or Ctrl
+	ForceSelect  bool   `json:"forceSelect"` // macOS: Option selects in programs that use the mouse
+	Retries      int    `json:"retries"`
+	ConfirmPaste bool   `json:"confirmPaste"`
+	ConfirmClose bool   `json:"confirmClose"`
+
+	LockMinutes int               `json:"lockMinutes"` // password managers
+	LogDir      string            `json:"logDir"`      // "" is in the data folder
+	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu", Highlights: []Highlight{
-		{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
-		{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
-		{Pattern: `\b(up|ok|connected|established|success(ful)?|enabled)\b`, Color: "green"},
-		{Pattern: `\b(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?\b`, Color: "cyan"},
-		{Pattern: `\b(GigabitEthernet|TenGigabitEthernet|TenGigE|FastEthernet|HundredGigE|Ethernet|Port-channel|Loopback|Vlan|Gi|Te|Fa|Eth|Po|Lo|Vl|[gx]e-|ae)\d+([/.:]\d+)*\b`, Color: "blue"},
-	}}
+	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu",
+		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
+		Highlights: []Highlight{
+			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
+			{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
+			{Pattern: `\b(up|ok|connected|established|success(ful)?|enabled)\b`, Color: "green"},
+			{Pattern: `\b(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?\b`, Color: "cyan"},
+			{Pattern: `\b(GigabitEthernet|TenGigabitEthernet|TenGigE|FastEthernet|HundredGigE|Ethernet|Port-channel|Loopback|Vlan|Gi|Te|Fa|Eth|Po|Lo|Vl|[gx]e-|ae)\d+([/.:]\d+)*\b`, Color: "blue"},
+		}}
 }
 
+var schemeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
 var fontName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{0,64}$`)
 
 func (p Preferences) validate() error {
@@ -389,6 +454,38 @@ func (p Preferences) validate() error {
 		return errors.New("unknown choice for the right mouse button")
 	case p.Restore != "off" && p.Restore != "tabs" && p.Restore != "connect":
 		return errors.New("unknown choice for the start")
+	case !schemeName.MatchString(p.DarkScheme) || !schemeName.MatchString(p.LightScheme):
+		return errors.New("unknown colour scheme")
+	case p.UISize < 80 || p.UISize > 200:
+		return errors.New("size must be between 80 and 200 per cent")
+	case !(p.LineHeight >= 1 && p.LineHeight <= 2):
+		return errors.New("line height must be between 1 and 2")
+	case p.LetterSpacing < 0 || p.LetterSpacing > 10:
+		return errors.New("letter spacing must be between 0 and 10")
+	case p.CursorStyle != "block" && p.CursorStyle != "bar" && p.CursorStyle != "underline":
+		return errors.New("unknown cursor")
+	case !(p.Contrast >= 1 && p.Contrast <= 21):
+		return errors.New("contrast must be between 1 and 21")
+	case p.Bell != "off" && p.Bell != "mark" && p.Bell != "sound":
+		return errors.New("unknown choice for the bell")
+	case p.ScrollSpeed < 1 || p.ScrollSpeed > 10:
+		return errors.New("scroll speed must be between 1 and 10")
+	case p.FastScroll < 1 || p.FastScroll > 50:
+		return errors.New("fast scroll speed must be between 1 and 50")
+	case p.Retries < 1 || p.Retries > 1000:
+		return errors.New("attempts must be between 1 and 1000")
+	case len(p.Separators) > 64 || strings.ContainsFunc(p.Separators, unicode.IsControl):
+		return errors.New("invalid characters between words")
+	case p.LockMinutes < 1 || p.LockMinutes > 24*60:
+		return errors.New("the time before locking must be between 1 and 1440 minutes")
+	case p.LogDir != "" && !filepath.IsAbs(p.LogDir):
+		return errors.New("the log folder must be a full path")
+	}
+	if !reflect.DeepEqual(p.Defaults, p.Defaults.Common()) {
+		return errors.New("this cannot be chosen for all sessions")
+	}
+	if err := p.Defaults.Check(); err != nil {
+		return err
 	}
 	return validHighlights(p.Highlights)
 }
@@ -399,10 +496,54 @@ func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {
 	if err != nil || v == "" {
 		return p, err
 	}
-	if json.Unmarshal([]byte(v), &p) != nil || p.validate() != nil {
-		return defaults(), nil
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(v), &m) != nil {
+		return p, nil
+	}
+	if q, err := p.with(m); err == nil {
+		return q, nil
+	}
+	// One that cannot be used must not take the others with it.
+	for k, one := range m {
+		if q, err := p.with(map[string]json.RawMessage{k: one}); err == nil {
+			p = q
+		}
 	}
 	return p, nil
+}
+
+// with returns p with some of it replaced.
+func (p Preferences) with(m map[string]json.RawMessage) (Preferences, error) {
+	// Decoding into what is there would mix the old and the new.
+	if _, ok := m["highlights"]; ok {
+		p.Highlights = nil
+	}
+	if _, ok := m["defaults"]; ok {
+		p.Defaults = sessions.Settings{}
+	}
+	b, err := json.Marshal(m)
+	if err == nil {
+		err = json.Unmarshal(b, &p)
+	}
+	if err == nil {
+		err = p.validate()
+	}
+	return p, err
+}
+
+// ChangePreferences saves only what the user changed, so that a window does
+// not undo what was chosen in another.
+func (s *SystemService) ChangePreferences(ctx context.Context, m map[string]json.RawMessage) error {
+	s.c.desk.Lock()
+	defer s.c.desk.Unlock()
+	p, err := s.Preferences(ctx)
+	if err != nil {
+		return err
+	}
+	if p, err = p.with(m); err != nil {
+		return err
+	}
+	return s.SavePreferences(ctx, p)
 }
 
 func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) error {
@@ -413,6 +554,7 @@ func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) erro
 	if err := s.c.DB.SetSetting(ctx, "preferences", string(b)); err != nil {
 		return err
 	}
+	s.c.use(&p)
 	if p.Restore == "off" { // then nothing is kept either
 		if err := s.c.DB.SetSetting(ctx, "workspace", ""); err != nil {
 			return err
@@ -420,6 +562,14 @@ func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) erro
 	}
 	changed("preferences")
 	return nil
+}
+
+// DefaultPreferences is what a new user has.
+func (s *SystemService) DefaultPreferences() Preferences { return defaults() }
+
+// PickLogDir asks for a folder. It returns "" when the user cancels.
+func (s *SystemService) PickLogDir(ctx context.Context) (string, error) {
+	return dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetDirectory(s.c.Engine.LogDir())).PromptForSingleSelection()
 }
 
 func (s *SystemService) SerialPorts() ([]string, error) { return connection.SerialPorts() }

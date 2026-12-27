@@ -31,6 +31,10 @@ type Store struct {
 	db    *database.DB
 	mu    sync.RWMutex
 	index map[string]*entry
+
+	// Defaults, when set, gives what applies where neither the session nor a
+	// folder says anything.
+	Defaults func() Settings
 }
 
 func NewStore(ctx context.Context, db *database.DB) (*Store, error) {
@@ -650,6 +654,9 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 			f.Settings.JumpHostID = nil
 		}
 		layers = append(layers, layer{f.Name, f.Settings})
+	}
+	if st.Defaults != nil {
+		layers = append(layers, layer{"settings", st.Defaults().Common()})
 	}
 	e := resolve(layers)
 	e.LegacyAlgorithms, e.Forwards, e.RemoteCommand = s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand

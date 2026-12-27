@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { fill, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -108,4 +108,11 @@ test("texts for mapped keys and marked words", () => {
   for (const s of ["Gi1/0/1 (up)", "a.b*c[1]", "$x^|\\{}+?"]) expect(new RegExp(`^${literal(s)}$`).test(s)).toBe(true);
   expect([matches("SW  lan", "sw1 core.lan"), matches("", "x"), matches("sw2", "sw1")]).toEqual([true, true, false]);
   expect([layoutSize('{"tabs":[{"layout":{"pane":"a"}}],"panes":{"a":{"spec":{"local":true}}}}'), layoutSize("x")]).toEqual([1, 0]);
+});
+
+test("variables in saved commands", () => {
+  const text = "vlan {{vlan}}\n name {{ navn på vlan }}\n! {{session}} {{host}} {{.Names}} {{vlan}}";
+  expect(variables(text)).toEqual(["vlan", "navn på vlan"]);
+  expect(fill(text, { vlan: "10\nreload", "navn på vlan": "{{host}} $&", session: "sw1", host: "10.0.0.1" })).toBe("vlan 10 reload\n name {{host}} $&\n! sw1 10.0.0.1 {{.Names}} 10 reload");
+  expect(fill("{{constructor}}", {})).toBe("{{constructor}}");
 });

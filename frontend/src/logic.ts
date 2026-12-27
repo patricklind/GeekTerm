@@ -122,7 +122,6 @@ export const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 // ---- reconnecting ----
 /** Seconds until the next attempt, spread so many terminals do not come at once. */
 export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 10, 20, 30, 60][Math.min(tries, 6)] * (1 + random * 0.3);
-export const MAX_RETRIES = 30;
 
 // ---- quick connect ----
 export interface Quick { user: string; host: string; port: number }
@@ -149,6 +148,15 @@ export const runsOnPaste = (s: string) => /[\r\n]/.test(s);
 // ---- sending commands ----
 /** What the keyboard would send for a text of one or more lines. */
 export const keystrokes = (text: string, enter: boolean) => cleanPaste(text).replace(/\r\n?|\n/g, "\r").replace(/\r$/, "") + (enter ? "\r" : "");
+// {{name}} in a saved command. Templates such as {{.Names}} are something else.
+const VARIABLE = /\{\{ *([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*) *\}\}/gu;
+/** Filled in from the terminal itself. */
+export const OWN = ["session", "host"];
+/** What the user must fill in, in the order it is used. */
+export const variables = (text: string) => [...new Set([...text.matchAll(VARIABLE)].map((m) => m[1]))].filter((n) => !OWN.includes(n));
+/** Fills in one pass, so a value is never read as a variable. A value cannot start a new line. */
+export const fill = (text: string, values: Record<string, string>) => text.replace(VARIABLE, (all, n: string) => (Object.hasOwn(values, n) ? values[n].replace(/[\r\n]+/g, " ") : all));
+
 /** Commands that restart, wipe or delete. A safety net, not a complete list. */
 const RISKY = new RegExp("^(" + [
   // Several systems

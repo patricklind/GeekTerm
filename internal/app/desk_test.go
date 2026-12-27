@@ -47,7 +47,7 @@ func TestLayouts(t *testing.T) {
 func TestKeysAndScratchpad(t *testing.T) {
 	ctx, s := context.Background(), NewSystemService(core(t))
 	good := []Key{{Key: "Ctrl+Shift+KeyA", Text: `show ver\r`}, {Key: "F5", Menu: "reconnect"}, {Key: "Numpad1", Text: " "}}
-	if err := s.SaveKeys(ctx, good); err != nil {
+	if err := s.SaveKeys(ctx, good, nil); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := s.Keys(ctx); err != nil || len(l) != 3 || l[0] != good[0] {
@@ -55,8 +55,20 @@ func TestKeysAndScratchpad(t *testing.T) {
 	}
 	for _, bad := range [][]Key{{{Key: "", Text: "x"}}, {{Key: "Shift+Ctrl+KeyA", Text: "x"}}, {{Key: "F5"}}, {{Key: "F5", Text: "a\x1b"}},
 		{{Key: "F5", Menu: `open:{"x":1}`}}, {{Key: "F5", Text: "a"}, {Key: "F5", Text: "b"}}, make([]Key, 201)} {
-		if s.SaveKeys(ctx, bad) == nil {
+		if s.SaveKeys(ctx, bad, good) == nil {
 			t.Error("accepted", bad[0])
+		}
+	}
+	if err := s.SaveKeys(ctx, good[:1], nil); err == nil || !strings.Contains(err.Error(), "another window") {
+		t.Error("another window's keys were lost", err)
+	}
+	for _, v := range []string{"null", "{", `{"a":1}`} {
+		s.c.DB.SetSetting(ctx, "keys", v)
+		if l, _ := s.Keys(ctx); l == nil {
+			t.Error(v, "gave null to the interface")
+		}
+		if err := s.SaveKeys(ctx, good, nil); err != nil {
+			t.Error(v, "cannot be repaired", err)
 		}
 	}
 	if err := s.SaveScratchpad(ctx, "vlan 10\n\tæøå"); err != nil {

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { api, message, type Effective, type Folder, type HostKey, type Info, type Item, type LoginStep, type OPEntry, type OPField, type Preferences, type Profile, type Serial, type Session, type Settings } from "./api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, message, type Effective, type Folder, type HostKey, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Serial, type Session, type Settings } from "./api";
 import { t } from "./i18n";
 import { folderPaths, parseQuick, type Quick } from "./logic";
 import type { Question } from "./term";
-import { Icon, Modal, Row, Several } from "./ui";
+import { Icon, Modal, Row, Several, Pages } from "./ui";
 
 // ---- inheritable settings ----
 type Setter = (p: Partial<Settings>) => void;
@@ -16,7 +16,7 @@ function useInherited(folderId: string, fail: (e: unknown) => void) {
 function useProfiles(fail: (e: unknown) => void) {
   const [p, set] = useState<Profile[]>([]);
   useEffect(() => { api.profiles().then(set, fail); }, []);
-  return p;
+  return [p, set] as const;
 }
 
 // Several sessions can have different folders, so there is no one value to show.
@@ -26,11 +26,11 @@ function inheritedText(e: Effective | null, key: keyof Settings, shown?: string)
   if (e === MIXED) return t("As the folder");
   const v = shown ?? String(e[key as keyof Effective] ?? "");
   const o = e.origin[key];
-  return o && o !== "default" ? t("Inherited: {v} (from {o})", { v: v || t("none"), o }) : t("Inherited: {v}", { v: v || t("none") });
+  return o && o !== "default" ? t("Inherited: {v} (from {o})", { v: v || t("none"), o: o === "settings" ? t("Settings") : o }) : t("Inherited: {v}", { v: v || t("none") });
 }
 const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
 
-function BasicSettings({ s, set, inh, profiles, jumpName, login = true }: { login?: boolean; s: Settings; set: Setter; inh: Effective | null; profiles: Profile[]; jumpName: string }) {
+function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }: { login?: boolean; onNew?: () => void; s: Settings; set: Setter; inh: Effective | null; profiles: Profile[]; jumpName: string }) {
   const [jump, setJump] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; host: string }[]>([]);
   const [label, setLabel] = useState(jumpName);
@@ -38,12 +38,13 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true }: { logi
   useEffect(() => { if (jump) api.search(jump).then((r) => setHits(r.filter((x) => x.protocol === "ssh").slice(0, 8)), () => {}); else setHits([]); }, [jump]);
   const prof = profiles.find((p) => p.id === inh?.credentialId)?.name;
   return <>
-    {login && <><Row k="username" label={t("User name")}><input value={s.username ?? ""} placeholder={inheritedText(inh, "username", inh?.username || t("ask when connecting"))} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+    {login && <><Row k="username" label={t("User name")} hint={onNew && !(s.credentialId ?? inh?.credentialId) ? t("You are asked for the password when you connect. A credential profile can give it instead.") : undefined}><input value={s.username ?? ""} placeholder={inheritedText(inh, "username", inh?.username || t("ask when connecting"))} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
     <Row k="credentialId" label={t("Credential profile")}>
       <select value={s.credentialId ?? "$inherit"} onChange={(e) => set({ credentialId: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "credentialId", prof ?? "")}</option><option value="">{t("None")}</option>
         {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
+      {onNew && <button type="button" onClick={onNew}>{t("New profile…")}</button>}
     </Row></>}
     <Row k="jumpHostId" label={t("Jump host")}>
       <select value={s.jumpHostId === undefined ? "$inherit" : s.jumpHostId === "" ? "" : "$set"} onChange={(e) => { const v = e.target.value; setJump(""); if (v === "$inherit") set({ jumpHostId: undefined }); else if (v === "") set({ jumpHostId: "" }); else setLabel(""), set({ jumpHostId: "?" }); }}>
@@ -174,12 +175,12 @@ const checkJump = (s: Settings) => { if (s.jumpHostId === "?") throw new Error(`
 const META = ["platform", "site", "environment", "rack", "vrf"] as const;
 const META_LABEL = { platform: "Platform", site: "Site", environment: "Environment", rack: "Rack", vrf: "VRF" };
 
-export function SessionDialog({ initial, folders, onClose }: { initial: Session; folders: Folder[]; onClose: () => void }) {
+export function SessionDialog({ initial, page = 0, folders, connect, onClose }: { initial: Session; page?: number; connect: (s: Session) => void; folders: Folder[]; onClose: () => void }) {
   const [x, setX] = useState(initial);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(page), [making, setMaking] = useState(false);
   const [tags, setTags] = useState(initial.tags.join(", "));
   const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
-  const inh = useInherited(x.folderId, fail), profiles = useProfiles(fail), jump = useJumpName(x.settings.jumpHostId);
+  const inh = useInherited(x.folderId, fail), [profiles, setProfiles] = useProfiles(fail), jump = useJumpName(x.settings.jumpHostId);
   const up = (p: Partial<Session>) => setX({ ...x, ...p });
   const set: Setter = (p) => up({ settings: { ...x.settings, ...p } });
   const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
@@ -191,18 +192,23 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
     otherHost.current = x.host;
   };
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
-  const save = async () => {
+  // A new session is most often wanted at once, one that is changed is not.
+  const save = async (also: boolean) => {
     if (net) checkJump(x.settings);
-    await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
+    const made = await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...x.settings, forwards: x.settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
+    if (!x.id !== also) connect(made);
   };
-  const tabs: [number, string][] = [[0, t("Connection")], [1, t("Details")], ...(net ? [[2, t("Advanced")] as [number, string]] : []), ...(net || serial ? [[4, t("Login")] as [number, string]] : []), [3, t("Log and input")]];
-  return (
-    <Modal title={x.id ? t("Edit session") : t("New session")} onClose={onClose} onSubmit={save} wide>
+  const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+    [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
+    ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
+  return <>
+    <Modal title={x.id ? t("Edit session") : t("New session")} submit={x.id ? t("Save") : t("Save and connect")} also={x.id ? t("Save and connect") : t("Save")} guard onPage={setTab} onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
-      <div className="tabs" role="tablist">{tabs.map(([i, n]) => <button type="button" role="tab" aria-selected={tab === i} key={i} onClick={() => setTab(i)}>{n}</button>)}</div>
-      {tab === 0 && <>
+      <Pages tabs={tabs} at={tab} set={setTab} />
+      <div data-page={0} hidden={tab !== 0}>
         <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
         {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
@@ -210,47 +216,55 @@ export function SessionDialog({ initial, folders, onClose }: { initial: Session;
         {serial && <SerialSettings x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
-        {net && <BasicSettings login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} />}
-      </>}
-      {tab === 1 && <>
+        {net && <BasicSettings login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
+      </div>
+      <div data-page={1} hidden={tab !== 1}>
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
-      </>}
-      {tab === 4 && (net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}
-      {tab === 3 && <><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></>}
-      {tab === 2 && net && <>
+      </div>
+      <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
+      <div data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
+      <div data-page={2} hidden={tab !== 2}>
+      {net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
         {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
       </>}
-      {tab === 2 && plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
-      {tab === 2 && ssh && <>
+      {plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
+      {ssh && <>
         <AdvancedSettings s={x.settings} set={set} inh={inh} />
         <Row label={t("Command instead of a shell")} hint={t("Runs on the server. The connection ends when it is done.")}><input className="mono" value={x.settings.remoteCommand ?? ""} onChange={(e) => set({ remoteCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
         <Row label={t("Port forwards")} hint={t("One per line: L port:host:port, R port:host:port or D port")}><textarea rows={3} className="mono" value={(x.settings.forwards ?? []).join("\n")} onChange={(e) => set({ forwards: e.target.value ? e.target.value.split("\n") : undefined })} spellCheck={false} /></Row>
         <Row label={t("Allow legacy algorithms")} hint={t("Enables SHA-1 and other broken cryptography for this session only. Use it for equipment that cannot be upgraded.")}><input type="checkbox" checked={!!x.settings.legacyAlgorithms} onChange={(e) => set({ legacyAlgorithms: e.target.checked })} /></Row>
       </>}
+      </div>
     </Modal>
-  );
+    {making && <ProfileDialog onClose={() => setMaking(false)} done={(p) => { setProfiles((all) => [...all.filter((y) => y.id !== p.id), p]); set({ credentialId: p.id }); setMaking(false); }} />}
+  </>;
+}
+
+const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const;
+/** Settings that are out of the way until they are wanted; open when some are set. */
+function Fold({ name, s, keys, open, children }: { name: string; s?: Settings; keys?: readonly (keyof Settings)[]; open?: boolean; children: ReactNode }) {
+  const n = s && keys ? keys.filter((k) => s[k] !== undefined).length : 0;
+  return <details className="fold" open={open || n > 0}><summary>{name}{n > 0 && <small>{t("{n} set", { n })}</small>}</summary>{children}</details>;
 }
 
 export function FolderDialog({ initial, folders, onClose }: { initial: Folder; folders: Folder[]; onClose: () => void }) {
   const [f, setF] = useState(initial);
   const [err, setErr] = useState(""), fail = (e: unknown) => setErr(message(e));
-  const inh = useInherited(f.parentId, fail), profiles = useProfiles(fail), jump = useJumpName(f.settings.jumpHostId);
+  const inh = useInherited(f.parentId, fail), [profiles] = useProfiles(fail), jump = useJumpName(f.settings.jumpHostId);
   const set: Setter = (p) => setF({ ...f, settings: { ...f.settings, ...p } });
   return (
-    <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkJump(f.settings); await api.saveFolder(f); onClose(); }} wide>
+    <Modal title={f.id ? t("Edit folder") : t("New folder")} onClose={onClose} onSubmit={async () => { checkJump(f.settings); await api.saveFolder(f); onClose(); }} wide guard>
       {err && <p className="error" role="alert">{err}</p>}
       <Row label={t("Name")}><input data-first="" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
       <Row label={t("Folder")}><select value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).filter((x) => x.id !== f.id).map((x) => <option key={x.id} value={x.id}>{x.path}</option>)}</select></Row>
       <p className="note">{t("Sessions in this folder inherit these settings.")}</p>
-      <BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} />
-      <ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} />
-      <AdvancedSettings s={f.settings} set={set} inh={inh} port />
-      <h3>{t("Log and input")}</h3>
-      <LogSettings s={f.settings} set={set} inh={inh} />
-      <InputSettings s={f.settings} set={set} inh={inh} />
+      <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
+      <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
+      <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
     </Modal>
   );
 }
@@ -258,7 +272,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
 const words = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose: () => void; done: () => void }) {
   const [s, setS] = useState<Settings>({}), [keys, setKeys] = useState(() => new Set<string>()), [add, setAdd] = useState(""), [drop, setDrop] = useState("");
-  const [err, setErr] = useState(""), profiles = useProfiles((e) => setErr(message(e))), jump = useJumpName(s.jumpHostId);
+  const [err, setErr] = useState(""), [profiles] = useProfiles((e) => setErr(message(e))), jump = useJumpName(s.jumpHostId);
   const set: Setter = (p) => setS({ ...s, ...p });
   const toggle = (k: string) => { const n = new Set(keys); if (!n.delete(k)) n.add(k); setKeys(n); };
   const tags = words(add).length + words(drop).length > 0;
@@ -269,17 +283,16 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
     onClose();
   };
   return (
-    <Modal title={t("Edit {n} sessions", { n: items.length })} submit={t("Change {n} sessions", { n: items.length })} disabled={!keys.size && !tags} onClose={onClose} onSubmit={save} wide>
+    <Modal title={t("Edit {n} sessions", { n: items.length })} submit={t("Change {n} sessions", { n: items.length })} disabled={!keys.size && !tags} guard onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
       <p className="note">{t("Only what you tick is changed. A field left empty follows the folder. What weakens security is changed in each session.")}</p>
       <Row label={t("Add tags")}><input value={add} placeholder={t("comma separated")} onChange={(e) => setAdd(e.target.value)} /></Row>
       <Row label={t("Remove tags")}><input value={drop} placeholder={t("comma separated")} onChange={(e) => setDrop(e.target.value)} /></Row>
       <Several.Provider value={{ keys, toggle }}>
-        <BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} />
-        <ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} />
-        <AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port />
-        <LogSettings s={s} set={set} inh={MIXED} />
-        <InputSettings s={s} set={set} inh={MIXED} />
+        <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
+        <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
+        <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>
+        <Fold name={t("Pasting and anti-idle")}><InputSettings s={s} set={set} inh={MIXED} /></Fold>
       </Several.Provider>
     </Modal>
   );
@@ -340,7 +353,7 @@ function ManagerPicker({ scheme, onPick }: { scheme: "bw" | "keepassxc"; onPick:
     {(!kp || place) && (locked
       ? <div className="split wideleft"><input type="password" aria-label={t("Master password")} placeholder={t("Master password")} autoComplete="off" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter(unlock)} /><button type="button" disabled={busy || (!pw && !options)} onClick={unlock}>{t("Unlock")}</button></div>
       : <div className="split wideleft"><input type="search" aria-label={t("Search")} placeholder={t("Name of the entry")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={enter(search)} spellCheck={false} /><button type="button" disabled={busy} onClick={() => search()}>{t("Search")}</button></div>)}
-    {locked && <small>{t("It stays open for 15 minutes after the last use. The password is not saved.")}</small>}
+    {locked && <small>{t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}</small>}
     {items && (items.length ? <select aria-label={t("Item")} value={item?.id ?? ""} onChange={(e) => { const x = items.find((y) => y.id === e.target.value) ?? null; setItem(x); setFields(null); if (x) void ask(api.secretFields(scheme, place, x.id), setFields); }}><option value="">{t("Item")}… ({items.length === 200 ? "200+" : items.length})</option>{items.map((x) => <option key={x.id} value={x.id}>{x.label}{x.info && ` (${x.info})`}</option>)}</select> : <small>{t("Nothing found")}</small>)}
     {item && fields && <select aria-label={t("Field")} value="" onChange={(e) => { const f = fields[Number(e.target.value)]; onPick(f.ref, `${item.label} › ${t(f.label)}`); }}><option value="">{t("Field")}…</option>{fields.map((f, i) => <option key={f.ref} value={i}>{t(f.label)}</option>)}</select>}
     {busy && <small role="status">{t("Loading…")}</small>}
@@ -383,34 +396,42 @@ function RefField({ label, quiet, value, onChange, keychain, none }: { label: st
 
 const blank: Profile = { id: "", name: "", username: "", usernameRef: "", passwordRef: "", otpRef: "", keyPath: "", certPath: "", passphraseRef: "", agentSocket: "system" };
 
+export function ProfileDialog({ initial, done, onClose }: { initial?: Profile; done: (p: Profile) => void; onClose: () => void }) {
+  const [p, setP] = useState(initial ?? blank), [err, setErr] = useState("");
+  const up = (x: Partial<Profile>) => setP({ ...p, ...x });
+  return (
+    <Modal title={p.id ? t("Edit profile") : t("New profile")} wide guard onClose={onClose} onSubmit={async () => done(await api.saveProfile(p))}>
+      {err && <p className="error" role="alert">{err}</p>}
+      <Row label={t("Name")}><input data-first="" required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
+      <Row label={t("User name")}><input value={p.username} disabled={!!p.usernameRef} onChange={(e) => up({ username: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
+      {!p.username && <RefField label={t("User name")} quiet none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
+      <RefField label={t("Password")} none={t("Ask when connecting")} keychain value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
+      <RefField label={t("One-time code")} none={t("Ask when connecting")} value={p.otpRef} onChange={(otpRef) => up({ otpRef })} />
+      <Row label={t("SSH agent")}><select value={p.agentSocket} onChange={(e) => up({ agentSocket: e.target.value })}><option value="system">{t("System agent")}</option><option value="1password">{t("1Password agent")}</option><option value="none">{t("Do not use an agent")}</option>{!["system", "1password", "none"].includes(p.agentSocket) && <option>{p.agentSocket}</option>}</select></Row>
+      <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) up({ keyPath: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
+      <Row label={t("Certificate file")} hint={t("Only needed when it is not beside the key, as key-cert.pub. Its key may also be in the agent.")}><input value={p.certPath ?? ""} onChange={(e) => up({ certPath: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
+      {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
+      <p className="note">{t("Only references are stored. The password is fetched when you connect.")}</p>
+    </Modal>
+  );
+}
+
 export function CredentialsDialog({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<Profile[]>([]), [p, setP] = useState<Profile | null>(null), [err, setErr] = useState("");
+  const [list, setList] = useState<Profile[]>([]), [p, setP] = useState<Profile | null>(null), [drop, setDrop] = useState<Profile | null>(null), [err, setErr] = useState("");
   const load = () => api.profiles().then(setList, (e) => setErr(message(e)));
   useEffect(() => { void load(); }, []);
-  if (p) {
-    const up = (x: Partial<Profile>) => setP({ ...p, ...x });
-    return (
-      <Modal key="edit" title={p.id ? t("Edit profile") : t("New profile")} wide onClose={() => { setErr(""); setP(null); }} onSubmit={async () => { await api.saveProfile(p); setP(null); await load(); }}>
-        {err && <p className="error" role="alert">{err}</p>}
-        <Row label={t("Name")}><input data-first="" required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
-        <Row label={t("User name")}><input value={p.username} disabled={!!p.usernameRef} onChange={(e) => up({ username: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
-        {!p.username && <RefField label={t("User name")} quiet none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
-        <RefField label={t("Password")} none={t("Ask when connecting")} keychain value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
-        <RefField label={t("One-time code")} none={t("Ask when connecting")} value={p.otpRef} onChange={(otpRef) => up({ otpRef })} />
-        <Row label={t("SSH agent")}><select value={p.agentSocket} onChange={(e) => up({ agentSocket: e.target.value })}><option value="system">{t("System agent")}</option><option value="1password">{t("1Password agent")}</option><option value="none">{t("Do not use an agent")}</option>{!["system", "1password", "none"].includes(p.agentSocket) && <option>{p.agentSocket}</option>}</select></Row>
-        <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) up({ keyPath: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
-        <Row label={t("Certificate file")} hint={t("Only needed when it is not beside the key, as key-cert.pub. Its key may also be in the agent.")}><input value={p.certPath ?? ""} onChange={(e) => up({ certPath: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
-        {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
-        <p className="note">{t("Only references are stored. The password is fetched when you connect.")}</p>
-      </Modal>
-    );
-  }
+  if (p) return <ProfileDialog key="edit" initial={p} onClose={() => { setErr(""); setP(null); }} done={() => { setP(null); void load(); }} />;
+  if (drop) return (
+    <Modal key="drop" title={t("Delete the profile “{name}”?", { name: drop.name })} submit={t("Delete")} danger describe onClose={() => setDrop(null)} onSubmit={async () => { await api.deleteProfile(drop.id); setDrop(null); await load(); }}>
+      <p>{t("Sessions that use it will ask for a login instead. This cannot be undone.")}</p>
+    </Modal>
+  );
   return (
     <Modal key="list" title={t("Credential profiles")} onClose={onClose} wide>
       {err && <p className="error" role="alert">{err}</p>}
       {!list.length && <p className="note">{t("No profiles yet")}. {t("A profile can be used by any number of sessions.")}</p>}
       <ul className="list">{list.map((x) => <li key={x.id}><span><b>{x.name}</b><small>{x.username || (managerOf(x.usernameRef) ?? t("ask when connecting"))}</small></span>
-        <button type="button" onClick={() => { setErr(""); setP(x); }}>{t("Edit…")}</button><button type="button" onClick={() => api.deleteProfile(x.id).then(() => { setErr(""); return load(); }, (e) => setErr(message(e)))}>{t("Delete")}</button></li>)}</ul>
+        <button type="button" aria-label={`${t("Edit…")}: ${x.name}`} onClick={() => { setErr(""); setP(x); }}>{t("Edit…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => { setErr(""); setDrop(x); }}>{t("Delete")}</button></li>)}</ul>
       <button type="button" onClick={() => { setErr(""); setP(blank); }}>{t("New profile")}</button>
     </Modal>
   );
@@ -418,38 +439,20 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
 
 // ---- the rest ----
 export function HostKeysDialog({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<HostKey[] | null>(null), [err, setErr] = useState("");
+  const [list, setList] = useState<HostKey[] | null>(null), [drop, setDrop] = useState<HostKey | null>(null), [err, setErr] = useState("");
   const load = () => api.hostKeys().then(setList, (e) => setErr(message(e)));
   useEffect(() => { void load(); }, []);
-  return (
-    <Modal title={t("Host keys")} onClose={onClose} wide>
-      {err && <p className="error" role="alert">{err}</p>}
-      {list?.length === 0 && <p className="note">{t("No host keys saved")}</p>}
-      <ul className="list">{list?.map((k) => <li key={k.host + k.type}><span><b>{k.host}</b><small className="mono">{k.type} {k.fingerprint}</small></span><button type="button" onClick={() => api.forgetHostKey(k.host).then(load, (e) => setErr(message(e)))}>{t("Forget")}</button></li>)}</ul>
-      <p className="note">{t("Keys in ~/.ssh/known_hosts are also used, but are not shown or changed here.")}</p>
+  if (drop) return (
+    <Modal key="drop" title={t("Forget the key of {host}?", { host: drop.host })} submit={t("Forget")} danger describe onClose={() => setDrop(null)} onSubmit={async () => { await api.forgetHostKey(drop.host); setDrop(null); await load(); }}>
+      <p>{t("The next connection asks you to compare the fingerprint again.")}</p>
     </Modal>
   );
-}
-
-export function SettingsDialog({ prefs, onClose }: { prefs: Preferences; onClose: () => void }) {
-  const [p, setP] = useState(prefs), [info, setInfo] = useState<Info | null>(null);
-  useEffect(() => { api.info().then(setInfo, () => {}); }, []);
-  const up = (x: Partial<Preferences>) => setP({ ...p, ...x });
   return (
-    <Modal title={t("Settings")} onClose={onClose} onSubmit={async () => { await api.savePreferences(p); onClose(); }}>
-      <Row label={t("Theme")}><select value={p.theme} onChange={(e) => up({ theme: e.target.value as Preferences["theme"] })}><option value="system">{t("Follow the system")}</option><option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option></select></Row>
-      <Row label={t("Language")}><select value={p.language} onChange={(e) => up({ language: e.target.value as Preferences["language"] })}><option value="da">Dansk</option><option value="en">English</option></select></Row>
-      <Row label={t("Terminal font")}><input value={p.fontFamily} placeholder="SF Mono / Menlo / Consolas" onChange={(e) => up({ fontFamily: e.target.value })} spellCheck={false} /></Row>
-      <Row label={t("Font size")}><input type="number" min={6} max={72} value={p.fontSize} onChange={(e) => up({ fontSize: Number(e.target.value) })} /></Row>
-      <Row label={t("Scrollback lines")}><input type="number" min={0} max={1000000} value={p.scrollback} onChange={(e) => up({ scrollback: Number(e.target.value) })} /></Row>
-      <Row label={t("At start")}><select value={p.restore} onChange={(e) => up({ restore: e.target.value as Preferences["restore"] })}><option value="tabs">{t("Bring back tabs, connect with Enter")}</option><option value="connect">{t("Bring back tabs and connect")}</option><option value="off">{t("Start empty")}</option></select></Row>
-      <Row label={t("Reconnect by itself")} hint={t("When the network was lost. Never after a refused login.")}><input type="checkbox" checked={p.reconnect} onChange={(e) => up({ reconnect: e.target.checked })} /></Row>
-      <Row label={t("Copy when text is selected")}><input type="checkbox" checked={p.copySelect} onChange={(e) => up({ copySelect: e.target.checked })} /></Row>
-      <Row label={t("Right mouse button")} hint={p.rightClick === "paste" ? t("Hold Shift to get the menu.") : undefined}><select value={p.rightClick} onChange={(e) => up({ rightClick: e.target.value as Preferences["rightClick"] })}><option value="menu">{t("Shows a menu")}</option><option value="paste">{t("Pastes")}</option></select></Row>
-      <Row label={t("Paste with the middle mouse button")}><input type="checkbox" checked={p.middlePaste} onChange={(e) => up({ middlePaste: e.target.checked })} /></Row>
-      {info?.os === "darwin" && <Row label={t("Option key as Meta")} hint={t("Sends Esc before the letter, as Emacs and shells expect. Characters such as @ and { can then not be typed with Option.")}><input type="checkbox" checked={p.optionMeta} onChange={(e) => up({ optionMeta: e.target.checked })} /></Row>}
-      <Row label={t("Support screen readers")} hint={t("Lets a screen reader read the terminal. Uses more power.")}><input type="checkbox" checked={p.screenReader} onChange={(e) => up({ screenReader: e.target.checked })} /></Row>
-      {info && <p className="note">GeekTerm {info.version} · {info.os}/{info.arch}<br />{t("Data folder")}: <span className="mono">{info.dataDir}</span></p>}
+    <Modal key="list" title={t("Host keys")} onClose={onClose} wide>
+      {err && <p className="error" role="alert">{err}</p>}
+      {list?.length === 0 && <p className="note">{t("No host keys saved")}</p>}
+      <ul className="list">{list?.map((k) => <li key={k.host + k.type}><span><b>{k.host}</b><small className="mono">{k.type} {k.fingerprint}</small></span><button type="button" aria-label={`${t("Forget")}: ${k.host}`} onClick={() => setDrop(k)}>{t("Forget")}</button></li>)}</ul>
+      <p className="note">{t("Keys in ~/.ssh/known_hosts are also used, but are not shown or changed here.")}</p>
     </Modal>
   );
 }
@@ -479,17 +482,17 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
     <Modal title={t("Unlock {name}", { name: q.host })} submit={t("Unlock")} onClose={no} onSubmit={() => reply(true, v)}>
       <p className="note">{t("GeekTerm needs a password from it to log in. The master password goes to {name} on this computer, and never to a server.", { name: q.host.split(":")[0] })}</p>
       {q.text && <p className="error pre" role="alert">{q.text}</p>}
-      <Row label={t("Master password")} hint={t("It stays open for 15 minutes after the last use. The password is not saved.")}><input data-first="" type="password" autoComplete="off" value={v[0]} onChange={(e) => setV([e.target.value])} /></Row>
+      <Row label={t("Master password")} hint={t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}><input data-first="" type="password" autoComplete="off" value={v[0]} onChange={(e) => setV([e.target.value])} /></Row>
     </Modal>
   );
   if (q.kind === "hostkey") return (
-    <Modal title={t("Unknown host key")} submit={t("Trust and connect")} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
+    <Modal title={t("Unknown host key")} submit={t("Trust and connect")} describe cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
       <p>{t("You are connecting to {host} for the first time. Compare the fingerprint with one you trust.", { host: q.host })}</p>
       <p className="mono finger">{q.fingerprint}</p>
     </Modal>
   );
   return (
-    <Modal title={t("The host key has changed")} submit={t("Replace key and connect")} danger disabled={v[0].trim() !== q.host} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true, v)} wide>
+    <Modal title={t("The host key has changed")} submit={t("Replace key and connect")} describe danger disabled={v[0].trim() !== q.host} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true, v)} wide>
       <p>{t("{host} presented a different key than last time. Someone may be intercepting the connection, or the device was replaced or reinstalled. Do not continue until you know which.", { host: q.host })}</p>
       <dl><dt>{t("Recorded")}</dt>{q.recorded?.map((r) => <dd key={r} className="mono">{r}</dd>)}<dt>{t("Presented")}</dt><dd className="mono">{q.fingerprint}</dd></dl>
       <Row label={t("Type {host} to replace the recorded key", { host: q.host })}><input value={v[0]} onChange={(e) => setV([e.target.value])} spellCheck={false} /></Row>

@@ -13,6 +13,7 @@
 | Integration | SFTP: listing, changes, transfers both ways, hostile names, cancelling, a silent server, a lost connection | Simulated server, and OpenSSH's own `sftp-server` where it exists |
 | Integration | SCP: both ways, hostile names and paths, a full disk, a silent server, cancelling | A simulated switch, and the real `scp` where it exists |
 | Integration | Automatic login: order, prompts in pieces, banners, asking, typing, a late password, a refused one | Simulated equipment over raw TCP |
+| Integration | Scripts: paging, prompts that change, passwords, a text refused at a password, typing, stopping, a lost connection, mistakes with line numbers | A simulated switch over raw TCP; no network device |
 | Integration | Serial line settings, data, unplugging (break is not covered) | A pseudo-terminal on macOS and Linux; no serial hardware |
 | Integration | Import from OpenSSH, CSV and JSON, hostile files, export and back, layouts per window, which failures may be repeated | Files made by the tests; the OpenSSH import was compared with `ssh -G` in a review |
 | Dependencies | Known vulnerabilities (`make scan`) | govulncheck and `npm audit`, in every build and weekly |
@@ -25,6 +26,12 @@
 | Manual | SSH keys: a key put on a server and in an agent, then a login with it. Saving a new key was followed only to the system's dialog, and remembered passwords were tried only in the tests | The application on macOS arm64 with a simulated server and `ssh-agent`, 2026-12-27 |
 | Manual | A layout saved and opened connected, the list of open terminals used to connect two, a scratchpad line pasted without being run | The application on macOS arm64 with local terminals, 2026-12-27 |
 | Interface | Keys that send text and choose from the menu, copying with colours, highlighting a selection, closing several terminals at once | The real page in a browser with a simulated core only; not tried in the packaged application |
+| Interface | Command palette: actions, saved commands, sessions, keyboard; variables in a saved command | The real page in a browser with a simulated core, 2026-12-27; not tried in the packaged application |
+| Interface | Scripts: saving, a mistake, one and all terminals, questions, stopping, output, unsaved text; a mapped key at a password; disconnecting a terminal that waits to connect again | The real page in a browser with a simulated core, 2026-12-27 |
+| Integration | Scripts on other kinds of equipment: prompts in brackets, a new name, a log after the prompt, twelve page questions, output that is too long, one password for one question, hostile codes | Simulated equipment over raw TCP; no real devices |
+| Interface | Settings (search, preview, cancel, only what changed is saved), saving and connecting, throwing away changes, closed terminals, one side panel, next area, dividers by keyboard, the smallest window | The real page in a browser with a simulated core, 2026-12-27. No screen reader has been tried |
+| Manual | Settings, a colour scheme, the command palette and a script | The application on macOS arm64 with a local terminal, 2026-12-27 |
+| Manual | A script written, run and saved to a file | The application on macOS arm64 with a local terminal, 2026-12-27 |
 | Windows | Vet, tests, start, install and uninstall | GitHub Actions (`.github/workflows/build.yml`). Passed on 2026-12-26: tests and start on x64 and ARM64, installer on x64 |
 
 Not tested: network equipment from any vendor, serial hardware, the Windows program beyond starting it, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. There are no automated tests of the interface.
