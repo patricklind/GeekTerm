@@ -1,6 +1,7 @@
 package connection
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/keys"
 	"github.com/geekterm/geekterm/internal/security"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -65,6 +67,8 @@ type Dialer struct {
 	UI       UI
 	// Audit is optional and never receives secrets.
 	Audit func(kind, detail string)
+	// Memory is optional: passwords the user asked to have remembered.
+	Memory *credentials.Memory
 	// NoDefaultKeys disables the ~/.ssh/id_* fallback (used by tests).
 	NoDefaultKeys bool
 }
@@ -308,7 +312,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 	}
 	alg := algorithms(t.LegacyAlgorithms)
-	a := &auth{d: d, ctx: ctx, t: t, w: w}
+	a := &auth{d: d, ctx: ctx, t: t, w: w, user: user}
 	defer a.close()
 	// The login starts after the host key. A proxy command may have logged in
 	// to something on the way, and nobody can tell from here.
@@ -361,6 +365,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
+	a.keep()
 	settle(nc)
 	if t.secretUser() {
 		d.audit("ssh.connected", addr)
@@ -467,6 +472,9 @@ type auth struct {
 	t       *Target
 	w       *watchdog
 	err     error // first provider failure, more useful than "unable to authenticate"
+	user    string
+	typed   string // to be remembered if it works
+	tried   string // remembered, and sent
 	pwUsed  bool
 	otpUsed bool
 	agent   io.ReadWriteCloser
@@ -510,38 +518,95 @@ func (a *auth) secret(ref string) (string, error) {
 	return s.Reveal(), nil
 }
 
+func (a *auth) memoryKey() string { return "password\x00" + a.user + "\x00" + a.t.addr() }
+
+// remembered returns a password that the user typed earlier. It is used once.
+func (a *auth) remembered() (string, bool) {
+	if a.pwUsed || a.profile().PasswordRef != "" {
+		return "", false
+	}
+	v, ok := a.d.Memory.Get(a.memoryKey())
+	if ok {
+		a.pwUsed, a.tried = true, v
+	}
+	return v, ok
+}
+
+// refused forgets a remembered password when the server asks again.
+func (a *auth) refused() {
+	if a.tried != "" {
+		a.d.Memory.Drop(a.memoryKey(), a.tried)
+		a.tried = ""
+	}
+}
+
+// keep remembers what was typed, now that the login has worked.
+func (a *auth) keep() {
+	if a.typed != "" {
+		a.d.Memory.Put(a.memoryKey(), a.typed)
+		a.typed = ""
+	}
+}
+
 func (a *auth) ask(text string, f []Field) ([]string, error) {
+	r, err := a.question(Question{Text: text, Fields: f})
+	return r.Values, err
+}
+
+func (a *auth) question(q Question) (Answer, error) {
+	q.Kind, q.Host = "auth", a.t.addr()
+	q.Remember = q.Remember && a.d.Memory != nil
 	// The library tries the next method after a refusal, which must not
 	// bring up another prompt.
 	if errors.Is(a.err, errCancelled) {
-		return nil, a.err
+		return Answer{}, a.err
 	}
 	defer a.w.pause()()
-	r, err := a.d.UI.Ask(a.ctx, Question{Kind: "auth", Host: a.t.addr(), Text: text, Fields: f})
+	r, err := a.d.UI.Ask(a.ctx, q)
 	if err != nil {
-		return nil, err
+		return Answer{}, err
 	}
-	if !r.OK || len(r.Values) != len(f) {
-		return nil, a.fail(errCancelled)
+	if !r.OK || len(r.Values) != len(q.Fields) {
+		return Answer{}, a.fail(errCancelled)
 	}
-	return r.Values, nil
+	r.Remember = r.Remember && q.Remember
+	return r, nil
 }
 
 func (a *auth) signers() ([]ssh.Signer, error) {
 	p := a.profile()
 	var out []ssh.Signer
+	safe := func(s ssh.Signer) ssh.Signer {
+		if a.t.LegacyAlgorithms {
+			return s
+		}
+		return withoutSHA1(s)
+	}
+	cert := a.certificate(p)
+	// with offers the certificate before the bare key.
+	with := func(s ssh.Signer) {
+		if cert != nil && bytes.Equal(cert.Key.Marshal(), s.PublicKey().Marshal()) {
+			if c, err := ssh.NewCertSigner(cert, s); err == nil {
+				out = append(out, c)
+				cert = nil
+			}
+		}
+		out = append(out, s)
+	}
 	if p.KeyPath != "" {
 		s, err := a.keyFile(p)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, s)
+		with(safe(s))
 	}
 	if sock := credentials.AgentPath(p.AgentSocket); sock != "" {
 		if c, err := dialAgent(sock); err == nil {
 			a.agent = c
 			if s, err := agent.NewClient(c).Signers(); err == nil {
-				out = append(out, s...)
+				for _, x := range s {
+					with(safe(x))
+				}
 			} else {
 				a.d.UI.Notice("SSH agent: " + err.Error())
 			}
@@ -555,17 +620,40 @@ func (a *auth) signers() ([]ssh.Signer, error) {
 			// Only keys that open without a passphrase; others belong in an agent.
 			if b, err := os.ReadFile(filepath.Join(home, ".ssh", n)); err == nil {
 				if s, err := ssh.ParsePrivateKey(b); err == nil {
-					out = append(out, s)
+					cert, _ = keys.Certificate(filepath.Join(home, ".ssh", n) + "-cert.pub")
+					with(safe(s))
 				}
+				clear(b)
 			}
 		}
 	}
-	if !a.t.LegacyAlgorithms {
-		for i, s := range out {
-			out[i] = withoutSHA1(s)
-		}
+	if cert != nil && p.CertPath != "" {
+		a.d.UI.Notice("Certificate " + p.CertPath + ": its key is neither in the key file nor in the SSH agent")
 	}
 	return out, nil
+}
+
+// certificate reads the one the profile names, or the one beside its key.
+func (a *auth) certificate(p credentials.Profile) *ssh.Certificate {
+	path := p.CertPath
+	if path == "" {
+		if p.KeyPath == "" {
+			return nil
+		}
+		path = keys.CertFor(p.KeyPath)
+	}
+	c, err := keys.Certificate(expand(path))
+	if err != nil {
+		if p.CertPath != "" || !errors.Is(err, os.ErrNotExist) {
+			a.d.UI.Notice("Certificate " + path + ": " + err.Error())
+		}
+		return nil
+	}
+	if keys.Expired(c, time.Now()) {
+		a.d.UI.Notice("Certificate " + path + ": " + keys.CertText(c, time.Now()))
+		return nil
+	}
+	return c
 }
 
 // withoutSHA1 keeps an RSA key from signing with SHA-1, which the library
@@ -589,12 +677,19 @@ func expand(p string) string {
 }
 
 func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
-	b, err := os.ReadFile(expand(p.KeyPath))
+	b, err := keys.Read(expand(p.KeyPath))
 	if err != nil {
 		return nil, a.fail(fmt.Errorf("private key: %w", err))
 	}
 	defer clear(b)
-	s, err := ssh.ParsePrivateKey(b)
+	open := func(pass []byte) (ssh.Signer, error) {
+		k, err := keys.Parse(b, pass)
+		if err != nil {
+			return nil, err
+		}
+		return ssh.NewSignerFromSigner(k)
+	}
+	s, err := open(nil)
 	var missing *ssh.PassphraseMissingError
 	if !errors.As(err, &missing) {
 		if err != nil {
@@ -602,20 +697,29 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 		}
 		return s, nil
 	}
-	var pass string
+	what := "passphrase\x00" + p.KeyPath
+	var r Answer
 	if p.PassphraseRef != "" {
+		var pass string
 		pass, err = a.secret(p.PassphraseRef)
+		r.Values = []string{pass}
 	} else {
-		var v []string
-		if v, err = a.ask("Passphrase for "+p.KeyPath, []Field{{Label: "Passphrase"}}); err == nil {
-			pass = v[0]
+		if pass, ok := a.d.Memory.Get(what); ok {
+			if s, err := open([]byte(pass)); err == nil {
+				return s, nil
+			}
+			a.d.Memory.Drop(what, pass) // the file has changed
 		}
+		r, err = a.question(Question{Text: "Passphrase for " + p.KeyPath, Fields: []Field{{Label: "Passphrase"}}, Remember: true})
 	}
 	if err != nil {
 		return nil, err
 	}
-	if s, err = ssh.ParsePrivateKeyWithPassphrase(b, []byte(pass)); err != nil {
+	if s, err = open([]byte(r.Values[0])); err != nil {
 		return nil, a.fail(fmt.Errorf("private key %s: %w", p.KeyPath, err))
+	}
+	if r.Remember {
+		a.d.Memory.Put(what, r.Values[0])
 	}
 	return s, nil
 }
@@ -625,16 +729,28 @@ func (a *auth) password() (string, error) {
 		a.pwUsed = true
 		return a.secret(ref)
 	}
+	if v, ok := a.remembered(); ok {
+		return v, nil
+	}
+	a.refused()
 	text := "Password"
 	if a.pwUsed {
 		text = "The password was rejected. Password"
 	}
 	a.pwUsed = true
-	v, err := a.ask(text, []Field{{Label: "Password"}})
+	return a.typedPassword(text)
+}
+
+func (a *auth) typedPassword(text string) (string, error) {
+	a.typed = ""
+	r, err := a.question(Question{Text: text, Fields: []Field{{Label: "Password"}}, Remember: a.profile().PasswordRef == ""})
 	if err != nil {
 		return "", err
 	}
-	return v[0], nil
+	if r.Remember {
+		a.typed = r.Values[0]
+	}
+	return r.Values[0], nil
 }
 
 var (
@@ -655,16 +771,30 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 	out := make([]string, len(questions))
 	var fields []Field
 	var idx []int
+	pw := -1 // the field that is a password, if there is exactly one
 	for i, q := range questions {
+		isPassword := !echos[i] && passwordPrompt.MatchString(q) && !otpPrompt.MatchString(q)
+		if isPassword {
+			if v, ok := a.remembered(); ok {
+				out[i] = v
+				continue
+			}
+			a.refused()
+		}
 		var err error
 		switch {
 		case !a.otpUsed && p.OTPRef != "" && otpPrompt.MatchString(q):
 			a.otpUsed = true
 			out[i], err = a.secret(p.OTPRef)
-		case !echos[i] && !a.pwUsed && p.PasswordRef != "" && passwordPrompt.MatchString(q) && !otpPrompt.MatchString(q):
+		case isPassword && !a.pwUsed && p.PasswordRef != "":
 			a.pwUsed = true
 			out[i], err = a.secret(p.PasswordRef)
 		default:
+			if isPassword && pw < 0 {
+				pw = len(fields)
+			} else if isPassword {
+				pw = -2 // an old and a new one, perhaps
+			}
 			fields, idx = append(fields, Field{Label: strings.TrimSpace(q), Echo: echos[i]}), append(idx, i)
 		}
 		if err != nil {
@@ -672,12 +802,18 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 		}
 	}
 	if len(fields) > 0 {
-		v, err := a.ask(strings.TrimSpace(name+"\n"+instruction), fields)
+		if pw != -1 {
+			a.typed = ""
+		}
+		r, err := a.question(Question{Text: strings.TrimSpace(name + "\n" + instruction), Fields: fields, Remember: pw >= 0 && p.PasswordRef == ""})
 		if err != nil {
 			return nil, err
 		}
 		for j, i := range idx {
-			out[i] = v[j]
+			out[i] = r.Values[j]
+		}
+		if r.Remember {
+			a.typed = r.Values[pw]
 		}
 	}
 	return out, nil

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- SSH keys, under File > SSH Keys: make a key, save a copy with another passphrase, convert a PuTTY key (.ppk), add a key to the SSH agent, and put the public key on the server a terminal is connected to. Files are never replaced.
+- PuTTY keys can be used directly in a credential profile.
+- Login with OpenSSH certificates, beside the key or at a path of their own, also when the key is in an agent. An expired one is reported and not used.
+- A typed password or passphrase can be remembered until GeekTerm quits. It is kept in memory only, and forgotten if the server refuses it.
 - Passwords, user names and one-time codes from Bitwarden, KeePassXC and HashiCorp Vault, through their own command line programs. If Bitwarden or a KeePassXC database is locked, GeekTerm asks once for all terminals, and locks again after 15 minutes without use, from the File menu, or when it quits.
 - Automatic login: wait for a text and answer it with a user name, a password, a one-time code or your own text. Works over SSH, Telnet, raw TCP and serial lines. Passwords come from a credential profile when they are asked for, and are never written in the step.
 - SCP for equipment without SFTP: one file by its name, in both directions.

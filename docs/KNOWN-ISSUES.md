@@ -4,6 +4,9 @@
 - The import from OpenSSH does not use `Match` conditions other than `all`, takes one key per host, and reads `Include` with at most two wildcard folders. What it leaves out is listed.
 - Import and export have been tried with files in tests and with a simulated core, not through the file dialogs of the real application.
 - Automatic reconnection does not happen when a proxy command is used and the first attempt fails, since the command may have been refused a login.
+- PuTTY keys: tested with files made by the tests after PuTTY's documentation, not with files from PuTTY itself. Keys protected with Argon2d must be saved again with Argon2id.
+- On Windows a new key file gets the permissions of its folder. `~/.ssh` is normally private to the user; check this if you save it elsewhere.
+- Putting a key on a server needs a Unix shell there. Network equipment and Windows servers usually store keys in another way.
 - The Windows program has only been started by the build server. The local shell, the SSH agent and the dialogs have not been tried there. Its packages are not signed, so Windows will warn about them.
 - The macOS build is not notarized.
 - macOS pauses drawing in windows that are fully covered; the terminal catches up when it becomes visible.

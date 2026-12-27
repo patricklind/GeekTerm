@@ -15,7 +15,7 @@ export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
 export interface Question {
   kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string;
-  fingerprint?: string; recorded?: string[]; fields?: { label: string; echo: boolean }[];
+  fingerprint?: string; recorded?: string[]; fields?: { label: string; echo: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
   state(s: State): void;
@@ -271,7 +271,7 @@ export class Term {
       else if (text === "\x1b" || text === "\x03") this.stopRetry();
     } else this.frame(this.pasting ? PASTE : DATA, b);
   }
-  reply(id: number, ok: boolean, values: string[] = []) { this.control({ type: "reply", id, ok, values }); }
+  reply(id: number, ok: boolean, values: string[] = [], remember = false) { this.control({ type: "reply", id, ok, values, remember }); }
 
   /** Whether the program is asking for a password, judged by the text before the cursor. */
   get secretPrompt() {

@@ -1,6 +1,7 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, message, type Command, type Folder, type Item, type Opening, type Preferences, type Preview, type Session, type Transfer, type Tree } from "./api";
+import { KeysDialog } from "./keys";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog, SeveralDialog } from "./dialogs";
 import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
 import { FilesPanel } from "./files";
@@ -15,7 +16,7 @@ import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
+type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "several"; v: Item[]; done: () => void } | { k: "credentials" | "keys" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -274,7 +275,7 @@ export function App({ initial }: { initial: Preferences }) {
     const zoom = (n: number) => { const p = live.current.prefs; api.savePreferences({ ...p, fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
     switch (a) {
       case "new-session": return setDialog({ k: "session", v: newSession("") });
-      case "quick": case "credentials": case "hostkeys": case "settings": return setDialog({ k: a });
+      case "quick": case "credentials": case "keys": case "hostkeys": case "settings": return setDialog({ k: a });
       case "commands": case "highlight": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
@@ -458,13 +459,14 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
+      {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={prefs} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
       {dialog?.k === "highlight" && <HighlightDialog prefs={prefs} onClose={() => setDialog(null)} />}
       {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={openQuick} />}
-      {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v) => { panes[ask.pane]?.term.reply(ask.id, ok, v); setAsks((a) => a.filter((x) => x !== ask)); }} />}
+      {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}
       {confirm && <Modal key={confirm.title} title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
     </div>
   );

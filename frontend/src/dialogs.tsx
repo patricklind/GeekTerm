@@ -381,7 +381,7 @@ function RefField({ label, quiet, value, onChange, keychain, none }: { label: st
   );
 }
 
-const blank: Profile = { id: "", name: "", username: "", usernameRef: "", passwordRef: "", otpRef: "", keyPath: "", passphraseRef: "", agentSocket: "system" };
+const blank: Profile = { id: "", name: "", username: "", usernameRef: "", passwordRef: "", otpRef: "", keyPath: "", certPath: "", passphraseRef: "", agentSocket: "system" };
 
 export function CredentialsDialog({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<Profile[]>([]), [p, setP] = useState<Profile | null>(null), [err, setErr] = useState("");
@@ -399,6 +399,7 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
         <RefField label={t("One-time code")} none={t("Ask when connecting")} value={p.otpRef} onChange={(otpRef) => up({ otpRef })} />
         <Row label={t("SSH agent")}><select value={p.agentSocket} onChange={(e) => up({ agentSocket: e.target.value })}><option value="system">{t("System agent")}</option><option value="1password">{t("1Password agent")}</option><option value="none">{t("Do not use an agent")}</option>{!["system", "1password", "none"].includes(p.agentSocket) && <option>{p.agentSocket}</option>}</select></Row>
         <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) up({ keyPath: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
+        <Row label={t("Certificate file")} hint={t("Only needed when it is not beside the key, as key-cert.pub. Its key may also be in the agent.")}><input value={p.certPath ?? ""} onChange={(e) => up({ certPath: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
         {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
         <p className="note">{t("Only references are stored. The password is fetched when you connect.")}</p>
       </Modal>
@@ -463,13 +464,15 @@ export function QuickDialog({ onClose, onConnect }: { onClose: () => void; onCon
   );
 }
 
-export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean, values?: string[]) => void }) {
+export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean, values?: string[], remember?: boolean) => void }) {
+  const [keep, setKeep] = useState(false);
   const [v, setV] = useState<string[]>(() => (q.fields ?? [{}]).map(() => ""));
   const no = () => reply(false);
   if (q.kind === "auth") return (
-    <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v)}>
+    <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
+      {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
     </Modal>
   );
   if (q.kind === "unlock") return (

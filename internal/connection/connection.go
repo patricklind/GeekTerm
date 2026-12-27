@@ -41,6 +41,7 @@ type Question struct {
 	Fingerprint string   `json:"fingerprint,omitempty"`
 	Recorded    []string `json:"recorded,omitempty"`
 	Fields      []Field  `json:"fields,omitempty"`
+	Remember    bool     `json:"remember,omitempty"` // the user may choose to have the answer remembered
 }
 
 type Field struct {
@@ -49,8 +50,9 @@ type Field struct {
 }
 
 type Answer struct {
-	OK     bool
-	Values []string
+	OK       bool
+	Values   []string
+	Remember bool
 }
 
 // UI is how a connection attempt talks to the person who started it.

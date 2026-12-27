@@ -36,6 +36,7 @@ type Core struct {
 	Profiles *credentials.Store
 	OP       credentials.OnePassword
 	Secrets  *credentials.Registry
+	Memory   *credentials.Memory
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
 	Files    *files.Manager
@@ -74,9 +75,9 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	if home, err := os.UserHomeDir(); err == nil {
 		hk.ReadOnly = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, HostKeys: hk, Dir: dir}
+	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, Memory: &credentials.Memory{}, HostKeys: hk, Dir: dir}
 	c.Engine = &terminal.Engine{
-		Sessions: st, Profiles: c.Profiles, Secrets: reg, HostKeys: hk,
+		Sessions: st, Profiles: c.Profiles, Secrets: reg, Memory: c.Memory, HostKeys: hk,
 		Audit:  func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
 		LogDir: func() string { return filepath.Join(dir, "logs") },
 	}
@@ -91,8 +92,14 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 
 func (c *Core) Close() error {
 	c.Engine.Close(2 * time.Second)
-	c.Secrets.Lock()
+	c.Lock()
 	return c.DB.Close()
+}
+
+// Lock closes the password managers and forgets passwords that were typed.
+func (c *Core) Lock() {
+	c.Secrets.Lock()
+	c.Memory.Clear()
 }
 
 func changed(what string) {

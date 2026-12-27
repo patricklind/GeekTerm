@@ -17,13 +17,15 @@ import (
 // Profile describes how to authenticate. Fields ending in Ref are references
 // such as op://vault/item/field or keychain://<id>, never values.
 type Profile struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Username      string `json:"username"`
-	UsernameRef   string `json:"usernameRef"`
-	PasswordRef   string `json:"passwordRef"`
-	OTPRef        string `json:"otpRef"`
-	KeyPath       string `json:"keyPath"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Username    string `json:"username"`
+	UsernameRef string `json:"usernameRef"`
+	PasswordRef string `json:"passwordRef"`
+	OTPRef      string `json:"otpRef"`
+	KeyPath     string `json:"keyPath"`
+	// CertPath is only needed when the certificate is not beside the key.
+	CertPath      string `json:"certPath"`
 	PassphraseRef string `json:"passphraseRef"`
 	// AgentSocket is "none", "system", "1password" or a socket path.
 	AgentSocket string `json:"agentSocket"`
@@ -41,7 +43,7 @@ func (p *Profile) validate(reg *Registry) error {
 	if p.Name == "" {
 		return errors.New("name is required")
 	}
-	for _, v := range []string{p.Name, p.Username, p.UsernameRef, p.PasswordRef, p.OTPRef, p.KeyPath, p.PassphraseRef, p.AgentSocket} {
+	for _, v := range []string{p.Name, p.Username, p.UsernameRef, p.PasswordRef, p.OTPRef, p.KeyPath, p.CertPath, p.PassphraseRef, p.AgentSocket} {
 		if len(v) > 1024 || strings.ContainsFunc(v, unicode.IsControl) {
 			return errors.New("a field is too long or contains control characters")
 		}
