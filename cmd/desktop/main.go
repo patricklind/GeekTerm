@@ -90,7 +90,11 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
 	d.app.RegisterService(application.NewService(d.system))
 	d.workspace = app.NewWorkspace(context.Background(), core)
-	d.app.RegisterService(application.NewService(app.NewFileService(core)))
+	moves := app.NewFileService(core)
+	d.app.RegisterService(application.NewService(moves))
+	d.app.RegisterService(application.NewService(app.NewModemService(core, moves)))
+	d.tftp = app.NewTftpService(core, moves)
+	d.app.RegisterService(application.NewService(d.tftp))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
 	d.app.RegisterService(application.NewService(app.NewConfigService(core)))
@@ -127,6 +131,7 @@ type desktop struct {
 	core      *app.Core
 	system    *app.SystemService
 	workspace *app.Workspace
+	tftp      *app.TftpService
 	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
@@ -273,6 +278,9 @@ func (d *desktop) confirm(title, action string, do func()) {
 }
 
 func (d *desktop) shutdown() {
+	if d.tftp != nil {
+		d.tftp.Stop()
+	}
 	if d.core != nil {
 		d.core.Close()
 	}

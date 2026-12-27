@@ -41,6 +41,10 @@
 - [x] Script engine corrected after a security review (21 findings)
 - [x] Script recorder
 - [x] Saved configurations: read, encrypted versions, comparison, search
+- [x] Colours per session and folder, folders for saved commands
+- [x] File transfers and TFTP corrected after a security review (11 findings) and a network review (17 findings)
+- [x] Tests against other programs in local containers (`make lab`)
+- [ ] Own colour schemes
 - [ ] Keys per session, and keys that run a script or a program
 - [ ] Session lock
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, message, type Effective, type Folder, type HostKey, type Item, type LoginStep, type OPEntry, type OPField, type Profile, type Serial, type Session, type Settings } from "./api";
+import { SCHEMES } from "./schemes";
 import { t } from "./i18n";
 import { folderPaths, parseQuick, type Quick } from "./logic";
 import type { Question } from "./term";
@@ -110,6 +111,13 @@ function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effect
   </>;
 }
 
+function LookSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const name = (id?: string) => { const x = id && SCHEMES.find((y) => y.id === id); return x ? t(x.name) : t("As in Settings"); };
+  const group = (dark: boolean) => SCHEMES.filter((x) => x.id && x.dark === dark).map((x) => <option key={x.id} value={x.id}>{t(x.name)}</option>);
+  return <Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
+    <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>;
+}
+
 function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settings; set: Setter; inh: Effective | null }) {
   return <>
     <Row k="lineDelayMs" label={t("Pause after each pasted line (ms)")}><input type="number" min={0} max={60000} value={s.lineDelayMs ?? ""} placeholder={inheritedText(inh, "lineDelayMs")} onChange={(e) => set({ lineDelayMs: num(e.target.value) })} /></Row>
@@ -214,7 +222,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.configCommand, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.configCommand, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
   return <>
@@ -235,6 +243,7 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
+        <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
       <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
@@ -278,6 +287,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Colours")} s={initial.settings} keys={["scheme"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
     </Modal>
@@ -307,6 +317,7 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
         <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
         <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
         <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>
+        <Fold name={t("Colours")}><LookSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Equipment")}><DeviceSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Pasting and anti-idle")}><InputSettings s={s} set={set} inh={MIXED} /></Fold>
       </Several.Provider>

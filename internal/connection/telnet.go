@@ -111,6 +111,8 @@ type plainConn struct {
 	replies    []byte
 	cols, rows int
 	us, them   [256]bool // options in force on each side
+	raw        bool      // a file is being moved
+	asked      [2]bool   // binary was asked for by us, for each side
 	lostErr    error
 	once       sync.Once
 }
@@ -169,7 +171,8 @@ func (c *plainConn) Write(p []byte) (int, error) {
 	for start := 0; start < len(p); start += chunk {
 		part := p[start:min(start+chunk, len(p))]
 		c.mu.Lock()
-		binary, echo := c.us[optBinary], !c.them[optEcho]
+		raw := c.raw
+		binary, echo := c.us[optBinary], !c.them[optEcho] && !raw
 		c.mu.Unlock()
 		out := make([]byte, 0, len(part)+8)
 		for i, b := range part {
@@ -178,7 +181,7 @@ func (c *plainConn) Write(p []byte) (int, error) {
 			switch {
 			case b == iac:
 				out = append(out, iac)
-			case b == '\r' && !binary && (next == len(p) || p[next] != '\n'):
+			case b == '\r' && !binary && (raw || next == len(p) || p[next] != '\n'):
 				out = append(out, 0) // a bare CR is sent as CR NUL
 			}
 		}
@@ -191,6 +194,53 @@ func (c *plainConn) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// Binary is implemented by connections that change some bytes on their way,
+// and can be told not to.
+type Binary interface{ Binary(on bool) }
+
+// Binary asks the far end to leave every byte alone while a file is moved. If
+// it will not, a carriage return is still sent so that it arrives as one.
+func (c *plainConn) Binary(on bool) {
+	if !c.telnet {
+		return
+	}
+	if on {
+		// What is sent before the answer could be read in either way.
+		defer func() {
+			for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+				c.mu.Lock()
+				ok := c.us[optBinary]
+				c.mu.Unlock()
+				if ok {
+					return
+				}
+			}
+		}()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if on {
+		c.raw, c.asked = true, [2]bool{!c.us[optBinary], !c.them[optBinary]}
+	} else {
+		c.raw = false
+	}
+	// Only what was asked for is taken back.
+	if c.asked[0] {
+		if c.us[optBinary] = false; on {
+			c.send(iac, will, optBinary)
+		} else {
+			c.send(iac, wont, optBinary)
+		}
+	}
+	if c.asked[1] {
+		if c.them[optBinary] = false; on {
+			c.send(iac, do, optBinary)
+		} else {
+			c.send(iac, dont, optBinary)
+		}
+	}
 }
 
 func (c *plainConn) enqueue(b []byte) error {
@@ -302,7 +352,13 @@ func (c *plainConn) receive() {
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := c.nc.Read(buf)
-		if text := d.feed(buf[:n], c.command); len(text) > 0 {
+		text := d.feed(buf[:n], func(verb, opt byte, data []byte) {
+			c.command(verb, opt, data)
+			if opt == optBinary && (verb == will || verb == wont) {
+				d.binary = verb == will
+			}
+		})
+		if len(text) > 0 {
 			if _, werr := c.pw.Write(text); werr != nil {
 				return
 			}
@@ -323,6 +379,8 @@ type decoder struct {
 	state byte // 0 text, iac, a verb, sb, or se for an IAC inside sb
 	cr    bool
 	sub   []byte
+	// binary is set when the far end sends every byte as it is.
+	binary bool
 }
 
 func (d *decoder) feed(in []byte, command func(verb, opt byte, data []byte)) []byte {
@@ -334,7 +392,7 @@ func (d *decoder) feed(in []byte, command func(verb, opt byte, data []byte)) []b
 				d.state = iac
 				continue
 			}
-			if !(b == 0 && d.cr) { // CR NUL is a bare CR
+			if !(b == 0 && d.cr && !d.binary) { // CR NUL is a bare CR
 				out = append(out, b)
 			}
 			d.cr = b == '\r'

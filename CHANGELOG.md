@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Files through the terminal itself: Zmodem, Ymodem, Xmodem-1K and Xmodem in both directions, and a file as text or as it is. For equipment on a serial line, and servers that SFTP cannot reach. When `sz` or `rz` is started on a server, GeekTerm notices it and asks.
+- A TFTP server for firmware and configurations, under Terminal. It is off until you start it, shares one folder, answers only the networks you write, and stops by itself after an hour without use.
+- Login works when the SSH agent holds many keys. Servers hang up after a few, before the password; GeekTerm now tries again without them and says so.
+- Colours for one session or a folder, so that it is easy to see which equipment you are on.
+- Folders for saved commands. Commands in the same folder share one button.
 - Saved configurations of network equipment, in a panel next to the terminal: read them from one terminal or all, keep a version each time something has changed, see what differs between two, and search the newest of every device. They are encrypted, with the key in the system's keychain. See [docs/CONFIGURATIONS.md](docs/CONFIGURATIONS.md).
 - Record a script: do the work once in the terminal, and get a script that does the same. Passwords that the equipment does not show are not recorded.
 - A new settings window: eight pages, a search, a preview of colours and sizes before you save, and a way back to the standard values. New settings for colours in the terminal (nine schemes), size of everything, line height, spacing, cursor, bold, contrast, bell, mouse, scrolling, links, questions before pasting and closing, reconnecting, how long passwords are kept, the log folder, and values that every session starts from.

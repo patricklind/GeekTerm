@@ -42,6 +42,10 @@ type Target struct {
 	ProxyCommand string // see ParseCommand
 
 	proxyLogin *proxyLogin // set while one connection is made in two steps
+
+	// Set for a second try, after a server that was offered too many keys.
+	ownKeyOnly bool
+	user       string
 }
 
 // addr is in lower case because known_hosts is compared exactly. Otherwise a
@@ -305,7 +309,9 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 	defer w.timer.Stop()
 
 	user := "geekterm"
-	if !verifyOnly {
+	if t.user != "" {
+		user = t.user
+	} else if !verifyOnly {
 		if user, err = d.username(ctx, t, w); err != nil {
 			nc.Close()
 			return nil, err
@@ -362,6 +368,14 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		var ne *ssh.AlgorithmNegotiationError
 		if errors.As(err, &ne) && !t.LegacyAlgorithms {
 			return nil, fmt.Errorf("%s offers only algorithms that are disabled as insecure; legacy algorithms can be allowed for this session: %w", addr, err)
+		}
+		// A server counts each key as an attempt, and hangs up after some: with
+		// an agent full of keys nobody would get as far as the password.
+		if accepted && !verifyOnly && !t.ownKeyOnly && a.offered > 1 && !a.login && !strings.Contains(err.Error(), "unable to authenticate") {
+			d.UI.Notice("The server hung up after too many SSH keys. Trying again without those of the agent. A credential profile can name the one to use.")
+			again := *t
+			again.ownKeyOnly, again.user = true, user
+			return d.handshake(ctx, via, &again, kill, false)
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
@@ -477,6 +491,8 @@ type auth struct {
 	tried   string // remembered, and sent
 	pwUsed  bool
 	otpUsed bool
+	offered int  // keys
+	login   bool // it came as far as a password
 	agent   io.ReadWriteCloser
 }
 
@@ -573,9 +589,9 @@ func (a *auth) question(q Question) (Answer, error) {
 	return r, nil
 }
 
-func (a *auth) signers() ([]ssh.Signer, error) {
+func (a *auth) signers() (out []ssh.Signer, err error) {
 	p := a.profile()
-	var out []ssh.Signer
+	defer func() { a.offered = len(out) }()
 	safe := func(s ssh.Signer) ssh.Signer {
 		if a.t.LegacyAlgorithms {
 			return s
@@ -600,7 +616,7 @@ func (a *auth) signers() ([]ssh.Signer, error) {
 		}
 		with(safe(s))
 	}
-	if sock := credentials.AgentPath(p.AgentSocket); sock != "" {
+	if sock := credentials.AgentPath(p.AgentSocket); sock != "" && !a.t.ownKeyOnly {
 		if c, err := dialAgent(sock); err == nil {
 			a.agent = c
 			if s, err := agent.NewClient(c).Signers(); err == nil {
@@ -614,7 +630,7 @@ func (a *auth) signers() ([]ssh.Signer, error) {
 			a.d.UI.Notice("SSH agent: " + err.Error())
 		}
 	}
-	if a.t.Profile == nil && !a.d.NoDefaultKeys {
+	if a.t.Profile == nil && !a.d.NoDefaultKeys && !a.t.ownKeyOnly {
 		home, _ := os.UserHomeDir()
 		for _, n := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
 			// Only keys that open without a passphrase; others belong in an agent.
@@ -725,6 +741,7 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 }
 
 func (a *auth) password() (string, error) {
+	a.login = true
 	if ref := a.profile().PasswordRef; ref != "" && !a.pwUsed {
 		a.pwUsed = true
 		return a.secret(ref)
@@ -761,6 +778,7 @@ var (
 // interactive answers what it safely can and asks the user for the rest. A
 // stored secret is only sent for a hidden prompt that clearly names it.
 func (a *auth) interactive(name, instruction string, questions []string, echos []bool) ([]string, error) {
+	a.login = true
 	if len(questions) == 0 {
 		if instruction != "" {
 			a.d.UI.Notice(instruction)

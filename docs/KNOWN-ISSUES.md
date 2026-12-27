@@ -19,6 +19,12 @@
 - Replacing a file on a server writes straight into it, so an interrupted upload leaves it incomplete. Transfers cannot be resumed, and stop when the terminal is closed.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
 - SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
+- Files through the terminal have been tried with `sz` and `rz` in containers, but not with equipment or a serial line. Kermit is missing.
+- A server may hang up after a few SSH keys. GeekTerm then connects once more without the keys of the agent, so a key far down in a full agent is not found by itself: name it in a credential profile.
+- Xmodem does not send the length of a file, so up to 127 (1K: 1,023) extra characters can follow it. Zmodem does not number its packets; a line that loses whole packets can damage a file without either end seeing it, so compare a checksum after moving firmware. A size that the sender gives is shown but not enforced, so a hostile sender can fill the disk while an accepted transfer runs.
+- With Xmodem and Ymodem a server whose receiving program has died gets up to 1 KB of the file as if it was typed, up to ten times. Zmodem escapes line ends, so nothing is run there.
+- TFTP has no login and no encryption. Anyone who can reach the computer from the allowed networks can read the files while the server runs. On Windows, a computer with several addresses may answer from another one than the equipment asked, and then the equipment gets nothing. If GeekTerm is stopped by force during an upload, an empty file and one that ends in `.part` stay and must be deleted.
+- On Linux an ordinary user cannot use port 69. The TFTP server has not been tried on Windows, whose firewall asks the first time.
 - Dropping files on the panel has been tried with a simulated core only, not from Finder or Explorer.
 - A folder's user name is shown as inherited even when the login profile's user name is the one used.
 - A paste that waits for the prompt drops the rest if none comes within 30 seconds; it says so in the terminal.

@@ -22,7 +22,7 @@ func TestCommands(t *testing.T) {
 	if l, err := s.Commands(ctx); err != nil || len(l) != 1 || l[0].Text != "show version\nshow clock" || !l[0].Enter {
 		t.Fatal(l, err)
 	}
-	for _, bad := range []Command{{Text: "x"}, {Name: "x"}, {Name: "x", Text: "a\x1b[A"}, {Name: "a\nb", Text: "x"}} {
+	for _, bad := range []Command{{Text: "x"}, {Name: "x"}, {Name: "x", Text: "a\x1b[A"}, {Name: "a\nb", Text: "x"}, {Name: "a", Text: "x", Folder: "a\nb"}} {
 		if s.SaveCommands(ctx, []Command{bad}) == nil {
 			t.Errorf("accepted %+v", bad)
 		}
