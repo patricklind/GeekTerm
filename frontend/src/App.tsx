@@ -137,12 +137,14 @@ export function App({ initial }: { initial: Preferences }) {
   }, []);
   const stored = useRef("");
   useEffect(() => {
+    // Turning this off deletes what was stored, so the same tabs are saved again when it is turned on.
+    if (prefs.restore === "off") stored.current = "";
     if (!restored || prefs.restore === "off" || tabs.some((x) => leaves(x.layout).some((id) => !panes[id]))) return;
     const h = setTimeout(() => {
       const json = saveLayout({ current, tabs, panes: Object.fromEntries(Object.values(panes).map((p) => [p.id, { ...p, spec: p.term.spec }])) });
       // An empty window has nothing to say until it has had a tab.
       if (json === stored.current || (!stored.current && !tabs.length)) return;
-      api.saveLayout(json).then(() => { stored.current = json; }, fail);
+      api.saveLayout(json).then(() => { if (live.current.prefs.restore !== "off") stored.current = json; }, fail);
     }, 300);
     return () => clearTimeout(h);
   }, [restored, tabs, panes, current, prefs.restore, fail]);
