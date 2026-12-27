@@ -118,7 +118,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 | Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
-|  | Update check | No | Must be opt-in | 8 |
+|  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, not on Windows | 8 |
 
 ## Beyond the list
 

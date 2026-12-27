@@ -107,6 +107,7 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
 	f.AddSeparator()
 	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))
+	item(f, "Søg efter ny version…", "Check for Updates…", "", send("update"))
 	f.AddSeparator()
 	item(f, "Luk terminal", "Close Terminal", shortcut("Cmd+W", "Ctrl+Shift+W"), send("close"))
 	if !mac {

@@ -54,6 +54,8 @@
 | Integration | Sessions at the start: order, once for each run, several windows, a deleted session, a damaged list; the language from the system's list | Go tests |
 | Manual | A session that opens and connects at the start, and Danish from the system, by a script that works the interface inside the real app on macOS, started twice | The other system languages by tests only; not on Windows |
 | Integration | TFTP server: both directions, block sizes, text mode, lost and repeated packets, networks, hostile names, links, long pauses, equipment that starts over, the address that answers, too many transfers | Simulated clients, and the `tftp` program in macOS |
+| Integration | Updates: false and foreign signatures, another file or length, older versions, redirects, a server that is gone, the choice of the user, once a day | `internal/update`, `internal/app/update_test.go` |
+| Manual | A copy of the real application on macOS fetched a newer one from a local server, was exchanged and started again, with an intact signature | 2026-12-27 |
 | Integration | Network tools: subnets, masks and parts, port lists, open and closed ports, DNS answers from a small server in the test, ping and traceroute to this computer with the real programs, stopping, the lock | `internal/nettools`, `internal/app/nettools_test.go`; also run on Windows by GitHub Actions |
 | Manual | All five network tools by a script inside the real app on macOS | 2026-12-27 |
 | Interface | Files through the terminal, the TFTP window, colours per session, command folders | The real page in a browser with a simulated core, 2026-12-27 |

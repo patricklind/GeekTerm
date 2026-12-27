@@ -427,6 +427,7 @@ type Preferences struct {
 	Highlights   []Highlight `json:"highlights"`
 	Reconnect    bool        `json:"reconnect"` // after a lost connection
 	Restore      string      `json:"restore"`   // at start: off, tabs, connect
+	Updates      string      `json:"updates"`   // of GeekTerm: ask (nothing is chosen, so nothing is done), off, tell, fetch
 
 	// How the terminal looks. A scheme the interface does not know is the
 	// standard one.
@@ -460,7 +461,7 @@ type Preferences struct {
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu",
+	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
 		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
@@ -490,6 +491,8 @@ func (p Preferences) validate() error {
 		return errors.New("unknown choice for the right mouse button")
 	case p.Restore != "off" && p.Restore != "tabs" && p.Restore != "connect":
 		return errors.New("unknown choice for the start")
+	case p.Updates != "ask" && p.Updates != "off" && p.Updates != "tell" && p.Updates != "fetch":
+		return errors.New("unknown choice for updates")
 	case !schemeName.MatchString(p.DarkScheme) || !schemeName.MatchString(p.LightScheme):
 		return errors.New("unknown colour scheme")
 	case p.UISize < 80 || p.UISize > 200:

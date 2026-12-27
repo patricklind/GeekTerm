@@ -28,9 +28,10 @@ An open source, fully local terminal and session manager for network engineers.
 - Profiles for 13 kinds of network equipment: ready commands, colours, and output without pauses
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder
+- Updates itself, if you turn it on, with signed versions only
 - A lock that hides everything until your password is typed
 
-It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. The interface is drawn by the operating system's web view, from files inside the application.
+It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it. The interface is drawn by the operating system's web view, from files inside the application.
 
 ## Command line
 
@@ -59,7 +60,7 @@ The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opene
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it.
+Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it. [docs/RELEASING.md](docs/RELEASING.md) has all the steps, also the key that signs updates.
 
 ## 1Password
 
