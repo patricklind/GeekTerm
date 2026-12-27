@@ -7,7 +7,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// quiet keeps a console window from flashing up when op runs.
-func quiet(cmd *exec.Cmd) {
+// Quiet keeps a console window from flashing up when a program runs.
+func Quiet(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }

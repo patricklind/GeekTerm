@@ -2,12 +2,14 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. Serial, SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
 - SSH2 with password, key, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
 - Telnet and raw TCP, off until you allow them for a session
+- SOCKS and HTTP proxies, or a proxy command
+- Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
 - Tabs, split panes, several windows, find in terminal, session logs
@@ -27,13 +29,15 @@ make app      # build/GeekTerm.app for Apple silicon and Intel
 make dmg      # disk image
 make windows  # build/windows/<arch>/GeekTerm.exe, from any system
 make test
+make scan     # known vulnerabilities
+make sbom     # lists of components (CycloneDX)
 ```
 
 The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. It is not signed either.
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with the packages and their SHA-256 checksums. The draft stays private until someone publishes it.
+Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with the packages and their SHA-256 checksums and component lists. The draft stays private until someone publishes it.
 
 ## 1Password
 

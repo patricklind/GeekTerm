@@ -127,17 +127,26 @@ func (o OnePassword) Binary() (string, error) {
 	if o.Path != "" {
 		return o.Path, nil
 	}
-	if p, err := exec.LookPath("op"); err == nil {
+	if p, err := FindProgram("op"); err == nil {
 		return p, nil
 	}
-	if runtime.GOOS != "windows" {
-		for _, p := range []string{"/opt/homebrew/bin/op", "/usr/local/bin/op", "/usr/bin/op"} {
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+	return "", errors.New("the 1Password CLI (op) is not installed")
+}
+
+// FindProgram looks in PATH and in the usual places outside it.
+func FindProgram(name string) (string, error) {
+	p, err := exec.LookPath(name)
+	if err == nil {
+		return p, nil
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(name, "/") {
+		for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"} {
+			if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
 				return p, nil
 			}
 		}
 	}
-	return "", errors.New("the 1Password CLI (op) is not installed")
+	return "", err
 }
 
 // ErrOPNotConnected is matched by text in the user interface (i18n.ts).
@@ -153,7 +162,7 @@ func (o OnePassword) run(ctx context.Context, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.WaitDelay = 2 * time.Second
-	quiet(cmd)
+	Quiet(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

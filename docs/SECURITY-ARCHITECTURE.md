@@ -13,6 +13,8 @@
 | Secrets do not reach the interface or the logs | `Secret` prints as redacted; a test checks the frames sent to the interface |
 | Private keys stay in the agent | Only signing requests are sent to it |
 | Remote output is never run as application code | It goes to the terminal emulator only; control characters are removed from server text shown elsewhere |
+| A proxy login goes only to its own proxy | The two are inherited together, never one alone. The login is fetched when the proxy asks for it. Covered by tests |
+| A proxy command belongs to one session | It is never inherited from a folder and runs without a shell. The audit log records the name of the program, not its arguments |
 | Links and multi-line pastes are confirmed | Only `http` and `https` links open |
 | Nothing listens on the network | Except forwards that the user configures |
 | No assets from the network | Content security policy with `default-src 'none'` |
@@ -27,6 +29,8 @@ The database has file mode 0600 and holds host names, user names, references and
 
 - Go strings cannot be wiped, and the SSH library takes passwords as strings. Copies may stay in memory until the garbage collector reuses it.
 - Software running as the same user can read process memory and may be able to use an unlocked `op` CLI or agent.
+- The login to a proxy is only encrypted with an `https://` proxy. With the others the terminal says that it is not.
+- A proxy command runs with your permissions, and other programs can see its arguments. Do not write passwords in it.
 - Agent forwarding lets the remote administrator use your agent while you are connected. It is off by default.
 - The interface runs in the operating system's web view. Its files are bundled and it may load nothing else, but its security depends on the updates of the operating system (WebView2 on Windows).
 - File mode 0600 has no effect on Windows. There the database is protected by the permissions of your user folder.

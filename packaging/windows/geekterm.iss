@@ -44,6 +44,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Source: "..\..\build\windows\amd64\GeekTerm.exe"; DestDir: "{app}"; Check: not IsArm64; Flags: ignoreversion
 Source: "..\..\build\windows\arm64\GeekTerm.exe"; DestDir: "{app}"; Check: IsArm64; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\build\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\build\windows\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Check: NeedsWebView; Flags: deleteafterinstall
 
 [Icons]

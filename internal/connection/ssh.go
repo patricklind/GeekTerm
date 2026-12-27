@@ -32,6 +32,13 @@ type Target struct {
 	LegacyAlgorithms bool
 	AgentForwarding  bool
 	Forwards         []string
+
+	// How the first server is reached. At most one is set.
+	Proxy        string // see ParseProxy
+	ProxyProfile *credentials.Profile
+	ProxyCommand string // see ParseCommand
+
+	proxyLogin *proxyLogin // set while one connection is made in two steps
 }
 
 // addr is in lower case because known_hosts is compared exactly. Otherwise a
@@ -245,6 +252,9 @@ func (d *Dialer) client(ctx context.Context, via *ssh.Client, t *Target, kill fu
 	// from a provider is therefore fetched only after a separate handshake
 	// that ends once the key has been accepted.
 	if t.secretUser() {
+		// Both handshakes go through the proxy; its login is asked for once.
+		t.proxyLogin = &proxyLogin{}
+		defer func() { t.proxyLogin = nil }()
 		if _, err := d.handshake(ctx, via, t, kill, true); !errors.Is(err, errVerified) {
 			return nil, err
 		}
@@ -257,19 +267,9 @@ var errVerified = errors.New("host key accepted")
 func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill func(), verifyOnly bool) (*ssh.Client, error) {
 	addr := t.addr()
 	timeout := t.timeout()
-	d.UI.Notice("Connecting to " + addr)
-
-	dctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	var nc net.Conn
-	var err error
-	if via == nil {
-		nc, err = (&net.Dialer{}).DialContext(dctx, "tcp", addr)
-	} else {
-		nc, err = via.DialContext(dctx, "tcp", addr)
-	}
+	nc, err := d.open(ctx, via, t)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, err
 	}
 	// Closing the socket is the only way to interrupt a handshake.
 	abort := func() {
@@ -335,6 +335,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
+	settle(nc)
 	if t.secretUser() {
 		d.audit("ssh.connected", addr)
 	} else {

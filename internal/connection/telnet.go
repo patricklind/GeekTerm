@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -29,22 +28,14 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet boo
 		return nil, err
 	}
 	addr := t.addr()
-	d.UI.Notice("Connecting to " + addr)
-	d.UI.Notice("This connection is not encrypted")
-	dctx, stop := context.WithTimeout(ctx, t.timeout())
-	defer stop()
-	var nc net.Conn
-	if via == nil {
-		nc, err = (&net.Dialer{}).DialContext(dctx, "tcp", addr)
-	} else {
-		nc, err = via.DialContext(dctx, "tcp", addr)
-	}
+	nc, err := d.open(ctx, via, &t)
 	if err != nil {
-		if ctx.Err() == nil && dctx.Err() != nil {
-			err = errTimeout
-		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+		return nil, err
 	}
+	if c, ok := nc.(*commandConn); ok {
+		c.upOnData = true
+	}
+	d.UI.Notice("This connection is not encrypted")
 	if via != nil {
 		hops.down = make(chan error, 1)
 		go func() { hops.down <- via.Wait() }()

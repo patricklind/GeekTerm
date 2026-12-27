@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/geekterm/geekterm/internal/security"
@@ -150,6 +151,9 @@ func (s *SessionService) audit(ctx context.Context, old, x *sessions.Session) {
 	}
 	if x.Settings.AllowPlaintext && (moved || !old.Settings.AllowPlaintext) {
 		_ = s.c.DB.Audit(ctx, "session.plaintext", x.Name+" "+x.Host)
+	}
+	if c := x.Settings.ProxyCommand; c != "" && c != old.Settings.ProxyCommand {
+		_ = s.c.DB.Audit(ctx, "session.proxy-command", x.Name+" "+x.Host) // the command may be private
 	}
 }
 
@@ -316,6 +320,8 @@ func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) erro
 	changed("preferences")
 	return nil
 }
+
+func (s *SystemService) SerialPorts() ([]string, error) { return connection.SerialPorts() }
 
 func (s *SystemService) HostKeys() ([]security.HostKeyEntry, error) { return s.c.HostKeys.List() }
 

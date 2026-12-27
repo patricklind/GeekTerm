@@ -1,0 +1,296 @@
+package connection
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/testssh"
+)
+
+// relay joins both ends until either closes.
+func relay(a, b net.Conn) {
+	go func() { io.Copy(a, b); a.Close() }()
+	io.Copy(b, a)
+	b.Close()
+}
+
+// proxyServer accepts one kind of proxy traffic and reports the names asked for.
+func proxyServer(t *testing.T, kind, user, pass, to string) (addr string, asked chan string) {
+	asked = make(chan string, 8)
+	tg := listen(t, func(c net.Conn) {
+		r := bufio.NewReader(c)
+		take := func(n int) []byte { b := make([]byte, n); io.ReadFull(r, b); return b }
+		var ok []byte
+		switch kind {
+		case "http":
+			req, err := http.ReadRequest(r)
+			if err != nil {
+				return
+			}
+			u, p, _ := (&http.Request{Header: http.Header{"Authorization": req.Header["Proxy-Authorization"]}}).BasicAuth()
+			if user != "" && (u != user || p != pass) {
+				io.WriteString(c, "HTTP/1.1 407 Login\r\nProxy-Authenticate: Basic realm=\"x\"\r\nConnection: close\r\n\r\n")
+				return
+			}
+			asked <- req.Host
+			ok = []byte("HTTP/1.1 200 OK\r\nX: y\r\n\r\n")
+		case "socks4":
+			b := take(8)
+			if id, _ := r.ReadString(0); id != user+"\x00" {
+				c.Write([]byte{0, 93, 0, 0, 0, 0, 0, 0})
+				return
+			}
+			name, _ := r.ReadString(0)
+			asked <- strings.TrimSuffix(name, "\x00") + ":" + strconv.Itoa(int(b[2])<<8|int(b[3]))
+			ok = []byte{0, 90, 0, 0, 0, 0, 0, 0}
+		case "socks5":
+			take(int(take(2)[1]))
+			if user != "" {
+				c.Write([]byte{5, 2})
+				u := string(take(int(take(2)[1])))
+				if p := string(take(int(take(1)[0]))); u != user || p != pass {
+					c.Write([]byte{1, 1})
+					return
+				}
+				c.Write([]byte{1, 0})
+			} else {
+				c.Write([]byte{5, 0})
+			}
+			b := take(4)
+			var host string
+			switch b[3] {
+			case 1:
+				host = net.IP(take(4)).String()
+			case 3:
+				host = string(take(int(take(1)[0])))
+			case 4:
+				host = net.IP(take(16)).String()
+			}
+			p := take(2)
+			asked <- net.JoinHostPort(host, strconv.Itoa(int(p[0])<<8|int(p[1])))
+			ok = []byte{5, 0, 0, 3, 3, 'a', 'b', 'c', 0, 1} // an address of another kind
+		}
+		out, err := net.Dial("tcp", to)
+		if err != nil {
+			return
+		}
+		c.Write(ok)
+		relay(c, out)
+	})
+	return net.JoinHostPort(tg.Host, strconv.Itoa(tg.Port)), asked
+}
+
+func proxied(t *testing.T, kind, user string) (*Dialer, *ui, Target, chan string) {
+	srv := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	addr, asked := proxyServer(t, kind, user, "s3cret", net.JoinHostPort(srv.Host, strconv.Itoa(srv.Port)))
+	d, u := dialer(t, yes)
+	// The name does not exist: only the proxy can know where it is.
+	tg := Target{Host: "switch.invalid", Port: 22, Username: "admin", TimeoutSec: 5, Proxy: kind + "://" + addr,
+		Profile: &credentials.Profile{PasswordRef: "op://a/b/pw"}}
+	return d, u, tg, asked
+}
+
+func TestSSHThroughProxies(t *testing.T) {
+	for _, c := range []struct{ kind, user string }{{"http", ""}, {"http", "bob"}, {"socks5", ""}, {"socks5", "bob"}, {"socks4", ""}, {"socks4", "bob"}} {
+		t.Run(c.kind+c.user, func(t *testing.T) {
+			d, u, tg, asked := proxied(t, c.kind, c.user)
+			if c.user != "" {
+				tg.ProxyProfile = &credentials.Profile{Username: c.user, PasswordRef: "op://a/b/pw"}
+			}
+			conn, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+			if got := <-asked; got != "switch.invalid:22" {
+				t.Fatal(got)
+			}
+			said := strings.Join(u.notices, "\n")
+			if strings.Contains(said, "login to the proxy is not encrypted") != (c.user != "") || strings.Contains(said, "s3cret") {
+				t.Fatal(said)
+			}
+		})
+	}
+}
+
+func TestProxyLoginIsAskedForAndRejected(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		d, u, tg, _ := proxied(t, kind, "bob")
+		u.reply = func(q Question) Answer { return Answer{OK: true, Values: []string{"wrong"}} }
+		_, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24)
+		if err == nil || !strings.Contains(err.Error(), "rejected the login") {
+			t.Fatal(kind, err)
+		}
+		// The session's own profile must not be offered to the proxy.
+		if len(u.asked) != 2 || !strings.HasPrefix(u.asked[0].Host, "127.0.0.1:") {
+			t.Fatal(kind, u.asked)
+		}
+	}
+}
+
+func TestSilentProxy(t *testing.T) {
+	for _, kind := range []string{"http", "https", "socks4", "socks5"} {
+		silent := listen(t, func(c net.Conn) { io.Copy(io.Discard, c) })
+		d, _ := dialer(t, yes)
+		tg := Target{Host: "x.invalid", Port: 22, TimeoutSec: 1, Proxy: kind + "://" + net.JoinHostPort(silent.Host, strconv.Itoa(silent.Port))}
+		if _, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24); !errors.Is(err, errTimeout) {
+			t.Fatal(kind, err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(50*time.Millisecond, cancel)
+		tg.TimeoutSec = 30
+		start := time.Now()
+		if _, err := d.SSH(ctx, []Target{tg}, "xterm", 80, 24); !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+			t.Fatal(kind, err)
+		}
+	}
+}
+
+func TestParseProxy(t *testing.T) {
+	for in, want := range map[string]string{"socks5://p": "p:1080", "http://[::1]:3128": "[::1]:3128", "https://p/": "p:443"} {
+		if u, err := ParseProxy(in); err != nil || u.Host != want {
+			t.Error(in, u, err)
+		}
+	}
+	for _, in := range []string{"", "p:1080", "ftp://p", "http://", "http://u:p@h", "http://h/x", "http://h?x", "http://h:0", "http://h:99999", "http://h\r\nX: y"} {
+		if _, err := ParseProxy(in); err == nil {
+			t.Error("accepted", in)
+		}
+	}
+}
+
+func FuzzProxyAnswer(f *testing.F) {
+	f.Add([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+	f.Add([]byte{5, 2, 1, 0, 5, 0, 0, 3, 1, 'a', 0, 1})
+	f.Add([]byte{0, 90, 0, 0, 0, 0, 0, 0})
+	login := func() (string, string, error) { return "u", "p", nil }
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c := func() io.ReadWriter {
+			return struct {
+				io.Reader
+				io.Writer
+			}{bytes.NewReader(b), io.Discard}
+		}
+		viaHTTP(c(), "h:1", "")
+		viaSOCKS5(c(), "h", 1, login)
+		viaSOCKS4(c(), "h", 1, "")
+	})
+}
+
+func TestParseCommand(t *testing.T) {
+	got, err := ParseCommand(`"C:\Program Files\x.exe" -a '%h' %h:%p "" 100%% %r`, "h; rm -rf /", "22", "bob smith")
+	want := []string{`C:\Program Files\x.exe`, "-a", "h; rm -rf /", "h; rm -rf /:22", "", "100%", "bob smith"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, in := range []string{"", "  ", `x "y`, "x %", "x %z", `"" x`} {
+		if _, err := ParseCommand(in, "h", "1", "r"); err == nil {
+			t.Errorf("accepted %q", in)
+		}
+	}
+	if _, err := ParseCommand("x %r", "h", "1", ""); err == nil {
+		t.Error("no user name")
+	}
+}
+
+// TestMain lets the test program play the part of a proxy command.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 4 && os.Args[1] == "relay" {
+		c, err := net.Dial("tcp", os.Getenv("GEEKTERM_TEST_TO"))
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Stderr.WriteString("relay to " + os.Args[2] + " " + os.Args[3] + "\n")
+		go func() { io.Copy(c, os.Stdin); c.Close() }()
+		io.Copy(os.Stdout, c)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestSSHThroughCommand(t *testing.T) {
+	srv := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	t.Setenv("GEEKTERM_TEST_TO", net.JoinHostPort(srv.Host, strconv.Itoa(srv.Port)))
+	self, _ := os.Executable()
+	d, u := dialer(t, yes)
+	var audit []string
+	d.Audit = func(k, v string) { audit = append(audit, k+" "+v) }
+	tg := Target{Host: "switch.invalid", Port: 2222, Username: "admin", TimeoutSec: 10, ProxyCommand: `"` + self + `" relay %h %p`,
+		Profile: &credentials.Profile{PasswordRef: "op://a/b/pw"}}
+	c, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err, u.notices)
+	}
+	c.Close()
+	if said := strings.Join(u.notices, "\n"); !strings.Contains(said, "relay to switch.invalid 2222") {
+		t.Fatal(said)
+	}
+	if !slices.Contains(audit, "proxy.command "+self) {
+		t.Fatal(audit)
+	}
+	tg.ProxyCommand = "geekterm-no-such-program"
+	if _, err := d.SSH(context.Background(), []Target{tg}, "xterm", 80, 24); err == nil || !strings.Contains(err.Error(), "the program was not found") {
+		t.Fatal(err)
+	}
+}
+
+func TestProxyLoginIsAskedForOnce(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		d, u, tg, _ := proxied(t, kind, "bob")
+		d.Secrets = vault{"op://a/b/pw": "s3cret", "op://a/b/user": "admin"}
+		tg.Username, tg.Profile = "", &credentials.Profile{UsernameRef: "op://a/b/user", PasswordRef: "op://a/b/pw", AgentSocket: "none"}
+		u.reply = func(q Question) Answer {
+			switch {
+			case strings.HasPrefix(q.Kind, "hostkey"):
+				return Answer{OK: true}
+			case q.Fields[0].Echo:
+				return Answer{OK: true, Values: []string{"bob"}}
+			}
+			return Answer{OK: true, Values: []string{"s3cret"}}
+		}
+		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		c.Close()
+		logins := 0
+		for _, q := range u.asked {
+			if q.Kind == "auth" {
+				logins++
+			}
+		}
+		if logins != 2 { // user name and password
+			t.Error(kind, logins, "questions")
+		}
+	}
+}
+
+func TestPasswordOnlyForBasicProxies(t *testing.T) {
+	for header, want := range map[string]bool{
+		`Basic realm="x"`: true, `basic`: true, `Digest realm="a", Basic realm="b"`: true,
+		`Digest realm="Basic office"`: false, `Digest realm="a, basic b"`: false, `Digest realm="a\", basic "`: false, `NTLM`: false,
+	} {
+		near, far := net.Pipe()
+		go func() {
+			http.ReadRequest(bufio.NewReader(far))
+			io.WriteString(far, "HTTP/1.1 407 Login\r\nProxy-Authenticate: "+header+"\r\n\r\n")
+			far.Close()
+		}()
+		if err := viaHTTP(near, "h:1", ""); errors.Is(err, errProxyLogin) != want {
+			t.Error(header, err)
+		}
+		near.Close()
+	}
+}
