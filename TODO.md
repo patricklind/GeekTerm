@@ -8,13 +8,13 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 1. Before the first public release
 
-- [ ] 👤 Merge the pull request for `vendor-profiles`, set the version to 0.2.0 and push the tag `v0.2.0`. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
+- [ ] 👤 Merge the pull request for `release-0.2.0` and push the tag `v0.2.0`. The tag makes a draft release with the Windows installer, the Mac disk image, checksums and component lists
 - [ ] 👤 Publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
 - [ ] 👤 Certificate for Windows: sign the program and the installer
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
-- [ ] 💻 Test an upgrade from an older installed version, with its data kept
+- [ ] 💻 Test an upgrade with the installers. The data of 0.1.0 has been opened by the core of 0.2.0 on macOS, with a session and its folder kept
 - [ ] 💻 Automated tests of the interface in the packaged program
 
 ## 2. Built, but not tried with the real thing

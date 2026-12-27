@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0
+
 - Equipment profiles. When you say what a session or folder is, such as Cisco IOS, Junos or FortiOS, it gets ready commands in the command line and the command palette, and colours for its log messages, errors and interfaces. GeekTerm can also turn off the pauses in long output by itself, if you choose it. 13 kinds are known.
 - Sessions from LibreNMS, the same way as from NetBox: File > Get Equipment from NetBox or LibreNMS. It is only read.
 - Keys of their own for a session or a folder. A key can send a text, choose something in the menu, run one of your scripts, or do as usual where the folder has changed it.
