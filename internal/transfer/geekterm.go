@@ -43,6 +43,8 @@ type fileSession struct {
 	// HadProxyCommand tells that there was one. The command itself can hold a
 	// password and stays here.
 	HadProxyCommand bool `json:"hadProxyCommand,omitempty"`
+	// HadLoginSteps tells the same of the login steps.
+	HadLoginSteps bool `json:"hadLoginSteps,omitempty"`
 }
 
 // Export writes a folder with everything below it, or all sessions when
@@ -105,9 +107,9 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, fo
 		out.Folders = append(out.Folders, fileFolder{f.ID, f.ParentID, f.Name, f.Settings, l})
 	}
 	for _, s := range all {
-		x := fileSession{Session: *s, HadProxyCommand: s.Settings.ProxyCommand != ""}
+		x := fileSession{Session: *s, HadProxyCommand: s.Settings.ProxyCommand != "", HadLoginSteps: len(s.Settings.LoginSteps) > 0}
 		x.fileLogin = logins(&x.Settings)
-		x.Settings.ProxyCommand = ""
+		x.Settings.ProxyCommand, x.Settings.LoginSteps = "", nil
 		out.Sessions = append(out.Sessions, x)
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
@@ -132,6 +134,9 @@ func readJSON(b []byte, name string) (*Plan, error) {
 		p.logins[s.ID] = login{profile: s.Login, proxyProfile: s.ProxyLogin}
 		if s.HadProxyCommand && s.Settings.ProxyCommand == "" {
 			p.left(NoCommand, s.Name, "")
+		}
+		if s.HadLoginSteps && len(s.Settings.LoginSteps) == 0 {
+			p.left(NoSteps, s.Name, "")
 		}
 		p.Sessions = append(p.Sessions, &s.Session)
 	}

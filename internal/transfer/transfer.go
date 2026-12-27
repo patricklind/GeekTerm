@@ -37,13 +37,16 @@ const (
 	NoForwards  = "forwards"
 	NoCommand   = "proxyCommand"
 	NoAgent     = "agentForwarding"
-	NoMatch     = "match"    // conditions that cannot be evaluated
-	NoOption    = "option"   // a setting without a counterpart
-	NoKey       = "key"      // a key file that is missing or one too many
-	NoLogin     = "login"    // a login profile that does not exist here
-	NoJump      = "jumpHost" // a loop of jump hosts; the last one is dropped
-	NoRoute     = "route"    // sessions whose jump host is missing
-	NoSecret    = "secret"   // a column with passwords
+	NoMatch     = "match"         // conditions that cannot be evaluated
+	NoOption    = "option"        // a setting without a counterpart
+	NoKey       = "key"           // a key file that is missing or one too many
+	NoLogin     = "login"         // a login profile that does not exist here
+	NoJump      = "jumpHost"      // a loop of jump hosts; the last one is dropped
+	NoRoute     = "route"         // sessions whose jump host is missing
+	NoSecret    = "secret"        // a column with passwords
+	NoSteps     = "loginSteps"    // would be sent to the equipment
+	NoIdle      = "antiIdle"      // text that would be sent by itself
+	NoRemote    = "remoteCommand" // would be run on the server
 	NoRow       = "invalid"
 
 	// These do come along, and the user should know.
@@ -150,6 +153,7 @@ func (p *Plan) finish() error {
 			p.left(NoAgent, f.Name, "")
 			f.Settings.AgentForwarding = nil
 		}
+		p.quiet(f.Name, &f.Settings)
 		p.tell(f.Name, f.Settings)
 	}
 	kept := p.Sessions[:0]
@@ -178,6 +182,15 @@ func (p *Plan) finish() error {
 			p.left(NoRow, s.Name, err.Error())
 			continue
 		}
+		if c := set.RemoteCommand; c != "" {
+			p.left(NoRemote, s.Name, c)
+			set.RemoteCommand = ""
+		}
+		if len(set.LoginSteps) > 0 {
+			p.left(NoSteps, s.Name, "")
+			set.LoginSteps = nil
+		}
+		p.quiet(s.Name, set)
 		p.tell(s.Name, s.Settings)
 		kept = append(kept, s)
 	}
@@ -189,6 +202,18 @@ func (p *Plan) finish() error {
 		return errors.New("the file is too large")
 	}
 	return nil
+}
+
+// quiet drops what would type by itself: a file must not send commands.
+func (p *Plan) quiet(name string, s *sessions.Settings) {
+	if s.AntiIdleSec != nil && *s.AntiIdleSec != 0 || s.AntiIdleText != nil {
+		text := ""
+		if s.AntiIdleText != nil {
+			text = *s.AntiIdleText
+		}
+		p.left(NoIdle, name, text)
+	}
+	s.AntiIdleSec, s.AntiIdleText = nil, nil
 }
 
 // tell lists settings that come along and that a person may want to know of.

@@ -4,10 +4,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,7 +36,21 @@ func headers(next http.Handler) http.Handler {
 }
 
 func main() {
+	// Checked here, where the person who typed it can see the answer.
+	targets, err := app.ParseArgs(os.Args[1:])
+	switch {
+	case errors.Is(err, app.ErrUsage):
+		say(app.Usage, 0)
+	case errors.Is(err, app.ErrVersion):
+		say("GeekTerm "+app.Version, 0)
+	case err != nil:
+		say(err.Error(), 2)
+	}
 	dir, err := app.DataDir()
+	if err != nil {
+		fatal(err)
+	}
+	key, err := app.InstanceKey(dir)
 	if err != nil {
 		fatal(err)
 	}
@@ -48,7 +64,8 @@ func main() {
 		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(dir, "WebView2")},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "io.github.geekterm." + instanceSuffix(),
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.openWindow() },
+			OnSecondInstanceLaunch: func(s application.SecondInstanceData) { d.second(s.Args) },
+			EncryptionKey:          key,
 		},
 		ErrorHandler: func(err error) {
 			// Wails exits after a fatal error, which on Windows usually means
@@ -73,6 +90,7 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
 	d.app.RegisterService(application.NewService(d.system))
 	d.workspace = app.NewWorkspace(context.Background(), core)
+	d.app.RegisterService(application.NewService(app.NewFileService(core)))
 	d.app.RegisterService(application.NewService(app.NewWorkspaceService(d.workspace)))
 	d.app.HandleStream("terminal", d.terminal)
 	d.app.Event.On("changed", func(e *application.CustomEvent) {
@@ -86,10 +104,15 @@ func main() {
 		}
 	})
 	d.updateMenu()
-	d.ready.Store(true)
-	for range d.workspace.Windows() {
-		d.newWindow("")
+	action := ""
+	if len(targets) > 0 {
+		action = core.Open(context.Background(), targets)
 	}
+	for range d.workspace.Windows() {
+		d.newWindow(action)
+		action = ""
+	}
+	d.ready.Store(true)
 	if err := d.app.Run(); err != nil {
 		fatal(err)
 	}
@@ -111,10 +134,37 @@ type desktop struct {
 	quitting bool
 }
 
-func (d *desktop) openWindow() {
-	if d.ready.Load() {
-		d.newWindow("")
+// second handles a start while the program is running already.
+func (d *desktop) second(args []string) {
+	if !d.ready.Load() {
+		return
 	}
+	var targets []app.Target
+	if len(args) > 1 {
+		var err error
+		if targets, err = app.ParseArgs(args[1:]); err != nil {
+			slog.Error("command line", "error", err)
+			return
+		}
+	}
+	if len(targets) == 0 {
+		d.newWindow("")
+		return
+	}
+	d.send(d.core.Open(context.Background(), targets))
+}
+
+// say writes an answer to the command line and ends the program. A windowed
+// program on Windows has no output, so there it is a message.
+func say(text string, code int) {
+	if runtime.GOOS == "windows" {
+		showError(text)
+	} else if code == 0 {
+		fmt.Println(text)
+	} else {
+		fmt.Fprintln(os.Stderr, text)
+	}
+	os.Exit(code)
 }
 
 // newWindow opens a window. The page carries out the menu action, if any, when
@@ -122,12 +172,20 @@ func (d *desktop) openWindow() {
 func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	url := "/"
 	if action != "" {
-		url += "#" + action
+		url += "#" + neturl.PathEscape(action)
 	}
 	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
 		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
-		DefaultContextMenuDisabled: true, UseApplicationMenu: true,
+		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
+	})
+	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		// The file panel names its terminal; elsewhere nothing happens.
+		if to, paths := e.Context().DropTargetDetails(), e.Context().DroppedFiles(); to != nil && len(paths) > 0 {
+			if term := to.Attributes["data-files"]; term != "" {
+				w.EmitEvent("dropped", map[string]string{"term": term, "pick": d.core.Files.Pick(paths)})
+			}
+		}
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.mayClose(w.ID()) {

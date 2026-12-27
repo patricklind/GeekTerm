@@ -167,7 +167,8 @@ func (f *Folder) check() error {
 		return err
 	}
 	f.Settings.LegacyAlgorithms, f.Settings.AllowPlaintext, f.Settings.Forwards = false, false, nil
-	f.Settings.ProxyCommand, f.Settings.Serial = "", nil
+	f.Settings.ProxyCommand, f.Settings.RemoteCommand, f.Settings.Serial = "", "", nil
+	f.Settings.LoginSteps = nil
 	return f.Settings.validate()
 }
 
@@ -496,6 +497,129 @@ func (st *Store) Move(ctx context.Context, ids []string, folderID string) error 
 	return nil
 }
 
+// Change is an edit of several sessions at once.
+type Change struct {
+	IDs []string `json:"ids"`
+	// Keys are the JSON names of the settings to take from Settings. One that
+	// is not set there goes back to being inherited.
+	Keys       []string `json:"keys"`
+	Settings   Settings `json:"settings"`
+	AddTags    []string `json:"addTags"`
+	RemoveTags []string `json:"removeTags"`
+}
+
+// together lists the settings that Change may touch: those a folder can have.
+// What weakens security is decided for one session at a time.
+var together = strings.Fields(`username port credentialId jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
+	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText`)
+
+// Edit changes several sessions, or none if one of them does not allow it.
+func (st *Store) Edit(ctx context.Context, c Change) error {
+	keys := slices.Clone(c.Keys)
+	for _, k := range keys {
+		if !slices.Contains(together, k) {
+			return fmt.Errorf("%s cannot be changed for several sessions", k)
+		}
+	}
+	if slices.Contains(keys, "proxy") { // its login belongs to it
+		keys = append(keys, "proxyCredentialId")
+	}
+	raw := func(s Settings) (m map[string]json.RawMessage) {
+		_ = json.Unmarshal([]byte(js(s)), &m)
+		return m
+	}
+	from := raw(c.Settings)
+	var list []*Session
+	for _, id := range c.IDs {
+		s, err := st.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		to := raw(s.Settings)
+		for _, k := range keys {
+			if v, ok := from[k]; ok {
+				to[k] = v
+			} else {
+				delete(to, k)
+			}
+		}
+		s.Settings = Settings{}
+		if err := json.Unmarshal([]byte(js(to)), &s.Settings); err != nil {
+			return err
+		}
+		s.Tags = slices.DeleteFunc(s.Tags, func(t string) bool { return slices.Contains(c.RemoveTags, t) })
+		for _, t := range c.AddTags {
+			if !slices.Contains(s.Tags, t) {
+				s.Tags = append(s.Tags, t)
+			}
+		}
+		if err := s.validate(); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+		if j := s.Settings.JumpHostID; j != nil && *j == s.ID {
+			return fmt.Errorf("%s: %w", s.Name, errors.New("a session cannot be its own jump host"))
+		}
+		list = append(list, s)
+	}
+	return st.insert(ctx, nil, list)
+}
+
+// Below returns the sessions in a folder and the folders in it.
+func (st *Store) Below(ctx context.Context, folderID string, limit int) ([]Item, error) {
+	return st.items(ctx, `WHERE folder_id IN (WITH RECURSIVE below(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN below ON f.parent_id=below.id) SELECT id FROM below)
+		ORDER BY name COLLATE NOCASE, id LIMIT ?`, folderID, limit)
+}
+
+// Named finds one session by its name, or by the names of its folders and
+// itself with slashes between.
+func (st *Store) Named(ctx context.Context, name string) (*Item, error) {
+	list, err := st.items(ctx, "WHERE name=? COLLATE NOCASE LIMIT 1000", name)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 1 {
+		return &list[0], nil
+	}
+	folders, err := st.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]Folder{}
+	for _, f := range folders {
+		byID[f.ID] = f
+	}
+	path := func(i Item) string {
+		p := i.Name
+		for n, id := 0, i.FolderID; id != "" && n <= len(folders); n++ {
+			p, id = byID[id].Name+"/"+p, byID[id].ParentID
+		}
+		return p
+	}
+	if len(list) > 1 {
+		var where []string
+		for _, i := range list[:min(len(list), 5)] {
+			where = append(where, path(i))
+		}
+		return nil, fmt.Errorf("several sessions have this name; write the folder too: %s", strings.Join(where, ", "))
+	}
+	at := strings.LastIndexByte(name, '/')
+	if at < 0 {
+		return nil, ErrNotFound
+	}
+	if list, err = st.items(ctx, "WHERE name=? COLLATE NOCASE", name[at+1:]); err != nil {
+		return nil, err
+	}
+	want := "/" + strings.ToLower(strings.TrimPrefix(name, "/"))
+	list = slices.DeleteFunc(list, func(i Item) bool { return !strings.HasSuffix("/"+strings.ToLower(path(i)), want) })
+	switch len(list) {
+	case 0:
+		return nil, ErrNotFound
+	case 1:
+		return &list[0], nil
+	}
+	return nil, errors.New("several sessions have this name in folders with the same name")
+}
+
 func (st *Store) Clone(ctx context.Context, id string) (*Session, error) {
 	s, err := st.Get(ctx, id)
 	if err != nil {
@@ -528,7 +652,8 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 		layers = append(layers, layer{f.Name, f.Settings})
 	}
 	e := resolve(layers)
-	e.LegacyAlgorithms, e.Forwards = s.Settings.LegacyAlgorithms, s.Settings.Forwards
+	e.LegacyAlgorithms, e.Forwards, e.RemoteCommand = s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand
+	e.LoginSteps = s.Settings.LoginSteps
 	if e.ProxyCommand = s.Settings.ProxyCommand; e.ProxyCommand != "" {
 		e.Proxy, e.ProxyCredentialID = "", "" // the session's own choice
 	}

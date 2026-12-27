@@ -19,6 +19,7 @@ import (
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
+	"github.com/geekterm/geekterm/internal/files"
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/terminal"
@@ -36,6 +37,7 @@ type Core struct {
 	OP       credentials.OnePassword
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
+	Files    *files.Manager
 	Dir      string
 }
 
@@ -77,10 +79,19 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 		Audit:  func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
 		LogDir: func() string { return filepath.Join(dir, "logs") },
 	}
+	c.Files = &files.Manager{Client: c.Engine.SSH, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
+		if a := application.Get(); a != nil {
+			a.Event.Emit("transfer", t)
+		}
+	}}
+	c.Engine.Ended = c.Files.End
 	return c, nil
 }
 
-func (c *Core) Close() error { return c.DB.Close() }
+func (c *Core) Close() error {
+	c.Engine.Close(2 * time.Second)
+	return c.DB.Close()
+}
 
 func changed(what string) {
 	if a := application.Get(); a != nil {
@@ -180,6 +191,16 @@ func (s *SessionService) Move(ctx context.Context, ids []string, folderID string
 	return s.done(s.c.Sessions.Move(ctx, ids, folderID))
 }
 
+// Edit changes several sessions at once.
+func (s *SessionService) Edit(ctx context.Context, c sessions.Change) error {
+	return s.done(s.c.Sessions.Edit(ctx, c))
+}
+
+// Below lists what "connect to all" in a folder opens, one more than it may.
+func (s *SessionService) Below(ctx context.Context, folderID string) ([]sessions.Item, error) {
+	return s.c.Sessions.Below(ctx, folderID, 101)
+}
+
 func (s *SessionService) Clone(ctx context.Context, id string) (*sessions.Session, error) {
 	x, err := s.c.Sessions.Clone(ctx, id)
 	if err == nil {
@@ -270,6 +291,10 @@ type Preferences struct {
 	FontSize   int    `json:"fontSize"`
 	Scrollback int    `json:"scrollback"`
 	CopySelect bool   `json:"copySelect"`
+	// Option sends Esc first on macOS, and no longer types special letters.
+	OptionMeta  bool   `json:"optionMeta"`
+	RightClick  string `json:"rightClick"` // menu, paste
+	MiddlePaste bool   `json:"middlePaste"`
 	// ScreenReader lets assistive technology read terminal output.
 	ScreenReader bool        `json:"screenReader"`
 	CommandBar   bool        `json:"commandBar"`
@@ -280,7 +305,7 @@ type Preferences struct {
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Highlights: []Highlight{
+	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu", Highlights: []Highlight{
 		{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 		{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
 		{Pattern: `\b(up|ok|connected|established|success(ful)?|enabled)\b`, Color: "green"},
@@ -303,6 +328,8 @@ func (p Preferences) validate() error {
 		return errors.New("font size must be between 6 and 72")
 	case p.Scrollback < 0 || p.Scrollback > 1_000_000:
 		return errors.New("scrollback must be between 0 and 1,000,000 lines")
+	case p.RightClick != "menu" && p.RightClick != "paste":
+		return errors.New("unknown choice for the right mouse button")
 	case p.Restore != "off" && p.Restore != "tabs" && p.Restore != "connect":
 		return errors.New("unknown choice for the start")
 	}

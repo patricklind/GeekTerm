@@ -7,7 +7,7 @@
 | A changed host key is never accepted silently | The user must type the host address. Covered by tests |
 | No secret is fetched before the host key is accepted | Secrets are resolved inside the authentication callbacks. Covered by tests |
 | Legacy algorithms need permission per session | Off by default, never inherited |
-| Unencrypted protocols need permission per session | Telnet and raw TCP are refused until allowed, never inherited, and marked “Not encrypted”. Stored credentials are not used with them. Covered by tests |
+| Unencrypted protocols need permission per session | Telnet and raw TCP are refused until allowed, never inherited, and marked “Not encrypted”. Stored credentials are used with them only by login steps that the user has added to that session. Covered by tests |
 | Commands to several terminals are confirmed | The exact text and the terminals are shown. If one of them asks for a password, nothing is sent to any of them, and the text is not kept in the history. In a command of several lines, the rest is dropped when a password is asked for |
 | Passwords are stored outside the database | Profiles hold references: `op://…` or `keychain://<id>` |
 | Secrets do not reach the interface or the logs | `Secret` prints as redacted; a test checks the frames sent to the interface |
@@ -15,10 +15,17 @@
 | Remote output is never run as application code | It goes to the terminal emulator only; control characters are removed from server text shown elsewhere |
 | A proxy login goes only to its own proxy | The two are inherited together, never one alone. The login is fetched when the proxy asks for it. Covered by tests |
 | A proxy command belongs to one session | It is never inherited from a folder and runs without a shell. The audit log records the name of the program, not its arguments |
-| An imported file cannot give permissions | Old algorithms, unencrypted connections, forwards, proxy commands and agent forwarding are left out and listed. Your login profiles are used only if you tick it. Sessions whose jump host is missing are left out instead of connecting directly. Covered by tests |
-| An export holds no secrets | Login profiles are named, not included, and proxy commands stay behind. Host and user names, notes and your own fields are in it. Covered by tests |
+| An imported file cannot give permissions | Old algorithms, unencrypted connections, forwards, proxy commands, commands to run on the server, login steps, anti-idle text and agent forwarding are left out and listed. Your login profiles are used only if you tick it. Sessions whose jump host is missing are left out instead of connecting directly. Covered by tests |
+| An export holds no secrets | Login profiles are named, not included, and proxy commands and login steps stay behind. Host and user names, notes and your own fields are in it. Covered by tests |
 | A refused login is not repeated | Automatic reconnection needs a lost network, and stops at any failure after the host key, and always when a proxy command fails. Covered by tests |
+| An automatic login gives a password only to a prompt | The steps belong to one session. A password answers only the line the cursor is on, never a banner, and is dropped if that line has changed while it was looked up. A value with a line break is refused. Typing stops the steps for good. If the connection is lost before the login is over, or within 30 seconds of a password, it is not made again by itself. Text for a password prompt is refused, so passwords are not stored in a step. Covered by tests |
+| The command line takes no passwords | It opens saved sessions and SSH addresses only, with the usual host key question, and waits while a dialog is open. What a second start tells the running program is encrypted with a key in your data folder, so other programs cannot make it open something unless they can read that folder. Covered by tests, except the encryption, which is the framework's |
 | Restored tabs repeat nothing | Only the choice of sessions and their place is saved. Turn it off under “At start” and it is deleted |
+| Anti-idle text does not end up in a password or a command | It is held back while a line is half written, a paste is running or the last line looks like a password prompt. The prompt is recognised by its words, so an unusual one can be missed |
+| A log stays in the log folder | Names are cleaned: no `..`, no slashes from a session's name, no reserved Windows names |
+| The interface cannot choose local files | It gets an id for what the user chose in a system dialog or dropped on the window, never a way to name a path. Downloads go to the folder chosen in the dialog, which the panel shows |
+| A server cannot write outside the chosen folder | Names are cleaned for all systems, links are left out, and the folder is opened as a root that paths cannot leave. Nothing on the computer is overwritten; a new name is used. Covered by tests with hostile names |
+| Files on a server are not lost by accident | Replacing and deleting ask first (SCP cannot tell, so its dialog warns each time), and deleting does not follow links. Both, and all transfers, are written to the audit log. Covered by tests |
 | Links and multi-line pastes are confirmed | Only `http` and `https` links open |
 | Nothing listens on the network | Except forwards that the user configures |
 | No assets from the network | Content security policy with `default-src 'none'` |

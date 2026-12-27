@@ -1,0 +1,394 @@
+// Package files moves files over the SSH connections of open terminals, by SFTP
+// or SCP.
+// It never opens a connection or logs in by itself.
+package files
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	maxEntries  = 5000   // shown of one folder
+	maxFiles    = 100000 // in one transfer
+	maxDepth    = 64
+	keptPerTerm = 50
+)
+
+// Entry is one file on the server.
+type Entry struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Mode     string `json:"mode"`     // as ls shows it
+	Perm     string `json:"perm"`     // octal
+	Modified int64  `json:"modified"` // milliseconds, 0 if unknown
+	Dir      bool   `json:"dir"`
+	Link     bool   `json:"link"`
+}
+
+type Listing struct {
+	Path    string  `json:"path"`
+	Entries []Entry `json:"entries"`
+	Total   int     `json:"total"`
+}
+
+// Manager keeps one SFTP channel for each terminal that uses it.
+type Manager struct {
+	Client func(term string) (*ssh.Client, error)
+	Emit   func(Transfer)
+	Audit  func(kind, detail string)
+	Limit  time.Duration // for an answer; 30 seconds if not set
+
+	mu    sync.Mutex
+	open  map[string]*channel
+	jobs  []*job
+	picks map[string][]string
+	lines map[string]*sync.Mutex // one transfer at a time for a terminal
+}
+
+type channel struct {
+	once sync.Once
+	c    *sftp.Client
+	err  error
+}
+
+func (m *Manager) limit() time.Duration {
+	if m.Limit > 0 {
+		return m.Limit
+	}
+	return 30 * time.Second
+}
+
+var errSilent = errors.New("the server does not answer")
+
+// wait runs something that takes no context. What is left behind ends with
+// the connection.
+func wait[T any](ctx context.Context, limit time.Duration, do func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() { v, err := do(); ch <- result{v, err} }()
+	late := time.NewTimer(limit)
+	defer late.Stop()
+	var none T
+	select {
+	case r := <-ch:
+		return r.v, r.err
+	case <-ctx.Done():
+		return none, ctx.Err()
+	case <-late.C:
+		return none, errSilent
+	}
+}
+
+func (m *Manager) channel(term string) (*channel, error) {
+	cl, err := m.Client(term)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	if m.open == nil {
+		m.open = map[string]*channel{}
+	}
+	ch := m.open[term]
+	if ch == nil {
+		ch = &channel{}
+		m.open[term] = ch
+	}
+	m.mu.Unlock()
+	ch.once.Do(func() {
+		var sess *ssh.Session
+		ch.c, ch.err = wait(context.Background(), m.limit(), func() (*sftp.Client, error) {
+			s, err := cl.NewSession()
+			if err != nil {
+				return nil, err
+			}
+			m.mu.Lock()
+			sess = s
+			m.mu.Unlock()
+			return start(s)
+		})
+		if ch.err == nil {
+			go func() { ch.c.Wait(); m.drop(term, ch) }()
+			return
+		}
+		m.drop(term, ch) // the next attempt starts over
+		m.mu.Lock()
+		if sess != nil {
+			go sess.Close()
+		}
+		m.mu.Unlock()
+		if !errors.Is(ch.err, errSilent) {
+			ch.err = fmt.Errorf("the server does not offer file transfer (SFTP): %w", ch.err)
+		}
+	})
+	return ch, ch.err
+}
+
+func start(s *ssh.Session) (*sftp.Client, error) {
+	in, err := s.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.RequestSubsystem("sftp"); err != nil {
+		return nil, err
+	}
+	return sftp.NewClientPipe(out, in, sftp.UseConcurrentWrites(true))
+}
+
+func (m *Manager) drop(term string, ch *channel) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.open[term] == ch {
+		delete(m.open, term)
+	}
+}
+
+// End forgets a terminal that is gone.
+func (m *Manager) End(term string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.open, term)
+	delete(m.lines, term)
+	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
+		if j.t.Term == term {
+			j.cancel()
+		}
+		return j.t.Term == term
+	})
+}
+
+// on runs one short operation on the server.
+func on[T any](ctx context.Context, m *Manager, term string, do func(*sftp.Client) (T, error)) (T, error) {
+	var none T
+	ch, err := m.channel(term)
+	if err != nil {
+		return none, err
+	}
+	v, err := wait(ctx, m.limit(), func() (T, error) { return do(ch.c) })
+	return v, plain(err)
+}
+
+// plain drops the library's wording where the reason is a common one.
+func plain(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.New("the file or folder does not exist")
+	case errors.Is(err, fs.ErrPermission):
+		return errors.New("the server refuses access")
+	case errors.Is(err, fs.ErrExist):
+		return errors.New("the name is in use")
+	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF):
+		return errors.New("the connection was lost")
+	}
+	return err
+}
+
+func check(p string) error {
+	if p == "" || len(p) > 4096 || strings.ContainsRune(p, 0) {
+		return errors.New("the path is not valid")
+	}
+	return nil
+}
+
+func checkName(n string) error {
+	if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00") || len(n) > 255 {
+		return errors.New("the name is not valid")
+	}
+	return nil
+}
+
+func entry(i fs.FileInfo) Entry {
+	e := Entry{Name: i.Name(), Size: i.Size(), Mode: i.Mode().String(), Perm: fmt.Sprintf("%03o", i.Mode().Perm()), Dir: i.IsDir(), Link: i.Mode()&fs.ModeSymlink != 0}
+	if t := i.ModTime(); t.Unix() > 0 {
+		e.Modified = t.UnixMilli()
+	}
+	return e
+}
+
+// List shows a folder. An empty path is where the server starts.
+func (m *Manager) List(ctx context.Context, term, dir string) (*Listing, error) {
+	if dir == "" {
+		dir = "."
+	}
+	if err := check(dir); err != nil {
+		return nil, err
+	}
+	return on(ctx, m, term, func(c *sftp.Client) (*Listing, error) {
+		full, err := c.RealPath(dir)
+		if err != nil {
+			return nil, err
+		}
+		all, err := c.ReadDir(full)
+		if err != nil {
+			return nil, err
+		}
+		l := &Listing{Path: full, Total: len(all), Entries: []Entry{}}
+		for _, i := range all {
+			// A name with a slash is not one that a server can have.
+			if checkName(i.Name()) == nil {
+				l.Entries = append(l.Entries, entry(i))
+			}
+		}
+		slices.SortFunc(l.Entries, func(a, b Entry) int {
+			if a.Dir != b.Dir {
+				if a.Dir {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
+		l.Entries = l.Entries[:min(len(l.Entries), maxEntries)]
+		links := 0
+		for i := range l.Entries {
+			if e := &l.Entries[i]; e.Link && links < 200 { // one question each
+				links++
+				if to, err := c.Stat(path.Join(full, e.Name)); err == nil {
+					e.Dir = to.IsDir()
+				}
+			}
+		}
+		return l, nil
+	})
+}
+
+func (m *Manager) audit(kind, detail string) {
+	if m.Audit != nil {
+		m.Audit(kind, detail)
+	}
+}
+
+type none = struct{}
+
+func (m *Manager) Mkdir(ctx context.Context, term, dir, name string) error {
+	if err := errors.Join(check(dir), checkName(name)); err != nil {
+		return err
+	}
+	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) { return none{}, c.Mkdir(path.Join(dir, name)) })
+	return err
+}
+
+// Rename never replaces a file.
+func (m *Manager) Rename(ctx context.Context, term, dir, from, to string) error {
+	if err := errors.Join(check(dir), checkName(from), checkName(to)); err != nil {
+		return err
+	}
+	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) {
+		if _, err := c.Lstat(path.Join(dir, to)); err == nil {
+			return none{}, fs.ErrExist
+		}
+		return none{}, c.Rename(path.Join(dir, from), path.Join(dir, to))
+	})
+	return err
+}
+
+func (m *Manager) Chmod(ctx context.Context, term, dir, name string, mode uint32) error {
+	if err := errors.Join(check(dir), checkName(name)); err != nil {
+		return err
+	}
+	if mode > 0o777 {
+		return errors.New("the permissions must be three digits from 0 to 7")
+	}
+	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) {
+		return none{}, c.Chmod(path.Join(dir, name), fs.FileMode(mode))
+	})
+	return err
+}
+
+// Delete removes files and folders with everything in them. Links are removed,
+// never followed.
+func (m *Manager) Delete(ctx context.Context, term, dir string, names []string) error {
+	if err := check(dir); err != nil {
+		return err
+	}
+	for _, n := range names {
+		if err := checkName(n); err != nil {
+			return err
+		}
+	}
+	ch, err := m.channel(term)
+	if err != nil {
+		return err
+	}
+	m.audit("sftp-delete", fmt.Sprintf("%d from %s", len(names), dir))
+	var remove func(p string, depth int) error
+	step := func(do func() (none, error)) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := wait(ctx, m.limit(), do)
+		return plain(err)
+	}
+	remove = func(p string, depth int) error {
+		if depth > maxDepth {
+			return errors.New("the folders are too deep")
+		}
+		var i fs.FileInfo
+		var in []fs.FileInfo
+		err := step(func() (_ none, err error) {
+			if i, err = ch.c.Lstat(p); err == nil && i.IsDir() {
+				in, err = ch.c.ReadDir(p)
+			}
+			return
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if !i.IsDir() {
+			err = step(func() (none, error) { return none{}, ch.c.Remove(p) })
+		} else {
+			for _, x := range in {
+				if checkName(x.Name()) != nil {
+					continue
+				}
+				if err := remove(path.Join(p, x.Name()), depth+1); err != nil {
+					return err
+				}
+			}
+			err = step(func() (none, error) { return none{}, ch.c.RemoveDirectory(p) })
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		return nil
+	}
+	for _, n := range names {
+		if err := remove(path.Join(dir, n), 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return '�'
+		}
+		return r
+	}, s)
+}
+
+func newID() string { return rand.Text() }

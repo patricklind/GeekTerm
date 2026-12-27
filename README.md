@@ -2,7 +2,7 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. SFTP, scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. Scripting and much more do not exist yet. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
 
 ## What works
 
@@ -12,14 +12,25 @@ An open source, fully local terminal and session manager for network engineers.
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
-- Tabs, split panes, several windows, find in terminal, session logs
+- Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH and CSV, and export and import of sessions
 - Tabs that come back after a restart, and reconnection when the network was lost
+- Files over SFTP in a panel next to the terminal, and SCP for equipment without it
+- Automatic login for equipment that asks in the terminal
+- Opening sessions from the command line
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
 - Danish and English, dark and light
 
 It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port. The interface is drawn by the operating system's web view, from files inside the application.
+
+## Command line
+
+```bash
+/Applications/GeekTerm.app/Contents/MacOS/GeekTerm core-sw1 Aarhus/sw2 admin@10.0.0.1:2222
+```
+
+On Windows it is `GeekTerm.exe` in the folder where it is installed. A saved session wins over a host with the same name; `--session` looks for sessions only. Everything opens in the GeekTerm that is running. Passwords are refused, since other programs can read a command line.
 
 ## Build
 

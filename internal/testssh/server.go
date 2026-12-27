@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -34,6 +36,11 @@ type Options struct {
 	Listen      string
 	Mute        bool // accept the login, then never answer
 	Config      func(*ssh.ServerConfig)
+	Files       string                                     // folder that SFTP starts in; no SFTP when empty
+	Program     string                                     // an SFTP server to run instead of the built-in one
+	Exec        func(command string, c ssh.Channel) uint32 // returns the exit status
+	Silent      bool                                       // accept SFTP, then never answer
+	Stuck       bool                                       // start SFTP properly, then never answer
 }
 
 func NewKey(t testing.TB) ssh.Signer {
@@ -105,7 +112,7 @@ func Start(t testing.TB, o Options) *Server {
 			if err != nil {
 				return
 			}
-			go serve(c, cfg, o.Mute)
+			go serve(c, cfg, o)
 		}
 	}()
 	return s
@@ -113,7 +120,7 @@ func Start(t testing.TB, o Options) *Server {
 
 func (s *Server) Stop() { s.ln.Close() }
 
-func serve(nc net.Conn, cfg *ssh.ServerConfig, mute bool) {
+func serve(nc net.Conn, cfg *ssh.ServerConfig, o Options) {
 	defer nc.Close()
 	nc.SetDeadline(time.Now().Add(time.Minute))
 	conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
@@ -124,14 +131,14 @@ func serve(nc net.Conn, cfg *ssh.ServerConfig, mute bool) {
 	defer conn.Close()
 	go forwards(conn, reqs)
 	for ch := range chans {
-		if mute {
+		if o.Mute {
 			continue
 		}
 		switch ch.ChannelType() {
 		case "session":
 			c, r, err := ch.Accept()
 			if err == nil {
-				go shell(c, r)
+				go shell(c, r, o)
 			}
 		case "direct-tcpip":
 			var m struct {
@@ -204,7 +211,7 @@ func forwards(conn *ssh.ServerConn, reqs <-chan *ssh.Request) {
 
 // shell understands: size, flood <bytes>, exit <code>, and hangup, which
 // closes without a status; everything else echoes.
-func shell(c ssh.Channel, reqs <-chan *ssh.Request) {
+func shell(c ssh.Channel, reqs <-chan *ssh.Request, o Options) {
 	defer c.Close()
 	size := make(chan [2]uint32, 16)
 	started := make(chan struct{})
@@ -218,6 +225,40 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request) {
 				size <- [2]uint32{binary.BigEndian.Uint32(r.Payload), binary.BigEndian.Uint32(r.Payload[4:])}
 			case "shell":
 				close(started)
+			case "subsystem":
+				r.Reply(o.Files != "" || o.Silent || o.Stuck, nil)
+				if o.Stuck {
+					c.Write([]byte{0, 0, 0, 5, 2, 0, 0, 0, 3}) // SSH_FXP_VERSION 3
+					continue
+				}
+				if o.Program != "" {
+					cmd := exec.Command(o.Program, "-d", o.Files)
+					cmd.Stdin, cmd.Stdout = c, c
+					cmd.Run()
+					c.Close()
+					return
+				}
+				if o.Files != "" && !o.Silent {
+					if s, err := sftp.NewServer(c, sftp.WithServerWorkingDirectory(o.Files)); err == nil {
+						s.Serve()
+					}
+					c.Close()
+					return
+				}
+				continue
+			case "exec":
+				r.Reply(true, nil)
+				if o.Exec != nil {
+					code := o.Exec(string(r.Payload[4:]), c)
+					c.CloseWrite()
+					c.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, code))
+					c.Close()
+					return
+				}
+				fmt.Fprintf(c, "ran %s\r\n", r.Payload[4:])
+				c.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+				c.Close()
+				return
 			}
 			if r.WantReply {
 				r.Reply(true, nil)

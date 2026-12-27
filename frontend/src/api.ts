@@ -20,7 +20,16 @@ export interface Settings {
   proxyCredentialId?: string;
   proxyCommand?: string;
   serial?: Serial;
+  logName?: string; logAppend?: boolean; logDaily?: boolean; logLine?: string; logHeader?: string; logFooter?: string;
+  charDelayMs?: number; lineDelayMs?: number; pastePrompt?: string;
+  antiIdleSec?: number; antiIdleText?: string;
+  remoteCommand?: string;
+  loginSteps?: LoginStep[];
 }
+export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
+/** What the command line asked for. */
+export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
+export interface Change { ids: string[]; keys: string[]; settings: Settings; addTags: string[]; removeTags: string[] }
 export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
 export interface Item { id: string; folderId: string; name: string; host: string; protocol: string; favorite: boolean }
@@ -33,13 +42,16 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect" }
+export interface Preferences { theme: "system" | "dark" | "light"; language: "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
 export interface Preview { id: string; source: string; name: string; sessions: number; folders: number; existing: number; profiles: string[]; keys: string[]; columns: string[]; left: Left[] }
 export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
+export interface Entry { name: string; size: number; mode: string; perm: string; modified: number; dir: boolean; link: boolean }
+export interface Listing { path: string; entries: Entry[]; total: number }
+export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string }
 export interface HostKey { host: string; type: string; fingerprint: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string }
 
@@ -49,6 +61,7 @@ const s = bind("SessionService");
 const c = bind("CredentialService");
 const y = bind("SystemService");
 const w = bind("WorkspaceService");
+const f = bind("FileService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -60,6 +73,8 @@ export const api = {
   deleteSessions: (ids: string[]) => s<void>("Delete", ids),
   moveSessions: (ids: string[], folder: string) => s<void>("Move", ids, folder),
   cloneSession: (id: string) => s<Session>("Clone", id),
+  editSessions: (x: Change) => s<void>("Edit", x),
+  below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
   readImport: (openSSH: boolean) => s<Preview | null>("ReadImport", openSSH),
@@ -74,6 +89,21 @@ export const api = {
   opVaults: () => c<OPEntry[]>("OPVaults"),
   opItems: (v: string) => c<OPEntry[]>("OPItems", v),
   opFields: (v: string, i: string) => c<OPField[]>("OPFields", v, i),
+
+  files: (term: string, dir: string) => f<Listing>("List", term, dir),
+  makeFolder: (term: string, dir: string, name: string) => f<void>("Mkdir", term, dir, name),
+  renameFile: (term: string, dir: string, from: string, to: string) => f<void>("Rename", term, dir, from, to),
+  permissions: (term: string, dir: string, name: string, mode: number) => f<void>("Chmod", term, dir, name, mode),
+  deleteFiles: (term: string, dir: string, names: string[]) => f<void>("Delete", term, dir, names),
+  download: (term: string, dir: string, names: string[]) => f<boolean>("Download", term, dir, names),
+  chooseFiles: (folder: boolean) => f<string>("Choose", folder),
+  compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
+  upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
+  getScp: (term: string, from: string) => f<boolean>("GetSCP", term, from),
+  putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
+  transfers: (term: string) => f<Transfer[]>("Transfers", term),
+  cancelTransfer: (id: string) => f<void>("Cancel", id),
+  clearTransfers: (term: string) => f<void>("Clear", term),
 
   info: () => y<Info>("Info"),
   preferences: () => y<Preferences>("Preferences"),

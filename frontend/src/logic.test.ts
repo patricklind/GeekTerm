@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { bytes, joinPath, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -86,4 +86,10 @@ test("tabs survive a restart, and a damaged layout does no harm", () => {
 test("attempts to reconnect get further apart", () => {
   expect([0, 1, 5, 6, 99].map((x) => retryDelay(x, 0))).toEqual([1, 2, 30, 60, 60]);
   expect(retryDelay(0, 1)).toBeCloseTo(1.3);
+});
+
+test("file sizes and paths on the server", () => {
+  expect([0, 999, 1000, 1536, 10 * 1024, 5 * 1024 ** 3].map(bytes)).toEqual(["0 B", "999 B", "1.0 kB", "1.5 kB", "10 kB", "5.0 GB"]);
+  expect([joinPath("/", "a"), joinPath("/a/", "b")]).toEqual(["/a", "/a/b"]);
+  expect(["/a/b", "/a", "/", "/a/b/", ""].map(parentPath)).toEqual(["/a", "/", "/", "/a", ""]);
 });

@@ -24,10 +24,15 @@ export interface Hooks {
   confirmPaste(text: string): Promise<boolean>;
   link(url: string): void;
   focus(): void;
+  log(s: LogState): void;
+  /** Names the terminal for moving files; empty when it cannot. */
+  files(id: string): void;
 }
+export type LogState = "off" | "on" | "paused";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-const DATA = 0, CONTROL = 1;
+const DATA = 0, CONTROL = 1, PASTE = 2;
+const mac = navigator.platform.startsWith("Mac");
 
 const dark: ITheme = {
   background: "#10161f", foreground: "#d7dee8", cursor: "#38d9a9", cursorAccent: "#10161f", selectionBackground: "#2f5568",
@@ -55,6 +60,7 @@ export class Term {
   private opened = false;
   private unacked = 0;
   private finding = false;
+  private pasting = false;
   private heard = 0; // when output last arrived
   private sending: Promise<boolean> = Promise.resolve(true);
   private marks: Highlighter;
@@ -100,6 +106,7 @@ export class Term {
     return {
       fontFamily: `${p.fontFamily ? `"${p.fontFamily}", ` : ""}ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`,
       fontSize: p.fontSize, scrollback: p.scrollback, theme: isDark ? dark : light, minimumContrastRatio: 3, screenReaderMode: p.screenReader,
+      macOptionIsMeta: p.optionMeta, rightClickSelectsWord: mac && p.rightClick === "menu",
     };
   }
 
@@ -167,10 +174,11 @@ export class Term {
       const m = JSON.parse(dec.decode(b.subarray(1)));
       if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
+      else if (m.type === "log") this.hooks.log(m.state);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
-          if (m.state === "connected") this.up = performance.now();
+          if (m.state === "connected") { this.up = performance.now(); this.hooks.files(m.files ?? ""); }
           this.set(m.state);
         }
       }
@@ -189,6 +197,8 @@ export class Term {
     this.stream = null;
     st?.close();
     this.set("closed");
+    this.hooks.log("off");
+    this.hooks.files("");
     // Runs once all earlier output is parsed.
     this.xterm.write("", () => {
       this.resetModes();
@@ -256,7 +266,7 @@ export class Term {
     if (this.state === "closed") {
       if (text === "\r") this.connect();
       else if (text === "\x1b" || text === "\x03") this.stopRetry();
-    } else this.frame(DATA, b);
+    } else this.frame(this.pasting ? PASTE : DATA, b);
   }
   reply(id: number, ok: boolean, values: string[] = []) { this.control({ type: "reply", id, ok, values }); }
 
@@ -288,13 +298,18 @@ export class Term {
     };
     return (this.sending = this.sending.then(run));
   }
+  logging(action: "on" | "off" | "pause" | "resume") { this.control({ type: "log", action }); }
+  /** Whether the program in the terminal wants the mouse for itself. */
+  get mouse() { return this.xterm.modes.mouseTrackingMode !== "none"; }
   sendBreak() { this.control({ type: "break" }); }
 
   async paste(raw: string) {
     const text = cleanPaste(raw);
     if (!text) return;
     if (runsOnPaste(text) && !(await this.hooks.confirmPaste(text))) return;
-    this.xterm.paste(text);
+    // The core may slow a paste down, so it must know that it is one.
+    this.pasting = true;
+    try { this.xterm.paste(text); } finally { this.pasting = false; }
     this.focus();
   }
   async pasteClipboard() { await this.paste(await Clipboard.Text()); }
@@ -306,6 +321,8 @@ export class Term {
     this.stream = null;
     st?.close();
     this.set("connecting");
+    this.hooks.log("off");
+    this.hooks.files("");
     this.xterm.write("", () => {
       if (this.gone || this.stream) return;
       this.resetModes();

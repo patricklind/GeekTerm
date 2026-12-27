@@ -14,6 +14,8 @@ export interface SidebarActions {
   deleteSessions(items: Item[], done: () => void): void;
   deleteFolder(f: Folder, done: () => void): void;
   exportFolder(id: string): void;
+  openFolder(f: Folder): void;
+  editSeveral(items: Item[], done: () => void): void;
   menu(m: MenuAt): void;
   error(e: unknown): void;
 }
@@ -125,11 +127,13 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     else { const it = item(r); if (it) act.open(chosen(it)); }
   };
   const remove = (items: Item[]) => act.deleteSessions(items, () => setPicked(new Map()));
+  const several = (items: Item[]) => act.editSeveral(items, () => setPicked(new Map()));
   const removeFolder = (f: Folder) => act.deleteFolder(f, () => setPicked(new Map()));
   const menu = (e: { clientX: number; clientY: number }, r: Row, i: number) => {
     setCursor(i);
     if (r.kind === "folder") {
       act.menu({ x: e.clientX, y: e.clientY, items: [
+        { label: t("Connect to all"), run: () => act.openFolder(r.folder) }, null,
         { label: t("New session here…"), run: () => act.editSession(null, r.id) }, { label: t("New subfolder…"), run: () => act.editFolder(null, r.id) }, null,
         { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Export…"), run: () => act.exportFolder(r.id) }, { label: t("Delete…"), danger: true, run: () => removeFolder(r.folder) }] });
     } else if (r.kind === "session") {
@@ -139,7 +143,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
       if (all.length === 1) setPicked(new Map([[it.id, it]]));
       const flip = async () => { const s = await api.session(it.id); await api.saveSession({ ...s, favorite: !s.favorite }); };
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
-        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Delete…"), danger: true, run: () => remove(all) }]
+        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), run: () => several(all) }, { label: t("Delete…"), danger: true, run: () => remove(all) }]
         : [{ label: t("Connect"), run: () => act.open([it]) }, null, { label: t("Edit…"), run: () => act.editSession(it.id, it.folderId) },
           { label: t("Duplicate"), run: () => api.cloneSession(it.id).catch(act.error) },
           { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, null,
@@ -162,7 +166,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
       if (at) menu({ clientX: at.left + 24, clientY: at.bottom }, r, cursor);
     } else if (e.key === "F2" && r) {
       if (r.kind === "folder") act.editFolder(r.folder, r.folder.parentId);
-      else { const it = item(r); if (it) act.editSession(it.id, it.folderId); }
+      else { const it = item(r), all = it && chosen(it); if (all && all.length > 1) several(all); else if (it) act.editSession(it.id, it.folderId); }
     }
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(rows.length - 1);

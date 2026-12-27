@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Automatic login: wait for a text and answer it with a user name, a password, a one-time code or your own text. Works over SSH, Telnet, raw TCP and serial lines. Passwords come from a credential profile when they are asked for, and are never written in the step.
+- SCP for equipment without SFTP: one file by its name, in both directions.
+- Open sessions and addresses from the command line, also in a running GeekTerm. See `GeekTerm --help`.
+- Files over SFTP in a panel next to the terminal: look around, download, upload, new folder, rename, permissions and delete, with progress and cancel. Files and folders can be dropped on the panel. It uses the connection that is already open, so there is no second login.
+- Logs: your own file names with fields such as `{name}` and `{date}`, a new file every day, text before each line and at the start and end, and start, stop and pause from the menu. Logs are also finished properly when the application quits.
+- Slow pastes for equipment that loses characters: a pause after each line or character, or wait for the prompt. Esc or Ctrl+C stops one.
+- Anti-idle: text sent when nothing has been typed for a while.
+- A command instead of a shell on an SSH server.
+- Change several sessions at once, and connect to all sessions in a folder.
+- Paste with the right or middle mouse button, and Option as Meta on macOS, if you turn it on.
 - Import from OpenSSH, from a table (CSV) and from GeekTerm's own files, with a preview that lists what does not come along. Imported sessions get a folder of their own, and never bring along permissions such as old algorithms, unencrypted connections, port forwards or programs to run.
 - Export of all sessions or a folder, without passwords, references or proxy commands.
 - Tabs, panes and windows come back at the next start, waiting for Enter, or connected if you choose that. Nothing that was typed is kept or repeated.

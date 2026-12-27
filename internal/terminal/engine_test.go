@@ -399,7 +399,7 @@ func TestLogsStartedTogether(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
-			f, err := openLog(dir, "same name")
+			f, err := createLog(filepath.Join(dir, "same name.log"), false)
 			if err != nil {
 				t.Error(err)
 				return

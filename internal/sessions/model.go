@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -42,6 +43,24 @@ type Settings struct {
 	Proxy             *string `json:"proxy,omitempty"`
 	ProxyCredentialID *string `json:"proxyCredentialId,omitempty"`
 
+	// The log. The texts may hold {name}, {host}, {date} and so on; see Fill.
+	LogName   *string `json:"logName,omitempty"`
+	LogAppend *bool   `json:"logAppend,omitempty"` // continue in a file that exists
+	LogDaily  *bool   `json:"logDaily,omitempty"`  // a new file at midnight
+	LogLine   *string `json:"logLine,omitempty"`   // before each line
+	LogHeader *string `json:"logHeader,omitempty"`
+	LogFooter *string `json:"logFooter,omitempty"`
+
+	// How fast text is pasted. PastePrompt holds the characters a prompt may
+	// end with; the next line waits for one of them.
+	CharDelayMs *int    `json:"charDelayMs,omitempty"`
+	LineDelayMs *int    `json:"lineDelayMs,omitempty"`
+	PastePrompt *string `json:"pastePrompt,omitempty"`
+
+	// Sent when nothing has been typed for a while; see Keys.
+	AntiIdleSec  *int    `json:"antiIdleSec,omitempty"`
+	AntiIdleText *string `json:"antiIdleText,omitempty"`
+
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
 	// must be decided for each session.
@@ -49,6 +68,10 @@ type Settings struct {
 	AllowPlaintext   bool     `json:"allowPlaintext,omitempty"`
 	Forwards         []string `json:"forwards,omitempty"`
 	ProxyCommand     string   `json:"proxyCommand,omitempty"`
+
+	RemoteCommand string `json:"remoteCommand,omitempty"` // SSH: instead of a shell
+
+	LoginSteps []LoginStep `json:"loginSteps,omitempty"` // answered after connecting
 
 	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
 }
@@ -101,6 +124,19 @@ type Effective struct {
 	ProxyCommand      string            `json:"proxyCommand"`
 	LegacyAlgorithms  bool              `json:"legacyAlgorithms"`
 	Forwards          []string          `json:"forwards"`
+	LogName           string            `json:"logName"`
+	LogAppend         bool              `json:"logAppend"`
+	LogDaily          bool              `json:"logDaily"`
+	LogLine           string            `json:"logLine"`
+	LogHeader         string            `json:"logHeader"`
+	LogFooter         string            `json:"logFooter"`
+	CharDelayMs       int               `json:"charDelayMs"`
+	LineDelayMs       int               `json:"lineDelayMs"`
+	PastePrompt       string            `json:"pastePrompt"`
+	AntiIdleSec       int               `json:"antiIdleSec"`
+	AntiIdleText      string            `json:"antiIdleText"`
+	RemoteCommand     string            `json:"remoteCommand"`
+	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
 	// ProfileFirst is set when the credential profile was chosen closer to the
 	// session than the user name, so a name in the profile wins.
@@ -124,7 +160,7 @@ func pick[T any](dst *T, origin map[string]string, key string, layers []layer, g
 
 // resolve applies layers in order, most specific first.
 func resolve(layers []layer) Effective {
-	e := Effective{Port: 22, KeepaliveSec: 30, ConnectTimeoutSec: 15, TermType: "xterm-256color", Origin: map[string]string{}}
+	e := Effective{Port: 22, KeepaliveSec: 30, ConnectTimeoutSec: 15, TermType: "xterm-256color", LogName: "{name}_{date}_{time}", AntiIdleText: `\r`, Origin: map[string]string{}}
 	pick(&e.Username, e.Origin, "username", layers, func(s *Settings) *string { return s.Username })
 	pick(&e.Port, e.Origin, "port", layers, func(s *Settings) *int { return s.Port })
 	pick(&e.CredentialID, e.Origin, "credentialId", layers, func(s *Settings) *string { return s.CredentialID })
@@ -134,6 +170,17 @@ func resolve(layers []layer) Effective {
 	pick(&e.TermType, e.Origin, "termType", layers, func(s *Settings) *string { return s.TermType })
 	pick(&e.LogEnabled, e.Origin, "logEnabled", layers, func(s *Settings) *bool { return s.LogEnabled })
 	pick(&e.AgentForwarding, e.Origin, "agentForwarding", layers, func(s *Settings) *bool { return s.AgentForwarding })
+	pick(&e.LogName, e.Origin, "logName", layers, func(s *Settings) *string { return s.LogName })
+	pick(&e.LogAppend, e.Origin, "logAppend", layers, func(s *Settings) *bool { return s.LogAppend })
+	pick(&e.LogDaily, e.Origin, "logDaily", layers, func(s *Settings) *bool { return s.LogDaily })
+	pick(&e.LogLine, e.Origin, "logLine", layers, func(s *Settings) *string { return s.LogLine })
+	pick(&e.LogHeader, e.Origin, "logHeader", layers, func(s *Settings) *string { return s.LogHeader })
+	pick(&e.LogFooter, e.Origin, "logFooter", layers, func(s *Settings) *string { return s.LogFooter })
+	pick(&e.CharDelayMs, e.Origin, "charDelayMs", layers, func(s *Settings) *int { return s.CharDelayMs })
+	pick(&e.LineDelayMs, e.Origin, "lineDelayMs", layers, func(s *Settings) *int { return s.LineDelayMs })
+	pick(&e.PastePrompt, e.Origin, "pastePrompt", layers, func(s *Settings) *string { return s.PastePrompt })
+	pick(&e.AntiIdleSec, e.Origin, "antiIdleSec", layers, func(s *Settings) *int { return s.AntiIdleSec })
+	pick(&e.AntiIdleText, e.Origin, "antiIdleText", layers, func(s *Settings) *string { return s.AntiIdleText })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -203,12 +250,109 @@ func (s *Settings) validate() error {
 			return errors.New("choose either a proxy or a proxy command")
 		}
 	}
+	for _, x := range []struct {
+		what string
+		v    *string
+	}{{"log file name", s.LogName}, {"log text", s.LogLine}, {"log text", s.LogHeader}, {"log text", s.LogFooter}, {"prompt", s.PastePrompt}} {
+		if x.v != nil {
+			if err := cleanText(x.what, *x.v, 256); err != nil {
+				return err
+			}
+		}
+	}
+	for _, x := range []struct {
+		v   *int
+		max int
+	}{{s.CharDelayMs, 1000}, {s.LineDelayMs, 60_000}} {
+		if x.v != nil && (*x.v < 0 || *x.v > x.max) {
+			return errors.New("the delay is too long")
+		}
+	}
+	if s.AntiIdleSec != nil && *s.AntiIdleSec != 0 && (*s.AntiIdleSec < 5 || *s.AntiIdleSec > 86400) {
+		return errors.New("anti-idle must be 0 or between 5 and 86400 seconds")
+	}
+	if s.AntiIdleText != nil {
+		if len(*s.AntiIdleText) > 256 {
+			return errors.New("the anti-idle text is too long")
+		}
+		if _, err := Keys(*s.AntiIdleText); err != nil {
+			return err
+		}
+	}
+	if err := cleanText("command", s.RemoteCommand, 4096); err != nil {
+		return err
+	}
+	if len(s.LoginSteps) > maxLoginSteps {
+		return errors.New("there can be at most 20 login steps")
+	}
+	for i := range s.LoginSteps {
+		if err := s.LoginSteps[i].validate(); err != nil {
+			return err
+		}
+	}
 	for _, f := range s.Forwards {
 		if _, err := connection.ParseForward(f); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// console keeps the settings that do not need a network.
+func (s *Settings) console() Settings {
+	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
+		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText}
+}
+
+var variable = regexp.MustCompile(`\{[a-z]+\}`)
+
+// Fill puts values into a text with {names}. Unknown names stay as they are.
+func Fill(text string, values map[string]string) string {
+	return variable.ReplaceAllStringFunc(text, func(m string) string {
+		if v, ok := values[m[1:len(m)-1]]; ok {
+			return v
+		}
+		return m
+	})
+}
+
+// Keys turns \r, \n, \t, \e, \\ and \x00 in a text into what they stand for.
+func Keys(text string) ([]byte, error) {
+	bad := errors.New(`only \r, \n, \t, \e, \\ and \x with two digits can follow a backslash`)
+	var out []byte
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' {
+			out = append(out, text[i])
+			continue
+		}
+		if i++; i == len(text) {
+			return nil, bad
+		}
+		switch text[i] {
+		case 'r':
+			out = append(out, '\r')
+		case 'n':
+			out = append(out, '\n')
+		case 't':
+			out = append(out, '\t')
+		case 'e':
+			out = append(out, 27)
+		case '\\':
+			out = append(out, '\\')
+		case 'x':
+			if i+3 > len(text) {
+				return nil, bad
+			}
+			n, err := strconv.ParseUint(text[i+1:i+3], 16, 8)
+			if err != nil {
+				return nil, bad
+			}
+			out, i = append(out, byte(n)), i+2
+		default:
+			return nil, bad
+		}
+	}
+	return out, nil
 }
 
 var ipZone = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -260,17 +404,19 @@ func (s *Session) validate() error {
 		// What a protocol does not use is dropped. It could not be seen, and an
 		// old permission would come back with the next change of protocol.
 		if Plaintext(s.Protocol) {
-			s.Settings.LegacyAlgorithms, s.Settings.Forwards = false, nil
+			s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand = false, nil, ""
 		} else {
 			s.Settings.AllowPlaintext = false
 		}
 		s.Settings.Serial = nil
 	case ProtocolLocal:
-		s.Host, s.Settings = "", Settings{LogEnabled: s.Settings.LogEnabled}
+		s.Host, s.Settings = "", s.Settings.console()
 	case ProtocolSerial:
 		s.Host = strings.TrimSpace(s.Host)
-		s.Settings = Settings{LogEnabled: s.Settings.LogEnabled, Serial: s.Settings.Serial}
-		if s.Settings.Serial == nil {
+		line, steps := s.Settings.Serial, s.Settings.LoginSteps
+		s.Settings = s.Settings.console()
+		s.Settings.LoginSteps = steps
+		if s.Settings.Serial = line; line == nil {
 			s.Settings.Serial = &connection.Serial{}
 		}
 		if err := connection.CheckSerial(s.Host, *s.Settings.Serial); err != nil {
