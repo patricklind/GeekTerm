@@ -104,6 +104,7 @@ export function App({ initial }: { initial: Preferences }) {
         if (state === "connected" && "sessionId" in spec) void reload();
       },
       question: (qid, q) => setAsks((a) => [...a, { pane: id, id: qid, q }]),
+      withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
       confirmPaste: (text) => new Promise((ok) => {
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),

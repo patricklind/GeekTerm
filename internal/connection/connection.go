@@ -35,7 +35,7 @@ func Unreachable(err error) bool {
 
 // Question asks the user something. Exactly one of the kinds applies.
 type Question struct {
-	Kind        string   `json:"kind"` // "hostkey", "hostkey-changed" or "auth"
+	Kind        string   `json:"kind"` // "hostkey", "hostkey-changed", "auth", or "unlock" for a password manager
 	Host        string   `json:"host"`
 	Text        string   `json:"text"`
 	Fingerprint string   `json:"fingerprint,omitempty"`

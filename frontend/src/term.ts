@@ -14,12 +14,14 @@ import { asksSecret, cleanPaste, keystrokes, MAX_RETRIES, retryDelay, runsOnPast
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
 export interface Question {
-  kind: "hostkey" | "hostkey-changed" | "auth"; host: string; text: string;
+  kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string;
   fingerprint?: string; recorded?: string[]; fields?: { label: string; echo: boolean }[];
 }
 export interface Hooks {
   state(s: State): void;
   question(id: number, q: Question): void;
+  /** The question was answered somewhere else. */
+  withdrawn(id: number): void;
   /** Resolves true when the user agrees to paste. */
   confirmPaste(text: string): Promise<boolean>;
   link(url: string): void;
@@ -174,6 +176,7 @@ export class Term {
       const m = JSON.parse(dec.decode(b.subarray(1)));
       if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
+      else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "log") this.hooks.log(m.state);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);

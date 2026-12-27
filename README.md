@@ -19,7 +19,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
-- Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
+- Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files
 - Danish and English, dark and light
 
 It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port. The interface is drawn by the operating system's web view, from files inside the application.
@@ -55,6 +55,18 @@ Set `Version` in `internal/app/services.go`, give the version a section in `CHAN
 ## 1Password
 
 Install the `op` CLI, then turn on **Settings > Developer > Integrate with 1Password CLI** in the 1Password app. In GeekTerm, open **File > Credential profiles** and pick the item. GeekTerm stores only the reference (`op://vault/item/field`) and asks 1Password each time you connect.
+
+## Bitwarden, KeePassXC and HashiCorp Vault
+
+GeekTerm uses the programs these come with, and stores only a reference to the entry.
+
+| | Needs | Reference |
+|---|---|---|
+| Bitwarden | The `bw` CLI, and `bw login` once in a terminal | `bw://item-id/password` (or `username`, `totp`, `field/name`) |
+| KeePassXC | KeePassXC with `keepassxc-cli` | `keepassxc:///path/file.kdbx?entry=/Group/Entry&field=Password` |
+| HashiCorp Vault | The `vault` CLI, and `vault login` in a terminal | `vault://server:8200/mount/path#field` |
+
+Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes after the last use; **File > Lock Password Managers** closes it at once. These have been tested with simulated programs, not yet with real accounts.
 
 ## Documentation
 

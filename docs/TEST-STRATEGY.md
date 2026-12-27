@@ -15,6 +15,7 @@
 | Integration | Import from OpenSSH, CSV and JSON, hostile files, export and back, layouts per window, which failures may be repeated | Files made by the tests; the OpenSSH import was compared with `ssh -G` in a review |
 | Dependencies | Known vulnerabilities (`make scan`) | govulncheck and `npm audit`, in every build and weekly |
 | 1Password | Listing, resolving, errors | Simulated `op` script, never a real account |
+| Bitwarden, KeePassXC, Vault | Unlocking, wrong password, several terminals at once, locking by itself, another program that locks, no secrets in arguments, hostile references | Simulated scripts that follow the documentation of the CLIs. Skipped on Windows, where only the building and the path rules are checked |
 | Manual | Connect, host key prompt, split, reconnect, large output, dialogs, 100,000 sessions, closing and quitting with live terminals, menus without a window, Telnet to a simulated switch, highlighting, a saved command | The application on macOS arm64, 2026-12-26 |
 | Interface | Focus, questions in background tabs, search, selection, paste, find, credential dialog, command line, saved commands, highlighting, Telnet settings, restored tabs, reconnection and Esc, the import preview | The real page in a browser with a simulated core, about 65 checks run by hand, not part of `make test` |
 | Manual | File panel: one download compared byte for byte, one upload, the system dialogs, quitting with live sessions | The application on macOS arm64 with a simulated server, 2026-12-27 |

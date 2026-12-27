@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 34 done, 28 partly, 45 not started, of 107.
+Status: 34 done, 29 partly, 44 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ Status: 34 done, 28 partly, 45 not started, of 107.
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
 |  | 1Password | Partly | Tested with a simulated CLI only | 3 |
-|  | Bitwarden, KeePassXC and others | No |  | 3 |
+|  | Bitwarden, KeePassXC and HashiCorp Vault | Partly | Tested with simulated CLIs only. Vault references are typed; there is no list to pick from. Other password managers are not built | 3 |
 |  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
 | Interface | Tabs with status | Done |  | 1 |
 |  | Split panes | Done |  | 1 |

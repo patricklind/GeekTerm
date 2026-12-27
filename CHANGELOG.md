@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Passwords, user names and one-time codes from Bitwarden, KeePassXC and HashiCorp Vault, through their own command line programs. If Bitwarden or a KeePassXC database is locked, GeekTerm asks once for all terminals, and locks again after 15 minutes without use, from the File menu, or when it quits.
 - Automatic login: wait for a text and answer it with a user name, a password, a one-time code or your own text. Works over SSH, Telnet, raw TCP and serial lines. Passwords come from a credential profile when they are asked for, and are never written in the step.
 - SCP for equipment without SFTP: one file by its name, in both directions.
 - Open sessions and addresses from the command line, also in a running GeekTerm. See `GeekTerm --help`.

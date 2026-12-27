@@ -311,20 +311,65 @@ function OPPicker({ onPick }: { onPick: (ref: string, label: string) => void }) 
   </>;
 }
 
+const LOCKED = "the password manager is locked";
+let lastDatabase = ""; // so that the name and the password can come from the same file
+
+/** Finds an entry in Bitwarden or in a KeePassXC database, and one of its fields. */
+function ManagerPicker({ scheme, onPick }: { scheme: "bw" | "keepassxc"; onPick: (ref: string, label: string) => void }) {
+  const kp = scheme === "keepassxc";
+  const [place, setPlace] = useState(kp ? lastDatabase : ""), [locked, setLocked] = useState(false), [pw, setPw] = useState("");
+  const [q, setQ] = useState(""), [items, setItems] = useState<OPEntry[] | null>(null), [item, setItem] = useState<OPEntry | null>(null), [fields, setFields] = useState<OPField[] | null>(null);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const latest = useRef(0); // as in OPPicker
+  useEffect(() => () => { latest.current++; }, []);
+  const ask = async <T,>(p: Promise<T>, done: (v: T) => void) => {
+    const n = ++latest.current;
+    setBusy(true); setErr("");
+    try { const v = await p; if (n === latest.current) done(v); } catch (e) {
+      if (n !== latest.current) return;
+      if (message(e) === t(LOCKED)) setLocked(true); else setErr(message(e));
+    } finally { if (n === latest.current) setBusy(false); }
+  };
+  const search = (where = place) => { setItem(null); setFields(null); setItems(null); void ask(api.secretSearch(scheme, where, q), (l) => { setLocked(false); setItems(l); }); };
+  const unlock = () => { const p = pw; setPw(""); void ask(api.unlock(scheme, place, p), () => { setLocked(false); search(); }); };
+  const choose = (key: boolean) => ask(api.pickKeePass(place, key), (p) => { if (!p) return; lastDatabase = p; setPlace(p); setItems(null); setItem(null); setFields(null); setPw(""); search(p); });
+  const enter = (run: () => void) => (e: React.KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); if (!busy) run(); } };
+  const [file, options] = place.split("?");
+  return <div className="picker">
+    {kp && <div className="split wideleft"><small className="mono">{file ? decodeURIComponent(file.split("/").pop()!) + (options ? ` + ${t("key file")}` : "") : t("No database chosen")}</small><span><button type="button" disabled={busy} onClick={() => void choose(false)}>{t("Choose database…")}</button>{place && <button type="button" disabled={busy} onClick={() => void choose(true)}>{t("Key file…")}</button>}</span></div>}
+    {(!kp || place) && (locked
+      ? <div className="split wideleft"><input type="password" aria-label={t("Master password")} placeholder={t("Master password")} autoComplete="off" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={enter(unlock)} /><button type="button" disabled={busy || (!pw && !options)} onClick={unlock}>{t("Unlock")}</button></div>
+      : <div className="split wideleft"><input type="search" aria-label={t("Search")} placeholder={t("Name of the entry")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={enter(search)} spellCheck={false} /><button type="button" disabled={busy} onClick={() => search()}>{t("Search")}</button></div>)}
+    {locked && <small>{t("It stays open for 15 minutes after the last use. The password is not saved.")}</small>}
+    {items && (items.length ? <select aria-label={t("Item")} value={item?.id ?? ""} onChange={(e) => { const x = items.find((y) => y.id === e.target.value) ?? null; setItem(x); setFields(null); if (x) void ask(api.secretFields(scheme, place, x.id), setFields); }}><option value="">{t("Item")}… ({items.length === 200 ? "200+" : items.length})</option>{items.map((x) => <option key={x.id} value={x.id}>{x.label}{x.info && ` (${x.info})`}</option>)}</select> : <small>{t("Nothing found")}</small>)}
+    {item && fields && <select aria-label={t("Field")} value="" onChange={(e) => { const f = fields[Number(e.target.value)]; onPick(f.ref, `${item.label} › ${t(f.label)}`); }}><option value="">{t("Field")}…</option>{fields.map((f, i) => <option key={f.ref} value={i}>{t(f.label)}</option>)}</select>}
+    {busy && <small role="status">{t("Loading…")}</small>}
+    {err && <small className="error" role="alert">{err}</small>}
+  </div>;
+}
+
+const managers: Record<string, { name: string; form: string }> = {
+  op: { name: "1Password", form: "op://vault/item/field" },
+  bw: { name: "Bitwarden", form: "bw://item/password" },
+  keepassxc: { name: "KeePassXC", form: "keepassxc:///file.kdbx?entry=/Group/Entry&field=Password" },
+  vault: { name: "HashiCorp Vault", form: "vault://server:8200/mount/path#field" },
+};
+const managerOf = (ref: string) => managers[ref.split("://")[0]]?.name;
+
 /** Edits a reference. A typed secret goes straight to the keychain and is never kept here. */
 function RefField({ label, quiet, value, onChange, keychain, none }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
-  const [mode, setMode] = useState(value.startsWith("op://") ? "op" : value.startsWith("keychain://") ? "kc" : "");
+  const [mode, setMode] = useState(managerOf(value) ? value.split("://")[0] : value.startsWith("keychain://") ? "kc" : "");
   const [pick, setPick] = useState(false), [secret, setSecret] = useState(""), [shown, setShown] = useState(""), [err, setErr] = useState("");
   const store = () => api.storeInKeychain(secret).then((ref) => { setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));
   return (
     <div className="field"><span>{!quiet && label}</span><div>
-      <select aria-label={label} value={mode} onChange={(e) => { setMode(e.target.value); onChange(""); setPick(e.target.value === "op"); setShown(""); }}>
-        <option value="">{none}</option><option value="op">{t("From 1Password")}</option>{keychain && <option value="kc">{t("In the system keychain")}</option>}
+      <select aria-label={label} value={mode} onChange={(e) => { setMode(e.target.value); onChange(""); setPick(!!e.target.value && e.target.value !== "kc" && e.target.value !== "vault"); setShown(""); }}>
+        <option value="">{none}</option>{Object.entries(managers).map(([k, m]) => <option key={k} value={k}>{t("From {name}", { name: m.name })}</option>)}{keychain && <option value="kc">{t("In the system keychain")}</option>}
       </select>
-      {mode === "op" && <>
-        {pick && !value ? <OPPicker onPick={(r, l) => { onChange(r); setShown(l); setPick(false); }} /> : <button type="button" onClick={() => { onChange(""); setPick(true); }}>{t("Change")}</button>}
+      {managers[mode] && <>
+        {mode === "vault" ? <small>{t("Write where it is. GeekTerm uses the login of the “vault” program.")}</small> : pick && !value ? (mode === "op" ? <OPPicker onPick={(r, l) => { onChange(r); setShown(l); setPick(false); }} /> : <ManagerPicker key={mode} scheme={mode as "bw" | "keepassxc"} onPick={(r, l) => { onChange(r); setShown(l); setPick(false); }} />) : <button type="button" onClick={() => { onChange(""); setPick(true); }}>{t("Change")}</button>}
         {shown && <small>{shown}</small>}
-        <input className="mono" aria-label={`${label}: op://`} placeholder="op://vault/item/field" value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
+        <input className="mono" aria-label={`${label}: ${mode}://`} placeholder={managers[mode].form} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
       </>}
       {mode === "kc" && (value ? <small>{t("Saved in the keychain")} <button type="button" onClick={() => onChange("")}>{t("Change")}</button></small>
         : <div className="split wideleft"><input type="password" aria-label={label} autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)}
@@ -363,7 +408,7 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
     <Modal key="list" title={t("Credential profiles")} onClose={onClose} wide>
       {err && <p className="error" role="alert">{err}</p>}
       {!list.length && <p className="note">{t("No profiles yet")}. {t("A profile can be used by any number of sessions.")}</p>}
-      <ul className="list">{list.map((x) => <li key={x.id}><span><b>{x.name}</b><small>{x.username || (x.usernameRef ? "1Password" : t("ask when connecting"))}</small></span>
+      <ul className="list">{list.map((x) => <li key={x.id}><span><b>{x.name}</b><small>{x.username || (managerOf(x.usernameRef) ?? t("ask when connecting"))}</small></span>
         <button type="button" onClick={() => { setErr(""); setP(x); }}>{t("Edit…")}</button><button type="button" onClick={() => api.deleteProfile(x.id).then(() => { setErr(""); return load(); }, (e) => setErr(message(e)))}>{t("Delete")}</button></li>)}</ul>
       <button type="button" onClick={() => { setErr(""); setP(blank); }}>{t("New profile")}</button>
     </Modal>
@@ -425,6 +470,13 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v)}>
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
+    </Modal>
+  );
+  if (q.kind === "unlock") return (
+    <Modal title={t("Unlock {name}", { name: q.host })} submit={t("Unlock")} onClose={no} onSubmit={() => reply(true, v)}>
+      <p className="note">{t("GeekTerm needs a password from it to log in. The master password goes to {name} on this computer, and never to a server.", { name: q.host.split(":")[0] })}</p>
+      {q.text && <p className="error pre" role="alert">{q.text}</p>}
+      <Row label={t("Master password")} hint={t("It stays open for 15 minutes after the last use. The password is not saved.")}><input data-first="" type="password" autoComplete="off" value={v[0]} onChange={(e) => setV([e.target.value])} /></Row>
     </Modal>
   );
   if (q.kind === "hostkey") return (

@@ -140,7 +140,7 @@ type control struct {
 }
 
 type event struct {
-	Type     string               `json:"type"` // state, notice, question, log
+	Type     string               `json:"type"` // state, notice, question, withdrawn, log
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
 	Error    bool                 `json:"error,omitempty"`
@@ -314,8 +314,30 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 	case a := <-ch:
 		return a, nil
 	case <-ctx.Done():
+		t.mu.Lock()
+		delete(t.replies, id)
+		t.mu.Unlock()
+		t.send(event{Type: "withdrawn", ID: id})
 		return connection.Answer{}, ctx.Err()
 	}
+}
+
+// secrets looks up references, and lets a password manager that is locked ask
+// for its password in this terminal.
+type secrets struct{ t *term }
+
+func (s secrets) Resolve(ctx context.Context, ref string) (*credentials.Secret, error) {
+	return s.t.e.Secrets.Resolve(credentials.WithAsk(ctx, func(ctx context.Context, u credentials.Unlock) (*credentials.Secret, error) {
+		// A kind of its own: no text from a server can look like this question.
+		a, err := s.t.Ask(ctx, connection.Question{Kind: "unlock", Host: u.Name, Text: u.Detail, Fields: []connection.Field{{Label: "Password"}}})
+		if err != nil {
+			return nil, err
+		}
+		if !a.OK || len(a.Values) != 1 {
+			return nil, credentials.ErrCancelled
+		}
+		return credentials.NewSecret([]byte(a.Values[0])), nil
+	}), ref)
 }
 
 // receive handles frontend frames. It must never block on the connection,
@@ -571,7 +593,7 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 	if s.Protocol == sessions.ProtocolLocal {
 		return connection.Local("xterm-256color", t.cols, t.rows)
 	}
-	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: t.e.Secrets, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
+	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: secrets{t}, UI: t, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	if s.Protocol == sessions.ProtocolSerial {
 		line := connection.Serial{}
 		if s.Settings.Serial != nil {

@@ -373,7 +373,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 var (
 	errHostKey   = errors.New("host key was not accepted")
 	errTimeout   = errors.New("the server did not answer in time")
-	errCancelled = errors.New("authentication cancelled")
+	errCancelled = credentials.ErrCancelled
 )
 
 // authLimit is how long a server may take to answer a login step. It is long

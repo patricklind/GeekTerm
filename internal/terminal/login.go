@@ -177,7 +177,7 @@ func (t *term) credential(ctx context.Context, s sessions.LoginStep) ([]byte, er
 	if value != "" {
 		b = []byte(value)
 	} else if ref != "" {
-		v, err := t.e.Secrets.Resolve(ctx, ref)
+		v, err := secrets{t}.Resolve(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
