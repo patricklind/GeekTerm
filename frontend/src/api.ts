@@ -16,6 +16,7 @@ export interface Settings {
   legacyAlgorithms?: boolean;
   allowPlaintext?: boolean;
   forwards?: string[];
+  /** An address, empty for none, or a saved one; see proxies.tsx. */
   proxy?: string;
   proxyCredentialId?: string;
   proxyCommand?: string;
@@ -77,7 +78,17 @@ export interface ConfigVersion { id: string; device: string; name: string; host:
 export interface DiffRow { op: " " | "-" | "+" | "@"; a: number; b: number; text: string }
 export interface Difference { rows: DiffRow[]; added: number; removed: number; cut: boolean }
 export interface ConfigHit { id: string; device: string; name: string; line: number; text: string; section: string }
-export interface HostKey { host: string; type: string; fingerprint: string }
+export interface HostKey { host: string; type: string; fingerprint: string; /** Servers with it are refused. */ revoked: boolean }
+export interface NewHost { host: string; keys: string[]; old: string[] }
+/** A known_hosts file that has been read; nothing is trusted yet. */
+export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; skipped: number }
+export interface Proxy { id: string; name: string; address: string; credentialId: string }
+/** When to read which configurations; day 0 is Sunday. */
+export interface Schedule { id: string; name: string; on: boolean; at: string; days: number[]; late: boolean; whole: boolean; folder: string; sessions: string[]; since: number }
+export interface ScheduleResult { session: string; name: string; state: "first" | "changed" | "same" | "failed"; error: string }
+export interface ScheduleRun { due: number; started: number; ended: number; missed: boolean; error: string; results: ScheduleResult[] }
+export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; last: ScheduleRun | null }
+export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
@@ -132,6 +143,11 @@ export const api = {
   findInConfigs: (text: string) => g<{ hits: ConfigHit[]; skipped: string[] }>("Find", text),
   deleteConfigs: (ids: string[]) => g<void>("Delete", ids),
   exportConfig: (id: string) => g<string>("Export", id),
+  schedules: () => g<ScheduleState[]>("Schedules"),
+  saveSchedule: (x: Schedule, before: Schedule) => g<void>("SaveSchedule", x, before),
+  deleteSchedule: (id: string) => g<void>("DeleteSchedule", id),
+  runSchedule: (id: string) => g<void>("RunSchedule", id),
+  stopSchedule: (id: string) => g<void>("StopSchedule", id),
   sshKeys: () => k<KeyInfo[]>("List"),
   openKey: () => k<KeyInfo | null>("Open"),
   makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),
@@ -202,7 +218,14 @@ export const api = {
   saveScratchpad: (text: string) => y<void>("SaveScratchpad", text),
   serialPorts: () => y<string[]>("SerialPorts"),
   hostKeys: () => y<HostKey[]>("HostKeys"),
-  forgetHostKey: (h: string) => y<void>("ForgetHostKey", h),
+  forgetHostKey: (h: HostKey) => y<void>("ForgetHostKey", h),
+  exportHostKeys: () => y<string>("ExportHostKeys"),
+  readHostKeys: () => y<HostKeyImport | null>("ReadHostKeys"),
+  importHostKeys: (id: string, replace: string[]) => y<number>("ImportHostKeys", id, replace),
+  proxies: () => y<Proxy[]>("Proxies"),
+  /** before is what the window began with. */
+  saveProxy: (p: Proxy, before: Proxy) => y<Proxy>("SaveProxy", p, before),
+  deleteProxy: (id: string) => y<void>("DeleteProxy", id),
   openURL: (u: string) => y<void>("OpenURL", u),
   pickKeyFile: () => y<string>("PickKeyFile"),
   takeLayout: () => w<string>("Take"),

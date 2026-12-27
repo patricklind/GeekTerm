@@ -50,6 +50,7 @@ type Core struct {
 	Files    *files.Manager
 	Scripts  *script.Manager
 	Configs  *configs.Store
+	plans    schedules
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
 }
@@ -110,6 +111,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	}}
 	c.Engine.Ended = c.Files.End
 	c.Engine.Locked = c.Locked
+	c.Engine.Proxy = c.Proxy
 	c.Configs = &configs.Store{DB: db, Vault: credentials.Keychain{}}
 	c.Scripts = &script.Manager{Engine: c.Engine, Audit: c.Engine.Audit, Dir: func() string { return filepath.Join(dir, "output") }, Emit: func(e script.Event) {
 		if a := application.Get(); a != nil {
@@ -121,6 +123,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 		return nil, err
 	}
 	go c.watchLock()
+	c.plans.start(c)
 	return c, nil
 }
 
@@ -131,6 +134,7 @@ func (c *Core) use(p *Preferences) {
 
 func (c *Core) Close() error {
 	c.guard.once.Do(func() { close(c.guard.stop) })
+	c.plans.close()
 	c.Scripts.Stop()
 	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
@@ -288,7 +292,18 @@ func (s *CredentialService) Save(ctx context.Context, p credentials.Profile) (*c
 }
 
 func (s *CredentialService) Delete(ctx context.Context, id string) error {
-	err := s.c.Profiles.Delete(ctx, id)
+	s.c.desk.Lock()
+	defer s.c.desk.Unlock()
+	list, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	if err != nil {
+		return err
+	}
+	for _, p := range list {
+		if p.CredentialID == id {
+			return fmt.Errorf("the profile is used by the proxy %s", p.Name)
+		}
+	}
+	err = s.c.Profiles.Delete(ctx, id)
 	if err == nil {
 		changed("credentials")
 	}
@@ -369,9 +384,15 @@ func (s *CredentialService) PickKeePass(place string, key bool) (string, error) 
 
 // ---- system ----
 
-type SystemService struct{ c *Core }
+type SystemService struct {
+	c *Core
 
-func NewSystemService(c *Core) *SystemService { return &SystemService{c} }
+	keysMu sync.Mutex
+	keys   *security.Import // the file read last, waiting for the user's choices
+	keysID string
+}
+
+func NewSystemService(c *Core) *SystemService { return &SystemService{c: c} }
 
 type Info struct {
 	Version string `json:"version"`
@@ -585,13 +606,6 @@ func (s *SystemService) PickLogDir(ctx context.Context) (string, error) {
 }
 
 func (s *SystemService) SerialPorts() ([]string, error) { return connection.SerialPorts() }
-
-func (s *SystemService) HostKeys() ([]security.HostKeyEntry, error) { return s.c.HostKeys.List() }
-
-func (s *SystemService) ForgetHostKey(ctx context.Context, host string) error {
-	_ = s.c.DB.Audit(ctx, "hostkey.forgotten", host)
-	return s.c.HostKeys.Forget(host)
-}
 
 func checkURL(raw string) (string, error) {
 	u, err := url.Parse(raw)

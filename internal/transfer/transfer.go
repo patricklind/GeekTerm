@@ -74,6 +74,7 @@ type Item struct {
 type login struct {
 	profile, proxyProfile *string // names; "" chooses none
 	key, agent            string
+	proxy                 string // the name of a saved one
 }
 
 // Plan is a file that has been read but not imported. IDs are the file's own.
@@ -406,6 +407,8 @@ type Choices struct {
 	Profiles     bool   `json:"profiles"` // use profiles with the same name
 	Keys         bool   `json:"keys"`     // make profiles for key files
 	Columns      bool   `json:"columns"`  // keep the other columns of a table
+
+	Proxies []sessions.Proxy `json:"-"` // the saved ones on this computer
 }
 
 // Apply adds the sessions in a new folder and returns how many there were.
@@ -445,6 +448,15 @@ func (p *Plan) Apply(ctx context.Context, st *sessions.Store, prof *credentials.
 	set := func(id string, s *sessions.Settings) error {
 		l := p.logins[id]
 		s.CredentialID, s.ProxyCredentialID = ref(l.profile), ref(l.proxyProfile)
+		for _, x := range c.Proxies {
+			// The same here only if both the name and the address are: its login
+			// must not follow a file to another proxy.
+			if c.Profiles && l.proxy != "" && s.Proxy != nil && x.Name == l.proxy && x.Address == *s.Proxy {
+				saved := sessions.ProxyRef(x.ID)
+				s.Proxy, s.ProxyCredentialID = &saved, nil
+				break
+			}
+		}
 		if !c.Keys || l.title() == "" {
 			return nil
 		}

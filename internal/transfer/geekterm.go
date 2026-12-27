@@ -27,6 +27,7 @@ type file struct {
 type fileLogin struct {
 	Login      *string `json:"login,omitempty"`
 	ProxyLogin *string `json:"proxyLogin,omitempty"`
+	ProxyName  string  `json:"proxyName,omitempty"` // of a saved one; its address is in the settings
 }
 
 type fileFolder struct {
@@ -50,7 +51,7 @@ type fileSession struct {
 // Export writes a folder with everything below it, or all sessions when
 // folderID is "". What the sessions need from outside the folder, inherited
 // settings and jump hosts, comes along.
-func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, folderID string) ([]byte, int, error) {
+func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, proxies []sessions.Proxy, folderID string) ([]byte, int, error) {
 	folders, err := st.Folders(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -97,7 +98,21 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, fo
 			n := names[*id]
 			return &n
 		}
-		l := fileLogin{name(s.CredentialID), name(s.ProxyCredentialID)}
+		l := fileLogin{Login: name(s.CredentialID)}
+		if s.Proxy != nil {
+			// The address goes along, as the other computer does not have the
+			// saved one. One that is gone stays as it is, and stops there too.
+			id, saved := sessions.SavedProxy(*s.Proxy)
+			for i := range proxies {
+				if x := proxies[i]; saved && x.ID == id {
+					s.Proxy, s.ProxyCredentialID, l.ProxyName = &x.Address, nil, x.Name
+					if x.CredentialID != "" {
+						s.ProxyCredentialID = &x.CredentialID
+					}
+				}
+			}
+		}
+		l.ProxyLogin = name(s.ProxyCredentialID)
 		s.CredentialID, s.ProxyCredentialID = nil, nil
 		return l
 	}
@@ -126,12 +141,12 @@ func readJSON(b []byte, name string) (*Plan, error) {
 	}
 	p := newPlan("geekterm", name)
 	for _, f := range in.Folders {
-		p.logins[f.ID] = login{profile: f.Login, proxyProfile: f.ProxyLogin}
+		p.logins[f.ID] = login{profile: f.Login, proxyProfile: f.ProxyLogin, proxy: f.ProxyName}
 		p.Folders = append(p.Folders, sessions.Folder{ID: f.ID, ParentID: f.ParentID, Name: f.Name, Settings: f.Settings})
 	}
 	for i := range in.Sessions {
 		s := &in.Sessions[i]
-		p.logins[s.ID] = login{profile: s.Login, proxyProfile: s.ProxyLogin}
+		p.logins[s.ID] = login{profile: s.Login, proxyProfile: s.ProxyLogin, proxy: s.ProxyName}
 		if s.HadProxyCommand && s.Settings.ProxyCommand == "" {
 			p.left(NoCommand, s.Name, "")
 		}

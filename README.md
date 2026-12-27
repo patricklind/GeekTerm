@@ -8,7 +8,7 @@ An open source, fully local terminal and session manager for network engineers.
 
 - SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
 - Telnet and raw TCP, off until you allow them for a session
-- SOCKS and HTTP proxies, or a proxy command
+- SOCKS and HTTP proxies, also saved with a name, or a proxy command
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
@@ -20,7 +20,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
-- Saved configurations of network equipment, encrypted, with comparison and search ([guide](docs/CONFIGURATIONS.md))
+- Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock ([guide](docs/CONFIGURATIONS.md))
 - Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files

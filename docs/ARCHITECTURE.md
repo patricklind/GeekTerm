@@ -24,7 +24,7 @@
 | `internal/tftp` | The TFTP server |
 | `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
-| `internal/security` | Host key store |
+| `internal/security` | Host key store, and import and export of host keys |
 | `internal/database` | Opening, migrations, backup, audit events |
 | `internal/testssh` | Simulated SSH server, used only by tests |
 

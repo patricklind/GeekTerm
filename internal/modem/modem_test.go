@@ -364,3 +364,56 @@ func FuzzReceive(f *testing.F) {
 		})
 	})
 }
+
+// rz may be gone before its last answer is on its way. A shell then has the
+// line, and to that the end of a file is a user who logs out.
+func TestReceiverLeavesWithoutAnAnswer(t *testing.T) {
+	for _, x := range []struct {
+		name    string
+		answers []string // to each end that is sent
+		ends    int
+		shown   string
+		err     error
+	}{
+		{"prompt", []string{"\xf2END0\r\nC:\\> "}, 1, "END0\r\nC:\\> ", ErrUnsaid},
+		{"message before the answer", []string{"%LINK-3-UPDOWN\r\n\x06"}, 1, "%LINK-3-UPDOWN\r\n", nil},
+		{"lost end", []string{"", "\x06"}, 2, "", nil},
+		{"asked again", []string{"\x15", "\x06after"}, 2, "after", nil},
+		{"message, then asked again", []string{"%LINK-3-UPDOWN\r\n\x15", "\x06"}, 2, "", nil},
+		{"no room", []string{"%Error writing flash\r\n\x18\x18\x18"}, 1, "%Error writing flash\r\n", ErrCancelled},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, b := pair()
+				ends := 0
+				go func() {
+					b.Write([]byte{nak})
+					for {
+						select {
+						case p := <-b.in:
+							if !bytes.Equal(p, []byte{eot}) {
+								b.Write([]byte{ack})
+								continue
+							}
+							if ends++; ends <= len(x.answers) {
+								time.Sleep(time.Second)
+								b.Write([]byte(x.answers[ends-1]))
+							}
+						case <-b.stop:
+							return
+						}
+					}
+				}()
+				err := Send(a, X, []File{file("f", noise(3, 300))}, quiet)
+				synctest.Wait()
+				if !errors.Is(err, x.err) || ends != x.ends {
+					t.Errorf("%v, the end was sent %d times", err, ends)
+				}
+				if string(a.left) != x.shown {
+					t.Errorf("shown: %q", a.left)
+				}
+				close(a.stop)
+			})
+		})
+	}
+}

@@ -35,6 +35,19 @@ Lines that change by themselves, such as the time of the last change, are left o
 
 Some changes cannot be seen: FortiOS writes the same password or private key in a new way each time, ASA shows keys as `*****`, and RouterOS 7 leaves secrets out.
 
+## By the clock
+
+**Terminal > Scheduled Reading…** reads configurations at the days and the time you choose, from a folder, all sessions, or the ones you pick. The list shows the next time, and what was new, unchanged or failed the last time.
+
+- It only happens while GeekTerm is open and not locked, and the computer is awake. GeekTerm does not start itself. If the time was missed, it is done when GeekTerm is open again, unless you turn that off. Several missed times become one.
+- GeekTerm makes its own connections, four at a time, and closes them again. Your open terminals are not used. A device gets at most ten minutes.
+- Nobody is there to answer. The login must be saved in a credential profile, and you must have connected once and accepted the server's key. A server that is unknown, has another key, or asks for something that is not saved, fails and is listed. GeekTerm never accepts a key by itself.
+- A password manager must be unlocked. 1Password may show its own question on the screen.
+- Forwards and agent forwarding of the session are not used. A log that the session has is written.
+- Local terminals and serial ports are left out, and a session that runs a command instead of a shell fails, so that the command is never run by the clock.
+- When GeekTerm is locked, also by itself after a time, a reading in progress ends. What was not done is listed as failed.
+- After the computer has been asleep, GeekTerm waits a minute for the network.
+
 ## Where they are kept
 
 Configurations hold password hashes and keys, so they are compressed and encrypted (AES-256-GCM) in GeekTerm's database. The key is made on this computer and is in the system's keychain: Keychain on macOS, Credential Manager on Windows, Secret Service on Linux.

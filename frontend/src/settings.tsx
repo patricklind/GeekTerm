@@ -112,7 +112,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       { name: t("When you leave the computer"), rows: [button(t("Lock GeekTerm with a password"), t("Lock…"), "lock-setup", t("Hides all windows until the password is typed. Terminals stay connected."))] },
       { name: t("Passwords and keys"), rows: [
         num("lockMinutes", t("Lock password managers after (minutes)"), 1, 1440, t("Counted from the last use. The passwords are then forgotten.")),
-        button(t("Logins used by several sessions"), t("Credential profiles…"), "credentials"), button(t("Your own SSH keys"), t("SSH keys…"), "keys"), button(t("Servers you trust"), t("Host keys…"), "hostkeys") ] } ] },
+        button(t("Logins used by several sessions"), t("Credential profiles…"), "credentials"), button(t("Your own SSH keys"), t("SSH keys…"), "keys"), button(t("Servers you trust"), t("Host keys…"), "hostkeys"), button(t("Proxies used by several sessions"), t("Proxies…"), "proxies") ] } ] },
     { name: t("Logs"), groups: [
       { name: t("For all sessions"), rows: [
         every("logEnabled", t("Log every session to a file"), t("The log holds what is shown in the terminal, not passwords that are typed blind. A folder or a session can choose otherwise.")),

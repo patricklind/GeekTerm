@@ -33,6 +33,10 @@
 | Interface | Settings (search, preview, cancel, only what changed is saved), saving and connecting, throwing away changes, closed terminals, one side panel, next area, dividers by keyboard, the smallest window | The real page in a browser with a simulated core, 2026-12-27. No screen reader has been tried |
 | Manual | Settings, a colour scheme, the command palette and a script | The application on macOS arm64 with a local terminal, 2026-12-27 |
 | Integration | Saved configurations: recognising equipment, refused, cut off and empty answers, versions, encryption, a lost key, comparison of 3000 random texts, a whole reading with paging | Simulated answers and a simulated switch over raw TCP; no real devices |
+| Integration | Scheduled reading: times over days, missed and late ones, lock, stop, a run that was interrupted, unknown and changed keys, missing logins | A clock and servers in the tests; unattended connections also against OpenSSH and Dropbear in `make lab` |
+| Integration | Import of host keys: new, changed, revoked, scrambled and damaged lines; named proxies: in use, missing, exported and imported | Go tests, and fuzzing of the import (87,000 inputs) |
+| Manual | Named proxy and a schedule that starts by itself, by a script that works the interface inside the real app on macOS, against a simulated switch: read by hand and by the clock, and a missing proxy fails | Not on Windows |
+| Integration | Xmodem to a receiver that leaves without its last answer | Simulated receiver, and `rz` in `make lab`, where it happens in most runs under load |
 | Integration | Recording a script: completion, several lines at once, passwords, questions, keys, text that is not shown | A simulated switch |
 | Manual | Saved configurations and a recording, by a script that works the interface inside the real app on macOS, against a simulated switch: first, same, changed, differences, search, and nothing readable in the database | Not on Windows or Linux; no real equipment |
 | Manual | A script written, run and saved to a file | The application on macOS arm64 with a local terminal, 2026-12-27 |

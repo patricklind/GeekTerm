@@ -27,7 +27,7 @@ const when = (s: number) => new Date(s * 1000).toLocaleString(locale(), { dateSt
 
 type Open = { k: "text"; id: string; name: string; line?: number } | { k: "compare"; a: ConfigVersion; b: ConfigVersion } | { k: "delete"; ids: string[]; name: string; every: boolean } | null;
 
-export function ConfigPanel({ reads, clear, terms, now, say, onClose }: { reads: Read[]; clear: () => void; terms: { run: string; title: string }[]; now: string; say: (text: string) => void; onClose: () => void }) {
+export function ConfigPanel({ reads, clear, terms, now, say, plan, onClose }: { plan: () => void; reads: Read[]; clear: () => void; terms: { run: string; title: string }[]; now: string; say: (text: string) => void; onClose: () => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null), [at, setAt] = useState(""), [versions, setVersions] = useState<ConfigVersion[]>([]);
   const [every, setEvery] = useState(false), [q, setQ] = useState(""), [hits, setHits] = useState<{ q: string; list: ConfigHit[]; skipped: string[] } | null>(null);
   const [open, setOpen] = useState<Open>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
@@ -68,6 +68,7 @@ export function ConfigPanel({ reads, clear, terms, now, say, onClose }: { reads:
       <header><strong>{t("Configurations")}</strong><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <div className="where"><select data-area="" aria-label={t("Read from")} value={every ? "all" : ""} onChange={(e) => setEvery(e.target.value === "all")}><option value="">{t("This terminal")}</option><option value="all">{t("All connected terminals ({n})", { n: terms.length })}</option></select>
         <button className="primary" disabled={busy || !to.length} title={t("If the session is logged, they are also in the log, which is not encrypted.")} onClick={() => void take()}>{t("Save configuration")}</button></div>
+      <div className="acts"><button onClick={plan}>{t("Scheduled reading…")}</button></div>
       {err && <p className="error" role="alert">{err.split("\n").map((l, i) => <span key={i}>{l}<br /></span>)}</p>}
       {reads.length > 0 && <><ul className="runs reads" aria-label={t("Results")}>{reads.map((r) => <li key={r.run}><div className="head"><span><b>{titles.current[r.term] ?? "–"}</b> · {r.state === "done" ? results[r.result] ?? r.result : states[r.state]}</span>{r.state === "running" && <button onClick={() => void api.stopConfigs([r.run])}>{t("Stop")}</button>}</div>
         {r.error && <p className={r.state === "failed" ? "error" : "note"} role="status">{terr(r.error)}</p>}</li>)}</ul>

@@ -215,7 +215,7 @@ func TestRoundTrip(t *testing.T) {
 	if err := st.Save(ctx, a, b); err != nil {
 		t.Fatal(err)
 	}
-	out, n, err := Export(ctx, st, prof, sub.ID)
+	out, n, err := Export(ctx, st, prof, nil, sub.ID)
 	if err != nil || n != 3 {
 		t.Fatal(n, err)
 	}

@@ -38,8 +38,9 @@ type Settings struct {
 	TermType          *string `json:"termType,omitempty"`
 	LogEnabled        *bool   `json:"logEnabled,omitempty"`
 	AgentForwarding   *bool   `json:"agentForwarding,omitempty"`
-	// Proxy is an address, or "" for none. Its login is inherited together
-	// with it, never alone: it must not reach another proxy.
+	// Proxy is an address, "" for none, or names one of the saved proxies; see
+	// ProxyRef. The login is inherited together with it, never alone: it must
+	// not reach another proxy. A saved proxy has its own.
 	Proxy             *string `json:"proxy,omitempty"`
 	ProxyCredentialID *string `json:"proxyCredentialId,omitempty"`
 
@@ -258,12 +259,15 @@ func (s *Settings) validate() error {
 			return err
 		}
 	}
+	saved := false
 	if s.Proxy != nil && *s.Proxy != "" {
-		if _, err := connection.ParseProxy(*s.Proxy); err != nil {
-			return err
+		if _, saved = SavedProxy(*s.Proxy); !saved {
+			if _, err := connection.ParseProxy(*s.Proxy); err != nil {
+				return err
+			}
 		}
 	}
-	if s.Proxy == nil || *s.Proxy == "" {
+	if s.Proxy == nil || *s.Proxy == "" || saved {
 		s.ProxyCredentialID = nil
 	}
 	if s.ProxyCommand != "" {

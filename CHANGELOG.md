@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Configurations of network equipment can be read by the clock, under Terminal > Scheduled Reading: choose the days, a time, and a folder or some sessions. It runs while GeekTerm is open and not locked. GeekTerm connects by itself, only reads, never answers a question, and tells what changed and what failed.
+- Proxies with a name, under File > Proxies. One can be used by any number of sessions and folders, and is changed in one place.
+- Host keys can be imported from a `known_hosts` file and exported to one. You see each server and its fingerprint first. A key that differs from the one you have is only replaced if you tick that server, and a revoked key never comes back.
+- Fixed: sending a file with Xmodem could end the shell on the server. `rz` sometimes leaves before its last answer arrives, and GeekTerm then sent the end of the file again, which a shell takes as a log out. It now says that the end was not confirmed.
 - SFTP transfers go on after a lost connection. The panel shows how far a transfer came, and **Go on** continues it when you are connected again, also in a new terminal to the same server. GeekTerm checks first that the file is still the same, and otherwise starts it over.
 - A lock with a password of its own, under **File > Lock GeekTerm**. It hides all windows at once, by itself after a time without use, and when GeekTerm starts. Terminals stay connected.
 - Your own colours for terminals, with a preview. They can be imported from iTerm2, Windows Terminal, kitty, Ghostty and X resources, and exported.

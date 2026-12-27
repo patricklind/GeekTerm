@@ -1,0 +1,401 @@
+package app
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/zalando/go-keyring"
+)
+
+func writeFile(path string, b []byte) error { return os.WriteFile(path, b, 0o600) }
+
+func TestScheduleTimes(t *testing.T) {
+	cph, err := time.LoadLocation("Europe/Copenhagen")
+	if err != nil {
+		t.Skip(err)
+	}
+	at := func(s string) time.Time {
+		x, err := time.ParseInLocation("2006-01-02 15:04", s, cph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	x := Schedule{On: true, At: "02:30", Days: []int{1, 3}} // Monday and Wednesday
+	for _, c := range []struct{ now, latest, next string }{
+		{"2027-01-04 02:29", "2026-12-30 02:30", "2027-01-04 02:30"},
+		{"2027-01-04 02:30", "2027-01-04 02:30", "2027-01-06 02:30"},
+		{"2027-01-05 12:00", "2027-01-04 02:30", "2027-01-06 02:30"},
+		{"2027-01-10 23:59", "2027-01-06 02:30", "2027-01-11 02:30"},
+	} {
+		l, ok := x.latest(at(c.now))
+		if n := x.next(at(c.now)); !ok || !l.Equal(at(c.latest)) || n != at(c.next).Unix() {
+			t.Errorf("%s: %v %v", c.now, l, time.Unix(n, 0).In(cph))
+		}
+	}
+	// Once a week, also a minute before.
+	x.Days = []int{1}
+	if l, _ := x.latest(at("2027-01-11 02:29")); !l.Equal(at("2027-01-04 02:30")) {
+		t.Error(l)
+	}
+	// The night when 02:30 does not exist, and the one when it does twice.
+	x.Days = []int{0}
+	for _, day := range []string{"2027-03-28", "2027-10-31"} {
+		if l, ok := x.latest(at(day + " 12:00")); !ok || l.Format("2006-01-02") != day {
+			t.Error(day, l, ok)
+		}
+	}
+	x.Since = at("2027-01-05 12:00").Unix()
+	if _, ok := x.latest(at("2027-01-05 13:00")); ok {
+		t.Error("a time before it was made counts")
+	}
+	for _, bad := range []Schedule{{Name: "", At: "02:30", Days: []int{1}, Whole: true}, {Name: "x", At: "24:00", Days: []int{1}, Whole: true}, {Name: "x", At: "2:30", Days: []int{1}, Whole: true}, {Name: "x", At: "02:30", Whole: true}, {Name: "x", At: "02:30", Days: []int{7}, Whole: true}, {Name: "x", At: "02:30", Days: []int{1}}} {
+		if bad.check() == nil {
+			t.Errorf("%+v", bad)
+		}
+	}
+}
+
+// fakeSwitch asks for a password with login steps, and gives a configuration.
+type fakeSwitch struct {
+	port int
+	mu   sync.Mutex
+	sent []string
+	live int
+	most int
+}
+
+func newSwitch(t *testing.T, name string, login bool, slow time.Duration) *fakeSwitch {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	x := &fakeSwitch{port: l.Addr().(*net.TCPAddr).Port}
+	go func() {
+		for {
+			n, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer n.Close()
+				x.mu.Lock()
+				x.live++
+				x.most = max(x.most, x.live)
+				x.mu.Unlock()
+				defer func() { x.mu.Lock(); x.live--; x.mu.Unlock() }()
+				r := bufio.NewReader(n)
+				read := func() (string, bool) {
+					s, err := r.ReadString('\r')
+					s = strings.TrimSpace(s)
+					x.mu.Lock()
+					x.sent = append(x.sent, s)
+					x.mu.Unlock()
+					return s, err == nil
+				}
+				if login {
+					fmt.Fprint(n, "\r\nUsername: ")
+					if _, ok := read(); !ok {
+						return
+					}
+				}
+				fmt.Fprint(n, "\r\n"+name+"#")
+				for {
+					cmd, ok := read()
+					if !ok {
+						return
+					}
+					time.Sleep(slow)
+					fmt.Fprint(n, cmd+"\r\n")
+					if cmd == "show running-config" {
+						fmt.Fprintf(n, "Building configuration...\r\n\r\nhostname %s\r\ninterface Gi1\r\n shutdown\r\nend\r\n\r\n", name)
+					}
+					fmt.Fprint(n, name+"#")
+				}
+			}()
+		}
+	}()
+	return x
+}
+
+func (x *fakeSwitch) all() string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return strings.Join(slices.DeleteFunc(slices.Clone(x.sent), func(s string) bool { return s == "" }), "|") // "" is the end
+}
+
+func TestSchedule(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s := NewConfigService(c)
+	kind := "ios"
+	add := func(name string, port int, more func(*sessions.Settings)) string {
+		x := &sessions.Session{Name: name, Protocol: sessions.ProtocolTCP, Host: "127.0.0.1", Settings: sessions.Settings{Port: &port, AllowPlaintext: true, DeviceKind: &kind}}
+		if more != nil {
+			more(&x.Settings)
+		}
+		if err := c.Sessions.Save(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+		return x.ID
+	}
+	plain, steps := newSwitch(t, "sw1", false, 0), newSwitch(t, "sw2", true, 0)
+	good := add("sw1", plain.port, nil)
+	logs := add("sw2", steps.port, func(x *sessions.Settings) {
+		x.LoginSteps = []sessions.LoginStep{{Wait: "Username:", Send: "text", Text: `lab\r`}}
+	})
+	asks := add("sw3", steps.port, func(x *sessions.Settings) {
+		x.LoginSteps = []sessions.LoginStep{{Wait: "Username:", Send: "password"}} // which is not saved
+	})
+	shut := add("sw4", 1, nil)
+	gone := add("sw5", plain.port, nil)
+	if err := c.Sessions.Delete(ctx, []string{gone}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := wall()
+	x := Schedule{Name: "Night", On: true, At: now.Add(-time.Minute).Format("15:04"), Days: []int{0, 1, 2, 3, 4, 5, 6}, Sessions: []string{good, logs, asks, shut, gone}}
+	if err := s.SaveSchedule(ctx, x, Schedule{}); err != nil {
+		t.Fatal(err)
+	}
+	state := func() ScheduleState {
+		t.Helper()
+		l, err := s.Schedules(ctx)
+		if err != nil || len(l) != 1 {
+			t.Fatal(l, err)
+		}
+		return l[0]
+	}
+	done := func() ScheduleState {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if st := state(); !st.Running && st.Last != nil && st.Last.Ended != 0 {
+				return st
+			}
+		}
+		t.Fatal("it did not end")
+		return ScheduleState{}
+	}
+	other := state().Schedule // in another window
+	mine := other
+	mine.Name = "Late"
+	if err := s.SaveSchedule(ctx, mine, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSchedule(ctx, other, other); err == nil || state().Name != "Late" {
+		t.Error("a change in another window was lost")
+	}
+	c.lookAtSchedules(now)
+	if st := state(); st.Last != nil || st.Running || st.Next <= now.Unix() || st.Names[gone] != "" || st.Names[good] != "sw1" {
+		t.Fatalf("a time before it was made was used: %+v", st)
+	}
+
+	// As if it had been made yesterday.
+	back := func(late bool) {
+		list, _ := setting[Schedule](ctx, c, schedulesKey)
+		list[0].Since, list[0].Late = now.Unix()-86400, late
+		if err := NewSystemService(c).put(ctx, schedulesKey, list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back(false)
+	c.guard.locked = true
+	c.lookAtSchedules(now)
+	if err := s.RunSchedule(ctx, state().ID); err == nil || state().Last != nil {
+		t.Fatal("it ran while GeekTerm was locked")
+	}
+	c.guard.locked = false
+	c.lookAtSchedules(now)
+	if s.RunSchedule(ctx, state().ID) == nil {
+		t.Error("it ran twice at once")
+	}
+	st := done()
+	want := map[string]string{"sw1": "first", "sw2": "first", "sw3": "failed", "sw4": "failed"}
+	for _, r := range st.Last.Results {
+		if want[r.Name] != r.State {
+			t.Errorf("%+v", r)
+		}
+		if r.Name == "sw3" && r.Error != "it asks for a login that is not saved, or does not accept the one that is" {
+			t.Error(r.Error)
+		}
+		delete(want, r.Name)
+	}
+	if len(want) > 0 || st.Last.Due == 0 {
+		t.Errorf("%v %+v", want, st.Last)
+	}
+	if got := plain.all(); got != "show running-config" {
+		t.Errorf("sent %q", got)
+	}
+	if got := steps.all(); got != "lab|show running-config" {
+		t.Errorf("sent %q", got)
+	}
+	if tree, _ := c.Sessions.Recent(ctx); len(tree) != 0 {
+		t.Error("it is in the list of what the user opened")
+	}
+	started := st.Last.Started
+	c.lookAtSchedules(now.Add(time.Minute))
+	if st := state(); st.Running || st.Last.Started != started {
+		t.Error("it ran again")
+	}
+
+	// The next day: missed when the time is long past, or done late if wanted.
+	later := now.Add(27 * time.Hour)
+	c.lookAtSchedules(later)
+	if st := state(); st.Running || !st.Last.Missed {
+		t.Errorf("%+v", st.Last)
+	}
+	back(true)
+	c.lookAtSchedules(later.Add(24 * time.Hour))
+	if st = done(); st.Last.Missed || len(st.Last.Results) != 4 {
+		t.Errorf("%+v", st.Last)
+	}
+
+	// By hand it does not use up the next time.
+	slot := st.Last.Slot
+	if err := s.RunSchedule(ctx, st.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if st = done(); st.Last.Due != 0 || st.Last.Slot != slot {
+		t.Errorf("%+v", st.Last)
+	}
+
+	if err := s.DeleteSchedule(ctx, st.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := c.readRuns(ctx); len(r) != 0 {
+		t.Error(r)
+	}
+}
+
+func TestScheduleOfAFolder(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s, kind := NewConfigService(c), "ios"
+	sw := newSwitch(t, "sw", false, 150*time.Millisecond)
+	top, _ := c.Sessions.SaveFolder(ctx, sessions.Folder{Name: "Site"})
+	sub, _ := c.Sessions.SaveFolder(ctx, sessions.Folder{Name: "Floor", ParentID: top.ID})
+	for i := range 12 {
+		in := []string{top.ID, sub.ID, ""}[i%3]
+		if err := c.Sessions.Save(ctx, &sessions.Session{Name: fmt.Sprint("sw", i), FolderID: in, Protocol: sessions.ProtocolTCP, Host: "127.0.0.1", Settings: sessions.Settings{Port: &sw.port, AllowPlaintext: true, DeviceKind: &kind}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Sessions.Save(ctx, &sessions.Session{Name: "here", FolderID: top.ID, Protocol: sessions.ProtocolLocal}); err != nil {
+		t.Fatal(err)
+	}
+	x := Schedule{Name: "Site", At: "02:00", Days: []int{1}, Whole: true, Folder: top.ID}
+	if l, err := c.members(ctx, &x); err != nil || len(l) != 8 {
+		t.Fatal(len(l), err)
+	}
+	if err := s.SaveSchedule(ctx, x, Schedule{}); err != nil {
+		t.Fatal(err)
+	}
+	id := func() ScheduleState { l, _ := s.Schedules(ctx); return l[0] }
+	if err := s.RunSchedule(ctx, id().ID); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(20 * time.Second); id().Last.Ended == 0 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, r := range id().Last.Results {
+		if r.State != "first" {
+			t.Errorf("%+v", r)
+		}
+	}
+	if len(id().Last.Results) != 8 || sw.most > atOnce {
+		t.Errorf("%d results, %d at once", len(id().Last.Results), sw.most)
+	}
+
+	// Locking ends it, and nothing new is begun.
+	if err := s.RunSchedule(ctx, id().ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	c.guard.saved = &savedLock{}
+	if err := c.LockApp(); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); id().Running && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	locked := 0
+	for _, r := range id().Last.Results {
+		if r.Error == errLockedRun.Error() {
+			locked++
+		}
+	}
+	if id().Running || locked < 4 {
+		t.Errorf("%d ended by the lock: %+v", locked, id().Last)
+	}
+	if r := c.takeAlone(ctx, sessions.Item{ID: "x", Protocol: sessions.ProtocolSSH}); r.Error != errLockedRun.Error() {
+		t.Error(r)
+	}
+	c.guard.locked, c.guard.saved = false, nil
+
+	// It is overdue to lock after a sleep: that comes first.
+	c.guard.saved, c.guard.used = &savedLock{Minutes: 5}, wall().Add(-8*time.Hour)
+	c.lookAtSchedules(wall())
+	if !c.Locked() {
+		t.Error("it did not lock before the schedules")
+	}
+	c.guard.locked, c.guard.saved = false, nil
+
+	// Stopping it leaves nothing running.
+	if err := s.RunSchedule(ctx, id().ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	s.StopSchedule(id().ID)
+	for end := time.Now().Add(5 * time.Second); id().Running && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	st, stopped := id(), 0
+	for _, r := range st.Last.Results {
+		if r.Error == "stopped" {
+			stopped++
+		}
+	}
+	if st.Running || stopped == 0 {
+		t.Errorf("%+v", st)
+	}
+
+	// Never everything because the folder is gone.
+	x.Folder = "gone"
+	if l, err := c.members(ctx, &x); err == nil {
+		t.Error(l)
+	}
+}
+
+func TestScheduleWaitsForTheNetwork(t *testing.T) {
+	now := time.Date(2027, 1, 4, 2, 0, 0, 0, time.UTC)
+	var n napper
+	for _, x := range []struct {
+		after time.Duration
+		wait  bool
+	}{{0, false}, {lookEach, false}, {8 * time.Hour, true}, {lookEach, true}, {lookEach, true}, {lookEach, true}, {lookEach, false}, {8 * time.Hour, true}, {-5 * time.Hour, false}} {
+		if now = now.Add(x.after); n.just(now) != x.wait {
+			t.Error(now, !x.wait)
+		}
+	}
+}

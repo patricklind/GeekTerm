@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 47 done, 37 partly, 26 not started, of 110.
+Status: 49 done, 35 partly, 26 not started, of 110.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -37,13 +37,13 @@ Status: 47 done, 37 partly, 26 not started, of 110.
 | SSH | Modern ciphers and key exchange | Partly | What Go's SSH library offers; group15 and group17 are not among them | 1, 7 |
 |  | Legacy algorithms per session | Done | Off by default | 1 |
 |  | Host key verification | Done |  | 1 |
-|  | View and remove host keys | Partly | No import or export | 1 |
+|  | View, remove, import and export host keys | Done | `known_hosts` files. Names that are scrambled, patterns and authorities are not imported | 1 |
 |  | Compression | No |  | 7 |
 |  | Local and dynamic (SOCKS) forwarding | Done |  | 1 |
 |  | Remote forwarding | Done | Tested against the simulated server and tried against OpenSSH | 1 |
 |  | X11 forwarding | No |  | 7 |
 |  | Jump hosts (dependent sessions) | Done | Up to 8, with loop detection | 1 |
-|  | Named firewall/proxy configurations | Partly | SOCKS4, SOCKS5, HTTP and HTTPS proxies per folder or session, and a proxy command per session. No list of named proxies | 2 |
+|  | Named firewall/proxy configurations | Done | SOCKS4, SOCKS5, HTTP and HTTPS, for sessions and folders, or an address of their own. A proxy command is per session | 2 |
 |  | FIPS mode | No |  | 7 |
 | Terminal | Xterm, VT100/102/220, Linux | Partly | Provided by xterm.js; no vttest run yet | 2 |
 |  | VT320, ANSI, SCO ANSI, TVI 910/925, Wyse 50/60 | No |  | 2, 7 |
@@ -107,7 +107,7 @@ Status: 47 done, 37 partly, 26 not started, of 110.
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
 |  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
-|  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. Not by the clock | 5 |
+|  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | Everything except Kermit; tested with `sz`/`rz` over SSH and Telnet, not with equipment | 5 |
