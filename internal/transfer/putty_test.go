@@ -74,6 +74,7 @@ const regFile = `Windows Registry Editor Version 5.00
 "SerialStopHalfbits"=dword:00000004
 "SerialParity"=dword:00000002
 "SerialFlowControl"=dword:00000002
+"LineCodePage"="ISO-8859-1:1998 (Latin-1, West Europe)"
 
 [HKEY_CURRENT_USER\Software\9bis.com\KiTTY\Sessions\old%20switch]
 "HostName"="10.0.0.6"
@@ -146,7 +147,7 @@ func TestRegistryFile(t *testing.T) {
 			if s := core.Settings; core.Host != "10.0.0.1" || *s.Username != "admin" || *s.Port != 2222 || *s.KeepaliveSec != 90 || s.Forwards != nil || s.RemoteCommand != "" || s.AgentForwarding != nil {
 				t.Errorf("%+v", core)
 			}
-			for _, x := range [][2]string{{NoKey, "core æ"}, {NoForwards, "core æ"}, {NoAgent, "core æ"}, {NoRemote, "core æ"}, {NoSecret, "via proxy"}, {NoSecret, "old switch"}, {NoRoute, "via telnet"}, {NoOption, "console"}, {NoPlaintext, "old switch"}, {NoRow, "r"}, {HasProxy, "via proxy"}, {NoRoute, "no command"}, {NoRoute, "itself"}, {NoRoute, "odd"}, {NoOption, "via gate2"}} {
+			for _, x := range [][2]string{{NoKey, "core æ"}, {NoForwards, "core æ"}, {NoAgent, "core æ"}, {NoRemote, "core æ"}, {NoSecret, "via proxy"}, {NoSecret, "old switch"}, {NoRoute, "via telnet"}, {NoPlaintext, "old switch"}, {NoRow, "r"}, {HasProxy, "via proxy"}, {NoRoute, "no command"}, {NoRoute, "itself"}, {NoRoute, "odd"}, {NoOption, "via gate2"}} {
 				if !has(p, x[0], x[1]) {
 					t.Error("not told about", x)
 				}
@@ -160,7 +161,7 @@ func TestRegistryFile(t *testing.T) {
 			if x, j := find(t, p, "via host"), find(t, p, "gate"); *x.Settings.JumpHostID != j.ID || *j.Settings.Username != "me" || *j.Settings.Port != 22 {
 				t.Errorf("%+v", j)
 			}
-			if x := find(t, p, "console"); x.Host != "COM3" || x.Settings.Serial.Baud != 115200 || x.Settings.Serial.DataBits != 7 || x.Settings.Serial.StopBits != "2" || x.Settings.Serial.Parity != "even" {
+			if x := find(t, p, "console"); x.Host != "COM3" || x.Settings.Serial.Baud != 115200 || x.Settings.Serial.DataBits != 7 || x.Settings.Serial.StopBits != "2" || x.Settings.Serial.Parity != "even" || x.Settings.Serial.Flow != "hardware" || *x.Settings.Charset != "iso-8859-1" {
 				t.Errorf("%+v %+v", x, x.Settings.Serial)
 			}
 			if x := find(t, p, "old switch"); x.Protocol != "telnet" || x.Settings.AllowPlaintext || len(p.Folders) != 2 || x.FolderID != p.Folders[1].ID {
@@ -433,5 +434,18 @@ func TestImportTooDeep(t *testing.T) {
 	p.Sessions = []*sessions.Session{{ID: "a", Name: "a", Host: "h", Protocol: "ssh", FolderID: "1"}}
 	if _, err := p.Apply(ctx, st, prof, Choices{Where: at}); err == nil {
 		t.Error("nested too deeply")
+	}
+}
+
+func TestPuttyCharset(t *testing.T) {
+	for name, want := range map[string]string{"UTF-8": "", "ISO-8859-15:1999 (Latin-9, \"euro\")": "iso-8859-15", "Win1252 (Western)": "windows-1252", "CP437": "cp437", "KOI8-R": "koi8-r", "KOI8-U": "koi8-u"} {
+		if c, ok := puttyCharset(name); !ok || c != want {
+			t.Errorf("%s: %q", name, c)
+		}
+	}
+	for _, name := range []string{"Use font encoding", "ISO-8859-10:1998 (Latin-6, Nordic)", "VISCII"} {
+		if _, ok := puttyCharset(name); ok {
+			t.Error("accepted", name)
+		}
 	}
 }

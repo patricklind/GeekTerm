@@ -203,7 +203,7 @@ func (r *Raw) Close(ok bool) {
 	}
 	for len(left) > 0 {
 		n := min(len(left), readSize)
-		if !t.show(append([]byte{frameData}, left[:n]...)) {
+		if !t.put(append([]byte{frameData}, left[:n]...)) {
 			return
 		}
 		left = left[n:]

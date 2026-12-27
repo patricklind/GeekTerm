@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 51 done, 34 partly, 26 not started, of 111.
+Status: 51 done, 35 partly, 25 not started, of 111.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | No |  | 7 |
-|  | Serial ports | Partly | Speed, data bits, parity, stop bits and break. No flow control; tested with a simulated line, not with hardware | 2 |
+|  | Serial ports | Partly | Speed, data bits, parity, stop bits, break and flow control (RTS/CTS or XON/XOFF). Tested with a simulated line, not with hardware; RTS/CTS only that it is turned on | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | Done | Off until allowed for each session | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
@@ -52,7 +52,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Double width and height characters | No |  | 7 |
 |  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
 |  | Right-to-left text | No |  | 7 |
-|  | Other character sets, national replacement sets | No |  | 2 |
+|  | Other character sets, national replacement sets | Partly | 23 sets, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. Not ISO 2022, and no national replacement sets | 2 |
 |  | 80/132 column switching, fixed column count | No |  | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
@@ -128,7 +128,7 @@ Sessions from the equipment in NetBox and LibreNMS, which are only read: done, t
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
-Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. They work from this computer only, not through jump hosts.
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute work from this computer only.
 
 ## Also planned
 

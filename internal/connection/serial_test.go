@@ -12,6 +12,9 @@ func TestSerialSettings(t *testing.T) {
 	if s := (Serial{Baud: 115200, DataBits: 7, Parity: "even", StopBits: "2"}).String(); s != "115200 7E2" {
 		t.Error(s)
 	}
+	if s := (Serial{Flow: FlowHardware}).String(); s != "9600 8N1 RTS/CTS" {
+		t.Error(s)
+	}
 	for _, p := range []string{"COM3", "/dev/cu.usbserial-1410", "/dev/ttyUSB0", "/dev/serial/by-id/usb-FTDI_1:2-if00"} {
 		if err := CheckSerial(p, Serial{}); err != nil {
 			t.Error(p, err)
@@ -22,7 +25,7 @@ func TestSerialSettings(t *testing.T) {
 			t.Error("accepted", p)
 		}
 	}
-	for _, s := range []Serial{{Baud: 1}, {DataBits: 9}, {Parity: "x"}, {StopBits: "3"}} {
+	for _, s := range []Serial{{Baud: 1}, {DataBits: 9}, {Parity: "x"}, {StopBits: "3"}, {Flow: "x"}} {
 		if CheckSerial("COM1", s) == nil {
 			t.Error("accepted", s)
 		}

@@ -41,7 +41,7 @@ export interface Hooks {
   /** The other end has started to send files, or waits for some. */
   offer(dir: "send" | "receive"): void;
   /** Colours, kind of equipment and keys of the session itself. */
-  look(scheme: string, kind: string, keys: KeyMap[]): void;
+  look(scheme: string, kind: string, keys: KeyMap[], charset: string): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
@@ -226,7 +226,7 @@ export class Term {
       else if (m.type === "modem") this.hooks.offer(m.text);
       else if (m.type === "look") {
         const kind = m.kind ?? "";
-        this.hooks.look(m.text ?? "", kind, m.keys ?? []);
+        this.hooks.look(m.text ?? "", kind, m.keys ?? [], m.charset ?? "");
         if (this.own === (m.text ?? "") && this.marks.kind === kind) return;
         this.own = m.text ?? "";
         this.marks.kind = kind;

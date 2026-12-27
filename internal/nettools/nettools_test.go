@@ -249,14 +249,14 @@ func TestUse(t *testing.T) {
 // The answer is that of the server, and not of the hosts file.
 func TestLookupIsDirect(t *testing.T) {
 	s := answers(t)
-	if r, err := Lookup(t.Context(), "localhost", "A", s); err != nil || len(r) != 1 || r[0].Value != "192.0.2.7" {
+	if r, err := Lookup(t.Context(), nil, "localhost", "A", s); err != nil || len(r) != 1 || r[0].Value != "192.0.2.7" {
 		t.Error(r, err)
 	}
-	if r, err := Lookup(t.Context(), "127.0.0.1", "", s); err != nil || len(r) != 1 || r[0].Value != "sw1.example." {
+	if r, err := Lookup(t.Context(), nil, "127.0.0.1", "", s); err != nil || len(r) != 1 || r[0].Value != "sw1.example." {
 		t.Error(r, err)
 	}
 	// Some types fail; what was found is shown, and also what was not.
-	r, err := Lookup(t.Context(), "partly.example", "", s)
+	r, err := Lookup(t.Context(), nil, "partly.example", "", s)
 	failed := 0
 	for _, x := range r {
 		if x.Error != "" {
@@ -266,13 +266,13 @@ func TestLookupIsDirect(t *testing.T) {
 	if err != nil || len(r) != 6 || failed != 5 || r[0] != (Record{Type: "NS", Value: "ns1.example."}) {
 		t.Error(r, err)
 	}
-	if r, err := Lookup(t.Context(), "long.example", "A", s); err != nil || len(r) != 1 { // over TCP
+	if r, err := Lookup(t.Context(), nil, "long.example", "A", s); err != nil || len(r) != 1 { // over TCP
 		t.Error(r, err)
 	}
 	if n := backwards(netip.MustParseAddr("2001:db8::7")); n != "7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa." {
 		t.Error(n)
 	}
-	if _, err := Lookup(t.Context(), strings.Repeat("x", 64)+".example", "A", s); err == nil {
+	if _, err := Lookup(t.Context(), nil, strings.Repeat("x", 64)+".example", "A", s); err == nil {
 		t.Error("too long a label")
 	}
 }
@@ -280,21 +280,21 @@ func TestLookupIsDirect(t *testing.T) {
 func TestLookup(t *testing.T) {
 	s := answers(t)
 	for kind, want := range map[string]string{"A": "192.0.2.7", "AAAA": "2001:db8::7", "MX": "10 mail.example.", "TXT": "v=one", "NS": "ns1.example.", "SRV": "1 2 5060 sip.example."} {
-		if r, err := Lookup(t.Context(), "sw1.example.", kind, s); err != nil || len(r) != 1 || r[0] != (Record{Type: kind, Value: want}) {
+		if r, err := Lookup(t.Context(), nil, "sw1.example.", kind, s); err != nil || len(r) != 1 || r[0] != (Record{Type: kind, Value: want}) {
 			t.Error(kind, r, err)
 		}
 	}
-	if r, err := Lookup(t.Context(), "192.0.2.7", "A", s); err != nil || len(r) != 1 || r[0] != (Record{Type: "PTR", Value: "sw1.example."}) {
+	if r, err := Lookup(t.Context(), nil, "192.0.2.7", "A", s); err != nil || len(r) != 1 || r[0] != (Record{Type: "PTR", Value: "sw1.example."}) {
 		t.Error(r, err)
 	}
-	if r, err := Lookup(t.Context(), "sw1.example.", "", s); err != nil || len(r) != 5 {
+	if r, err := Lookup(t.Context(), nil, "sw1.example.", "", s); err != nil || len(r) != 5 {
 		t.Error(r, err)
 	}
-	if _, err := Lookup(t.Context(), "missing.example.", "", s); err == nil || err.Error() != "nothing was found for missing.example." {
+	if _, err := Lookup(t.Context(), nil, "missing.example.", "", s); err == nil || err.Error() != "nothing was found for missing.example." {
 		t.Error(err)
 	}
 	for _, x := range [][2]string{{"", ""}, {"sw1", "PTR"}, {"sw1", "AXFR"}} {
-		if _, err := Lookup(t.Context(), x[0], x[1], s); err == nil {
+		if _, err := Lookup(t.Context(), nil, x[0], x[1], s); err == nil {
 			t.Error(x)
 		}
 	}

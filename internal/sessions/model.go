@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/connection"
 )
 
@@ -81,6 +82,10 @@ type Settings struct {
 
 	// Scheme is the colours of its terminals, "" for those of the settings.
 	Scheme *string `json:"scheme,omitempty"`
+
+	// Charset is what the equipment writes in, "" for UTF-8; see the package
+	// charset.
+	Charset *string `json:"charset,omitempty"`
 
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
@@ -166,6 +171,7 @@ type Effective struct {
 	NoPager           bool              `json:"noPager"`
 	Maps              []Key             `json:"maps"`
 	Scheme            string            `json:"scheme"`
+	Charset           string            `json:"charset"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -224,6 +230,7 @@ func resolve(layers []layer) Effective {
 		}
 	}
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
+	pick(&e.Charset, e.Origin, "charset", layers, func(s *Settings) *string { return s.Charset })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -340,6 +347,9 @@ func (s *Settings) validate() error {
 	if s.Scheme != nil && !schemeName.MatchString(*s.Scheme) {
 		return errors.New("unknown colours")
 	}
+	if s.Charset != nil && !charset.Known(*s.Charset) {
+		return errors.New("unknown character set")
+	}
 	if err := CheckKeys(s.Maps); err != nil {
 		return err
 	}
@@ -393,7 +403,7 @@ func (s *Settings) validate() error {
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
-		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps}
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

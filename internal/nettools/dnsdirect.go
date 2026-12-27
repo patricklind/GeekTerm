@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -19,7 +20,7 @@ var types = map[string]dnsmessage.Type{"A": dnsmessage.TypeA, "AAAA": dnsmessage
 
 // direct asks one server. The resolver of Go would look in the hosts file
 // first, and give that as the answer of the server.
-func direct(ctx context.Context, server, name, kind string) ([]string, error) {
+func direct(ctx context.Context, dial Dial, server, name, kind string) ([]string, error) {
 	if a, err := netip.ParseAddr(name); err == nil {
 		name = backwards(a.Unmap())
 	}
@@ -34,15 +35,25 @@ func direct(ctx context.Context, server, name, kind string) ([]string, error) {
 		return nil, errors.New("the name is not valid")
 	}
 	var m *dnsmessage.Message
-	for range 3 { // a packet may be lost
-		if m, err = exchange(ctx, "udp", server, msg, id, q); err == nil || ctx.Err() != nil {
+	first, tries := "udp", 3 // a packet may be lost
+	if dial != nil {
+		first, tries = "tcp", 1 // SSH carries nothing else
+	} else {
+		dial = new(net.Dialer).DialContext
+	}
+	for range tries {
+		if m, err = exchange(ctx, dial, first, server, msg, id, q); err == nil || ctx.Err() != nil {
 			break
 		}
 	}
-	if err == nil && m.Truncated {
-		m, err = exchange(ctx, "tcp", server, msg, id, q)
+	if err == nil && m.Truncated && first == "udp" {
+		m, err = exchange(ctx, dial, "tcp", server, msg, id, q)
 	}
 	if err != nil {
+		var no *ssh.OpenChannelError
+		if errors.As(err, &no) {
+			return nil, through(no, server)
+		}
 		if late := net.Error(nil); errors.As(err, &late) && late.Timeout() {
 			return nil, context.DeadlineExceeded
 		}
@@ -76,6 +87,17 @@ func direct(ctx context.Context, server, name, kind string) ([]string, error) {
 	return nil, &net.DNSError{Err: strings.TrimPrefix(m.RCode.String(), "RCode"), Name: name}
 }
 
+// through says why an SSH server did not reach the DNS server.
+func through(e *ssh.OpenChannelError, server string) error {
+	switch refusal(e) {
+	case "blocked":
+		return errors.New("the SSH server does not allow connections through it")
+	case "":
+		return errors.New("the server cannot find the name " + server)
+	}
+	return errors.New("the SSH server cannot reach the DNS server " + server + " over TCP")
+}
+
 func add(out []string, asked, is, value string) []string {
 	if asked == is {
 		out = append(out, value)
@@ -83,17 +105,38 @@ func add(out []string, asked, is, value string) []string {
 	return out
 }
 
-func exchange(ctx context.Context, network, server string, msg []byte, id uint16, q dnsmessage.Question) (*dnsmessage.Message, error) {
+// exchange never takes longer than ctx or four seconds. An SSH connection that
+// has gone silent does not end a read when it is closed, so nothing waits for
+// that; it ends with the connection.
+func exchange(ctx context.Context, dial Dial, network, server string, msg []byte, id uint16, q dnsmessage.Question) (*dnsmessage.Message, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	c, err := new(net.Dialer).DialContext(ctx, network, server)
+	c, err := dial(ctx, network, server)
 	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		return nil, err
 	}
-	defer c.Close()
-	end, _ := ctx.Deadline()
-	_ = c.SetDeadline(end)
-	defer context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Unix(1, 0)) })()
+	type answer struct {
+		m   *dnsmessage.Message
+		err error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		m, err := talk(c, network, msg, id, q)
+		got <- answer{m, err}
+	}()
+	defer func() { go c.Close() }()
+	select {
+	case a := <-got:
+		return a.m, a.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func talk(c net.Conn, network string, msg []byte, id uint16, q dnsmessage.Question) (*dnsmessage.Message, error) {
 	if network == "tcp" {
 		msg = append(binary.BigEndian.AppendUint16(nil, uint16(len(msg))), msg...)
 	}
@@ -102,7 +145,7 @@ func exchange(ctx context.Context, network, server string, msg []byte, id uint16
 	}
 	b := make([]byte, 65535)
 	for {
-		n := 0
+		n, err := 0, error(nil)
 		if network == "tcp" {
 			if _, err = io.ReadFull(c, b[:2]); err == nil {
 				n, err = io.ReadFull(c, b[:binary.BigEndian.Uint16(b)])
@@ -114,7 +157,7 @@ func exchange(ctx context.Context, network, server string, msg []byte, id uint16
 			return nil, err
 		}
 		var m dnsmessage.Message
-		err := m.Unpack(b[:n])
+		err = m.Unpack(b[:n])
 		// Only the answer to this question counts.
 		if err == nil && m.Response && m.ID == id && len(m.Questions) == 1 && m.Questions[0].Type == q.Type && strings.EqualFold(m.Questions[0].Name.String(), q.Name.String()) {
 			return &m, nil
