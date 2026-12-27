@@ -237,3 +237,12 @@ export function folderPaths(folders: Folder[]): { id: string; path: string }[] {
   };
   return folders.map((f) => ({ id: f.id, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
 }
+
+/** The host in what a terminal says of itself, or "" for a shell or a serial line. */
+export function hostOf(detail: string): string {
+  const s = detail.slice(detail.lastIndexOf("@") + 1).trim(), v6 = /^\[([\da-f:.]+(?:%\w+)?)\](?::\d+)?$/i.exec(s);
+  if (v6) return v6[1];
+  if (/^[\da-f]*:[\da-f:.]*:[\da-f:.]*(%\w+)?$/i.test(s)) return s;
+  const m = /^([\w.-]+?)(?::\d+)?$/.exec(s);
+  return m && !/^COM\d+$/i.test(m[1]) ? m[1] : "";
+}

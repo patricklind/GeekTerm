@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { fill, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -115,4 +115,9 @@ test("variables in saved commands", () => {
   expect(variables(text)).toEqual(["vlan", "navn på vlan"]);
   expect(fill(text, { vlan: "10\nreload", "navn på vlan": "{{host}} $&", session: "sw1", host: "10.0.0.1" })).toBe("vlan 10 reload\n name {{host}} $&\n! sw1 10.0.0.1 {{.Names}} 10 reload");
   expect(fill("{{constructor}}", {})).toBe("{{constructor}}");
+});
+
+test("the host of a terminal", () => {
+  for (const [x, want] of [["admin@10.0.0.1:22", "10.0.0.1"], ["sw1.lan", "sw1.lan"], ["a@b@sw1", "sw1"], ["[fe80::1%en0]:22", "fe80::1%en0"], ["2001:db8::1", "2001:db8::1"], ["/dev/cu.usb0", ""], ["COM3", ""], ["Local terminal", ""], ["", ""]])
+    expect(hostOf(x)).toBe(want);
 });

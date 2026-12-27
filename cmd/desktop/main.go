@@ -103,6 +103,8 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewModemService(core, moves)))
 	d.tftp = app.NewTftpService(core, moves)
 	d.app.RegisterService(application.NewService(d.tftp))
+	d.net = app.NewNetService(core)
+	d.app.RegisterService(application.NewService(d.net))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
 	d.app.RegisterService(application.NewService(app.NewInventoryService(core)))
@@ -141,6 +143,7 @@ type desktop struct {
 	system    *app.SystemService
 	workspace *app.Workspace
 	tftp      *app.TftpService
+	net       *app.NetService
 	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
@@ -209,6 +212,7 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.mayClose(w.ID()) {
+			d.net.WindowClosed(w.ID())
 			d.mu.Lock()
 			quitting := d.quitting
 			d.mu.Unlock()
@@ -292,6 +296,9 @@ func (d *desktop) confirm(title, action string, do func()) {
 func (d *desktop) shutdown() {
 	if d.tftp != nil {
 		d.tftp.Stop()
+	}
+	if d.net != nil {
+		d.net.Close()
 	}
 	if d.core != nil {
 		d.core.Close()

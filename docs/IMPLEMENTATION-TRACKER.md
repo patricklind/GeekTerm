@@ -61,6 +61,8 @@
 - [x] Equipment from LibreNMS, tried against LibreNMS 26.12.2
 - [x] Profiles for 13 kinds of equipment
 - [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
+- [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
+- [ ] Try the network tools by hand on Windows
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script
 - [ ] Keys that start another program
