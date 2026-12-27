@@ -1,0 +1,52 @@
+import { useState } from "react";
+import { api, type Left, type Preview } from "./api";
+import { t, terr } from "./i18n";
+import { Modal, Row } from "./ui";
+
+/** Why something in the file did not come along. */
+const why = (what: string): string => ({
+  legacyAlgorithms: t("Old algorithms are not allowed yet. Allow them in each session."),
+  allowPlaintext: t("Not encrypted, so it must be allowed in each session."),
+  forwards: t("Port forwards are not brought along."),
+  proxyCommand: t("Runs a program on this computer, so add the command yourself if you trust it."),
+  agentForwarding: t("Agent forwarding is not turned on."),
+  match: t("Match conditions are not used."),
+  option: t("Settings that GeekTerm does not have."),
+  key: t("Key files that are missing, or more than one for the same host."),
+  login: t("Credential profiles that do not exist here."),
+  jumpHost: t("Jump hosts that point at themselves or each other. These sessions connect directly."),
+  route: t("Left out, because their jump host did not come along."),
+  proxy: t("Connects through the proxy from the file."),
+  log: t("Writes a log of everything shown."),
+  secret: t("Columns that may hold passwords are not read."),
+  invalid: t("Not valid, so it is left out."),
+})[what] ?? what;
+
+const comesAlong = new Set(["proxy", "log"]);
+
+function Notes({ list }: { list: Left[] }) {
+  return <div className="left">{list.map((l) => (
+    <details key={l.what}>
+      <summary>{why(l.what)} <b>{l.count}</b></summary>
+      <ul>{l.items.map((x, i) => <li key={i}>{x.name}{x.detail && <span className="mono"> {terr(x.detail)}</span>}</li>)}{l.count > l.items.length && <li>{t("and {n} more", { n: l.count - l.items.length })}</li>}</ul>
+    </details>))}</div>;
+}
+
+export function ImportDialog({ v, onClose, done }: { v: Preview; onClose: () => void; done: (n: number) => void }) {
+  const [folder, setFolder] = useState(v.name), [skip, setSkip] = useState(v.existing > 0);
+  const [profiles, setProfiles] = useState(false), [keys, setKeys] = useState(true), [columns, setColumns] = useState(false);
+  const along = v.left.filter((l) => comesAlong.has(l.what)), out = v.left.filter((l) => !comesAlong.has(l.what));
+  return (
+    <Modal title={t("Import sessions")} submit={t("Import")} disabled={!folder.trim()} onClose={onClose} wide
+      onSubmit={async () => { const n = await api.import(v.id, { folder, skipExisting: skip, profiles, keys, columns }); onClose(); done(n); }}>
+      <p>{t("Found: {n} sessions and {m} folders.", { n: v.sessions, m: v.folders })} {t("They get a folder of their own. Nothing you have is changed.")}</p>
+      <Row label={t("New folder")}><input value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} /></Row>
+      {v.existing > 0 && <Row label={t("Skip known sessions")} hint={t("{n} have the same name, protocol and host as one you have.", { n: v.existing })}><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} /></Row>}
+      {v.keys.length > 0 && <Row label={t("Create credential profiles")} hint={`${t("For these keys and agents:")} ${v.keys.join(", ")}`}><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} /></Row>}
+      {v.profiles.length > 0 && <Row label={t("Use my credential profiles")} hint={`${t("The hosts in the file will be sent your logins. Only do this with a file you trust.")} ${v.profiles.join(", ")}`}><input type="checkbox" checked={profiles} onChange={(e) => setProfiles(e.target.checked)} /></Row>}
+      {v.columns.length > 0 && <Row label={t("Keep other columns")} hint={`${t("Only if none of them hold passwords. They are saved as plain text:")} ${v.columns.join(", ")}`}><input type="checkbox" checked={columns} onChange={(e) => setColumns(e.target.checked)} /></Row>}
+      {along.length > 0 && <><h3>{t("Worth knowing")}</h3><Notes list={along} /></>}
+      {out.length > 0 && <><h3>{t("Not brought along")}</h3><Notes list={out} /></>}
+    </Modal>
+  );
+}

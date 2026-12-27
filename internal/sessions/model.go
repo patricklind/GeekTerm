@@ -242,6 +242,9 @@ func NormalizeHost(h string) (string, error) {
 	return h, nil
 }
 
+// Check tidies a session and reports whether it can be saved.
+func (s *Session) Check() error { return s.validate() }
+
 func (s *Session) validate() error {
 	s.Name = strings.TrimSpace(s.Name)
 	switch s.Protocol {

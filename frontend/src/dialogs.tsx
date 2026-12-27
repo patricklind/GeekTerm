@@ -305,6 +305,8 @@ export function SettingsDialog({ prefs, onClose }: { prefs: Preferences; onClose
       <Row label={t("Terminal font")}><input value={p.fontFamily} placeholder="SF Mono / Menlo / Consolas" onChange={(e) => up({ fontFamily: e.target.value })} spellCheck={false} /></Row>
       <Row label={t("Font size")}><input type="number" min={6} max={72} value={p.fontSize} onChange={(e) => up({ fontSize: Number(e.target.value) })} /></Row>
       <Row label={t("Scrollback lines")}><input type="number" min={0} max={1000000} value={p.scrollback} onChange={(e) => up({ scrollback: Number(e.target.value) })} /></Row>
+      <Row label={t("At start")}><select value={p.restore} onChange={(e) => up({ restore: e.target.value as Preferences["restore"] })}><option value="tabs">{t("Bring back tabs, connect with Enter")}</option><option value="connect">{t("Bring back tabs and connect")}</option><option value="off">{t("Start empty")}</option></select></Row>
+      <Row label={t("Reconnect by itself")} hint={t("When the network was lost. Never after a refused login.")}><input type="checkbox" checked={p.reconnect} onChange={(e) => up({ reconnect: e.target.checked })} /></Row>
       <Row label={t("Copy when text is selected")}><input type="checkbox" checked={p.copySelect} onChange={(e) => up({ copySelect: e.target.checked })} /></Row>
       <Row label={t("Support screen readers")} hint={t("Lets a screen reader read the terminal. Uses more power.")}><input type="checkbox" checked={p.screenReader} onChange={(e) => up({ screenReader: e.target.checked })} /></Row>
       {info && <p className="note">GeekTerm {info.version} · {info.os}/{info.arch}<br />{t("Data folder")}: <span className="mono">{info.dataDir}</span></p>}

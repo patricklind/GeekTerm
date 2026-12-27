@@ -15,6 +15,10 @@
 | Remote output is never run as application code | It goes to the terminal emulator only; control characters are removed from server text shown elsewhere |
 | A proxy login goes only to its own proxy | The two are inherited together, never one alone. The login is fetched when the proxy asks for it. Covered by tests |
 | A proxy command belongs to one session | It is never inherited from a folder and runs without a shell. The audit log records the name of the program, not its arguments |
+| An imported file cannot give permissions | Old algorithms, unencrypted connections, forwards, proxy commands and agent forwarding are left out and listed. Your login profiles are used only if you tick it. Sessions whose jump host is missing are left out instead of connecting directly. Covered by tests |
+| An export holds no secrets | Login profiles are named, not included, and proxy commands stay behind. Host and user names, notes and your own fields are in it. Covered by tests |
+| A refused login is not repeated | Automatic reconnection needs a lost network, and stops at any failure after the host key, and always when a proxy command fails. Covered by tests |
+| Restored tabs repeat nothing | Only the choice of sessions and their place is saved. Turn it off under “At start” and it is deleted |
 | Links and multi-line pastes are confirmed | Only `http` and `https` links open |
 | Nothing listens on the network | Except forwards that the user configures |
 | No assets from the network | Content security policy with `default-src 'none'` |

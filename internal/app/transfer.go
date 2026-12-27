@@ -1,0 +1,82 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/transfer"
+	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// ReadImport reads sessions from a file the user picks, or from the user's
+// OpenSSH configuration. It changes nothing. nil means cancelled.
+func (s *SessionService) ReadImport(ctx context.Context, openSSH bool) (*transfer.Preview, error) {
+	var path string
+	var err error
+	if openSSH {
+		if path, err = transfer.OpenSSHConfig(); err == nil {
+			if _, e := os.Stat(path); errors.Is(e, os.ErrNotExist) {
+				err = fmt.Errorf("there is no OpenSSH configuration at %s", path)
+			}
+		}
+	} else {
+		path, err = application.Get().Dialog.OpenFile().ShowHiddenFiles(true).PromptForSingleSelection()
+	}
+	if err != nil || path == "" {
+		return nil, err
+	}
+	return s.preview(ctx, path)
+}
+
+func (s *SessionService) preview(ctx context.Context, path string) (*transfer.Preview, error) {
+	p, err := transfer.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	v, err := p.Preview(ctx, s.c.Sessions, s.c.Profiles)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plan, s.planID = p, uuid.NewString()
+	v.ID = s.planID
+	return v, nil
+}
+
+// Import carries out the import that was previewed as id.
+func (s *SessionService) Import(ctx context.Context, id string, c transfer.Choices) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plan == nil || s.planID != id {
+		return 0, errors.New("another file has been read since; choose the file again")
+	}
+	n, err := s.plan.Apply(ctx, s.c.Sessions, s.c.Profiles, c)
+	if err != nil {
+		return 0, err
+	}
+	_ = s.c.DB.Audit(ctx, "sessions.imported", fmt.Sprintf("%d from %s", n, s.plan.Source))
+	s.plan = nil
+	changed("sessions")
+	changed("credentials")
+	return n, nil
+}
+
+// Export asks for a destination and writes a folder, or everything when
+// folderID is "". It returns the path, or "" when cancelled.
+func (s *SessionService) Export(ctx context.Context, folderID string) (string, error) {
+	b, _, err := transfer.Export(ctx, s.c.Sessions, s.c.Profiles, folderID)
+	if err != nil {
+		return "", err
+	}
+	p, err := application.Get().Dialog.SaveFile().
+		SetFilename(fmt.Sprintf("geekterm-sessions-%s.json", time.Now().Format("2006-01-02"))).PromptForSingleSelection()
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, s.c.replace(p, func(tmp string) error { return os.WriteFile(tmp, b, 0o600) })
+}

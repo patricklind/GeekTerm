@@ -72,6 +72,8 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewSessionService(core)))
 	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
 	d.app.RegisterService(application.NewService(d.system))
+	d.workspace = app.NewWorkspace(context.Background(), core)
+	d.app.RegisterService(application.NewService(app.NewWorkspaceService(d.workspace)))
 	d.app.HandleStream("terminal", d.terminal)
 	d.app.Event.On("changed", func(e *application.CustomEvent) {
 		if e.Data == "preferences" {
@@ -85,7 +87,9 @@ func main() {
 	})
 	d.updateMenu()
 	d.ready.Store(true)
-	d.newWindow("")
+	for range d.workspace.Windows() {
+		d.newWindow("")
+	}
 	if err := d.app.Run(); err != nil {
 		fatal(err)
 	}
@@ -93,10 +97,11 @@ func main() {
 
 // desktop is the state shared by the windows of the application.
 type desktop struct {
-	app    *application.App
-	core   *app.Core
-	system *app.SystemService
-	ready  atomic.Bool // set once windows can be opened
+	app       *application.App
+	core      *app.Core
+	system    *app.SystemService
+	workspace *app.Workspace
+	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
 
@@ -126,6 +131,12 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	})
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.mayClose(w.ID()) {
+			d.mu.Lock()
+			quitting := d.quitting
+			d.mu.Unlock()
+			if !quitting {
+				d.workspace.Closed(context.Background(), w.ID(), len(d.app.Window.GetAll()) < 2)
+			}
 			return
 		}
 		e.Cancel()

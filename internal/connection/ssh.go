@@ -186,7 +186,7 @@ func (c *sshConn) Wait() string {
 	select {
 	case err = <-c.down:
 		if err != nil && !errors.Is(err, io.EOF) && !strings.HasPrefix(err.Error(), "ssh: disconnect") {
-			return "connection lost"
+			return Lost
 		}
 	case <-time.After(200 * time.Millisecond):
 	}
@@ -297,6 +297,9 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 	alg := algorithms(t.LegacyAlgorithms)
 	a := &auth{d: d, ctx: ctx, t: t, w: w}
 	defer a.close()
+	// The login starts after the host key. A proxy command may have logged in
+	// to something on the way, and nobody can tell from here.
+	accepted := t.ProxyCommand != ""
 	cfg := &ssh.ClientConfig{
 		User:              user,
 		Config:            ssh.Config{KeyExchanges: alg.KeyExchanges, Ciphers: alg.Ciphers, MACs: alg.MACs},
@@ -305,6 +308,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 			if err := d.verify(ctx, addr, key, w); err != nil {
 				return err
 			}
+			accepted = true
 			w.extend(max(timeout, authLimit))
 			if verifyOnly {
 				return errVerified
@@ -327,7 +331,16 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 			return nil, a.err
 		}
 		if w.fired.Load() {
-			return nil, fmt.Errorf("connect to %s: %w", addr, errTimeout)
+			err = fmt.Errorf("connect to %s: %w", addr, errTimeout)
+			if !accepted {
+				err = early{err}
+			}
+			return nil, err
+		}
+		// A device that is starting up accepts connections and drops them.
+		var op *net.OpError
+		if !accepted && (errors.Is(err, io.EOF) || errors.As(err, &op)) {
+			return nil, early{fmt.Errorf("SSH to %s: %w", addr, err)}
 		}
 		var ne *ssh.AlgorithmNegotiationError
 		if errors.As(err, &ne) && !t.LegacyAlgorithms {

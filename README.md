@@ -13,6 +13,8 @@ An open source, fully local terminal and session manager for network engineers.
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
 - Tabs, split panes, several windows, find in terminal, session logs
+- Import from OpenSSH and CSV, and export and import of sessions
+- Tabs that come back after a restart, and reconnection when the network was lost
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Credentials by reference: 1Password (through its official `op` CLI), the system keychain, SSH agents, key files
 - Danish and English, dark and light

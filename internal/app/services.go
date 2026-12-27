@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/geekterm/geekterm/internal/connection"
@@ -21,6 +22,7 @@ import (
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/terminal"
+	"github.com/geekterm/geekterm/internal/transfer"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -88,9 +90,15 @@ func changed(what string) {
 
 // ---- sessions ----
 
-type SessionService struct{ c *Core }
+type SessionService struct {
+	c *Core
 
-func NewSessionService(c *Core) *SessionService { return &SessionService{c} }
+	mu     sync.Mutex
+	plan   *transfer.Plan // the file read last, waiting for the user's choices
+	planID string
+}
+
+func NewSessionService(c *Core) *SessionService { return &SessionService{c: c} }
 
 type Tree struct {
 	Folders   []sessions.Folder `json:"folders"`
@@ -267,10 +275,12 @@ type Preferences struct {
 	CommandBar   bool        `json:"commandBar"`
 	Highlight    bool        `json:"highlight"` // use the rules below
 	Highlights   []Highlight `json:"highlights"`
+	Reconnect    bool        `json:"reconnect"` // after a lost connection
+	Restore      string      `json:"restore"`   // at start: off, tabs, connect
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Highlights: []Highlight{
+	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Highlights: []Highlight{
 		{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 		{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
 		{Pattern: `\b(up|ok|connected|established|success(ful)?|enabled)\b`, Color: "green"},
@@ -293,6 +303,8 @@ func (p Preferences) validate() error {
 		return errors.New("font size must be between 6 and 72")
 	case p.Scrollback < 0 || p.Scrollback > 1_000_000:
 		return errors.New("scrollback must be between 0 and 1,000,000 lines")
+	case p.Restore != "off" && p.Restore != "tabs" && p.Restore != "connect":
+		return errors.New("unknown choice for the start")
 	}
 	return validHighlights(p.Highlights)
 }
@@ -316,6 +328,11 @@ func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) erro
 	b, _ := json.Marshal(p)
 	if err := s.c.DB.SetSetting(ctx, "preferences", string(b)); err != nil {
 		return err
+	}
+	if p.Restore == "off" { // then nothing is kept either
+		if err := s.c.DB.SetSetting(ctx, "workspace", ""); err != nil {
+			return err
+		}
 	}
 	changed("preferences")
 	return nil
@@ -362,17 +379,23 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	// The save dialog has already asked about overwriting. Write next to the
-	// target first so a failed backup cannot destroy an older good one.
-	if a, err := os.Stat(p); err == nil {
-		if b, err := os.Stat(s.c.DB.Path); err == nil && os.SameFile(a, b) {
-			return "", errors.New("the backup cannot replace the database in use")
+	return p, s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) })
+}
+
+// replace writes a file the user has chosen in a save dialog, which has
+// already asked about overwriting. It is written next to the target first, so
+// a failure cannot destroy an older good one.
+func (c *Core) replace(path string, write func(tmp string) error) error {
+	if a, err := os.Stat(path); err == nil {
+		if b, err := os.Stat(c.DB.Path); err == nil && os.SameFile(a, b) {
+			return errors.New("the backup cannot replace the database in use")
 		}
 	}
-	tmp := p + ".partial"
+	tmp := path + ".partial"
 	os.Remove(tmp)
-	if err := s.c.DB.Backup(ctx, tmp); err != nil {
-		return "", err
+	if err := write(tmp); err != nil {
+		os.Remove(tmp)
+		return err
 	}
-	return p, os.Rename(tmp, p)
+	return os.Rename(tmp, path)
 }

@@ -35,7 +35,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search", "commands", "highlight":
+	case "new-session", "quick", "local", "credentials", "hostkeys", "backup", "settings", "search", "commands", "highlight", "import", "import-openssh", "export":
 		d.newWindow(action)
 	}
 }
@@ -62,6 +62,10 @@ func (d *desktop) menu() *application.Menu {
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
+	f.AddSeparator()
+	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
+	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
+	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
 	f.AddSeparator()
 	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))

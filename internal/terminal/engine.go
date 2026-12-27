@@ -81,6 +81,7 @@ type event struct {
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
 	Error    bool                 `json:"error,omitempty"`
+	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
 }
@@ -141,7 +142,7 @@ func (e *Engine) Serve(s Stream) {
 	conn, log, err := t.connect(open)
 	if err != nil {
 		if ctx.Err() == nil {
-			t.state("closed", err.Error(), true)
+			t.send(event{Type: "state", State: "closed", Text: Printable(err.Error()), Error: true, Retry: connection.Unreachable(err)})
 		}
 		return
 	}
@@ -165,7 +166,7 @@ func (e *Engine) Serve(s Stream) {
 		late := time.AfterFunc(exitWait, func() { conn.Close() })
 		text := conn.Wait()
 		late.Stop()
-		t.state("closed", text, false)
+		t.send(event{Type: "state", State: "closed", Text: Printable(text), Retry: text == connection.Lost})
 	}
 }
 
@@ -497,5 +498,12 @@ func openLog(dir, name string) (*os.File, error) {
 		return nil, err
 	}
 	base := filepath.Join(dir, safe+"_"+time.Now().Format("2006-01-02_150405.000"))
-	return os.OpenFile(base+".log", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	name = base + ".log"
+	for i := 2; ; i++ { // several can start in the same millisecond
+		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if !errors.Is(err, os.ErrExist) || i > 1000 {
+			return f, err
+		}
+		name = fmt.Sprintf("%s_%d.log", base, i)
+	}
 }

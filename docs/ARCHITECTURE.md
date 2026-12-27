@@ -16,6 +16,7 @@
 | `internal/terminal` | One terminal per stream: flow control, prompts, logging |
 | `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
+| `internal/transfer` | Import from OpenSSH, CSV and GeekTerm files; export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store |
 | `internal/database` | Opening, migrations, backup, audit events |
@@ -27,6 +28,8 @@
 - **A terminal lives as long as its stream.** Closing a tab, reloading or losing the window always ends the connection. No orphaned sessions can exist.
 - **Flow control.** The core sends at most 512 KB that the interface has not drawn. After that it stops reading, and SSH's own flow control slows the device. Memory stays bounded.
 - **Inheritance.** Settings pass from folder to session. Forwards and permission for legacy algorithms are never inherited.
+- **The layout belongs to the interface.** The core stores one JSON text per window and never reads it. It holds which sessions were open where, not what was in them.
+- **Reconnection is decided in two places.** The core tells whether a failure came before any login, and only then may the interface try again.
 - **Search in memory.** Sessions are indexed at start, and the best matches are picked with a bounded selection.
 - **`modernc.org/sqlite`.** Pure Go, which keeps cross-compiling simple.
 

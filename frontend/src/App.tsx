@@ -1,19 +1,20 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Folder, type Item, type Preferences, type Session, type Tree } from "./api";
+import { api, message, type Command, type Folder, type Item, type Preferences, type Preview, type Session, type Tree } from "./api";
 import { CredentialsDialog, FolderDialog, HostKeysDialog, QuestionDialog, QuickDialog, SessionDialog, SettingsDialog } from "./dialogs";
 import { CommandBar, CommandsDialog, HighlightDialog, type Scope } from "./commands";
 import { setLanguage, t } from "./i18n";
-import { cleanPaste, isRisky, lineCount, measure, panes as leaves, remove, setRatio, showHidden, split, type Layout } from "./logic";
+import { cleanPaste, isRisky, lineCount, measure, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { Term, type Question, type Spec, type State } from "./term";
+import { ImportDialog } from "./transfer";
 import { ContextMenu, Icon, Logo, Modal, type MenuAt } from "./ui";
 
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
-type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
+type Dialog = { k: "session"; v: Session } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "credentials" | "hostkeys" | "settings" | "quick" | "commands" | "highlight" } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -90,8 +91,7 @@ export function App({ initial }: { initial: Preferences }) {
   }), [say, fail]);
 
   // ---- panes and tabs ----
-  const create = (spec: Spec, title: string, detail: string, plain = false): Pane => {
-    const id = uid();
+  const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false): Pane => {
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
       state: (state) => {
@@ -114,14 +114,40 @@ export function App({ initial }: { initial: Preferences }) {
         setConfirm({ title: t("Open link?"), submit: t("Open"), body: <p className="mono finger">{showHidden(url)}</p>, run: () => api.openURL(url) });
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? { ...x, focus: id } : x))),
-    });
-    return { id, title, detail, state: "connecting", term, plain };
+    }, idle);
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain };
   };
   const addTab = (p: Pane) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
     setTabs((all) => [...all, { id: p.id, layout: { pane: p.id }, focus: p.id }]);
     setCurrent(p.id);
   };
+  // The tabs of the last run come back, but nothing that was typed in them.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    api.takeLayout().then((json) => {
+      const s = json ? readLayout(json, uid) : null;
+      if (s?.tabs.length) {
+        const made = Object.fromEntries(Object.entries(s.panes).map(([id, p]) => [id, create(p.spec, p.title, p.detail, p.plain, id, live.current.prefs.restore !== "connect")]));
+        setPanes((all) => ({ ...made, ...all }));
+        setTabs((all) => [...s.tabs, ...all]);
+        setCurrent((c) => c || s.current);
+      }
+    }).catch(fail).finally(() => { setRestored(true); });
+  }, []);
+  const stored = useRef("");
+  useEffect(() => {
+    // Turning this off deletes what was stored, so the same tabs are saved again when it is turned on.
+    if (prefs.restore === "off") stored.current = "";
+    if (!restored || prefs.restore === "off" || tabs.some((x) => leaves(x.layout).some((id) => !panes[id]))) return;
+    const h = setTimeout(() => {
+      const json = saveLayout({ current, tabs, panes: Object.fromEntries(Object.values(panes).map((p) => [p.id, { ...p, spec: p.term.spec }])) });
+      // An empty window has nothing to say until it has had a tab.
+      if (json === stored.current || (!stored.current && !tabs.length)) return;
+      api.saveLayout(json).then(() => { if (live.current.prefs.restore !== "off") stored.current = json; }, fail);
+    }, 300);
+    return () => clearTimeout(h);
+  }, [restored, tabs, panes, current, prefs.restore, fail]);
   const openItems = (items: Item[]) => {
     for (const i of items) addTab(create({ sessionId: i.id }, i.name, i.host, isPlain(i.protocol)));
   };
@@ -204,6 +230,8 @@ export function App({ initial }: { initial: Preferences }) {
   // Dialogs give the focus back themselves, unless its owner is gone.
   useEffect(() => { if (!busy && document.activeElement === document.body) focusTerm(); }, [busy]);
 
+  const exportFolder = (id: string) => api.export(id).then((p) => p && say(`${t("Sessions exported")}: ${p}`), fail);
+
   // ---- menu commands ----
   const run = (a: string) => {
     if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
@@ -219,6 +247,8 @@ export function App({ initial }: { initial: Preferences }) {
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.savePreferences({ ...p, commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
       case "backup": return void api.backup().then((p) => p && say(`${t("Backup saved")}: ${p}`), fail);
+      case "import": case "import-openssh": return void api.readImport(a === "import-openssh").then((v) => v && setDialog({ k: "import", v }), fail);
+      case "export": return void exportFolder("");
       case "close": return tab ? close(tab.focus) : void Window.Close();
       case "find": return setFind((n) => (pane ? n + 1 : 0));
       case "clear": return pane?.term.xterm.clear();
@@ -282,6 +312,7 @@ export function App({ initial }: { initial: Preferences }) {
       const n = inside(f.id);
       setConfirm({ title: t("Delete the folder “{name}” with everything in it?", { name: f.name }), submit: t("Delete"), danger: true, body: <p>{t("{n} sessions will be deleted.", { n })} {t("This cannot be undone.")}</p>, run: () => api.deleteFolder(f.id).then(done) });
     },
+    exportFolder: (id: string) => void exportFolder(id),
     menu: setMenu, error: fail,
   }), [fail]);
 
@@ -366,6 +397,7 @@ export function App({ initial }: { initial: Preferences }) {
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {dialog?.k === "session" && <SessionDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
+      {dialog?.k === "import" && <ImportDialog v={dialog.v} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={prefs} onClose={() => setDialog(null)} />}

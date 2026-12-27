@@ -3,7 +3,7 @@
 ## Left in phase 1
 
 - [x] Warn before closing a window or quitting with live sessions
-- [ ] Restore layout after restart, without replaying commands
+- [x] Restore layout after restart, without replaying commands
 - [ ] Try in the real window: find, paste confirmation, copy, context menus (tried with a simulated core only), drag and drop, changed host key, 32 visible terminals
 - [ ] Measure cold start
 - [x] Test remote forwarding end to end
@@ -23,6 +23,9 @@
 - [ ] Log file names with substitutions, rotation, pause
 - [x] Button bar and command manager, with confirmation for risky commands
 - [ ] vttest run
+- [x] Import from OpenSSH and CSV; export and import of sessions
+- [x] Automatic reconnection
+- [ ] Lower the memory per tab
 
 ## Phase 3
 

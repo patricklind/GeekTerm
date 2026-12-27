@@ -65,6 +65,9 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 		if err != nil && dctx.Err() != nil {
 			err = errTimeout
 		}
+		if err != nil {
+			err = early{err}
+		}
 	}
 	if ctx.Err() != nil {
 		if nc != nil {
@@ -104,7 +107,9 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 
 	port, _ := strconv.Atoi(u.Port())
 	pt := &Target{Host: u.Hostname(), Port: port, Profile: t.ProxyProfile}
+	loggedIn := false
 	login := func() (string, string, error) {
+		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
 			return l.user, l.pass, nil
 		}
@@ -140,7 +145,9 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 			}
 		}
 		if parent.Err() == nil && w.fired.Load() {
-			err = errTimeout
+			if err = errTimeout; !loggedIn {
+				err = early{err}
+			}
 		}
 		return nil, fmt.Errorf("proxy %s: %w", u.Host, err)
 	}
@@ -149,7 +156,7 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 func (d *Dialer) throughProxy(ctx context.Context, u *url.URL, t *Target, login func() (string, string, error), user, pass string, auth bool) (_ net.Conn, err error) {
 	nc, err := (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
 	if err != nil {
-		return nil, err
+		return nil, early{err}
 	}
 	raw := nc
 	stop := context.AfterFunc(ctx, func() { raw.Close() })

@@ -353,3 +353,62 @@ func TestMissingSerialPort(t *testing.T) {
 	c.cancel()
 	<-done
 }
+
+func TestLostConnectionMayBeTriedAgain(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	reset := make(chan bool, 1)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Write([]byte("hello"))
+			go func() {
+				if <-reset {
+					c.(*net.TCPConn).SetLinger(0) // as when a network path is lost
+				}
+				c.Close()
+			}()
+		}
+	}()
+	e, _ := setup(t, 0)
+	port := l.Addr().(*net.TCPAddr).Port
+	s := &sessions.Session{Name: "t", Protocol: sessions.ProtocolTCP, Host: "127.0.0.1", Settings: sessions.Settings{Port: &port, AllowPlaintext: true}}
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, lost := range []bool{true, false} {
+		c, done := e.start(s.ID)
+		c.until(t, "hello", func(event) bool { return strings.Contains(c.screen.String(), "hello") })
+		reset <- lost
+		if ev := c.until(t, "end", func(ev event) bool { return ev.State == "closed" }); ev.Retry != lost {
+			t.Errorf("lost %v: %+v", lost, ev)
+		}
+		c.cancel()
+		<-done
+	}
+}
+
+func TestLogsStartedTogether(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			f, err := openLog(dir, "same name")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			f.Close()
+		})
+	}
+	wg.Wait()
+	if l, _ := os.ReadDir(dir); len(l) != 50 {
+		t.Errorf("%d files for 50 sessions", len(l))
+	}
+}

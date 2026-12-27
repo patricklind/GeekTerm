@@ -13,6 +13,7 @@ export interface SidebarActions {
   editFolder(f: Folder | null, parentId: string): void;
   deleteSessions(items: Item[], done: () => void): void;
   deleteFolder(f: Folder, done: () => void): void;
+  exportFolder(id: string): void;
   menu(m: MenuAt): void;
   error(e: unknown): void;
 }
@@ -130,7 +131,7 @@ export function Sidebar({ tree, version, act, searchRef }: { tree: Tree; version
     if (r.kind === "folder") {
       act.menu({ x: e.clientX, y: e.clientY, items: [
         { label: t("New session here…"), run: () => act.editSession(null, r.id) }, { label: t("New subfolder…"), run: () => act.editFolder(null, r.id) }, null,
-        { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Delete…"), danger: true, run: () => removeFolder(r.folder) }] });
+        { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Export…"), run: () => act.exportFolder(r.id) }, { label: t("Delete…"), danger: true, run: () => removeFolder(r.folder) }] });
     } else if (r.kind === "session") {
       const it = item(r);
       if (!it) return;
