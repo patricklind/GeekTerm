@@ -73,6 +73,7 @@
 - [ ] Try the network tools by hand on Windows
 - [x] Updates: choice, signed description, exchange and restart
 - [x] Make the key that signs updates
+- [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download
 - [ ] Try an update between two real releases on macOS and Windows
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script

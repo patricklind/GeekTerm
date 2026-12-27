@@ -9,9 +9,9 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 1. Before the first public release
 
 - [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
-- [ ] 👤 Publish the draft release of 0.3.0. It is built, signed and checked, but only the owner can see the files until then. The draft for 0.1.0 is not published either
+- [ ] 👤 Decide what to do with the draft release of 0.1.0. It was never published, and 0.3.0 is out
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
-- [ ] 👤 Certificate for Windows: sign the program and the installer
+- [ ] 👤 Certificate for Windows: sign the program, the installer and the `.msi` packages
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
 - [ ] 💻 Test an upgrade with the installers. The data of 0.1.0 has been opened by the core of 0.2.0 on macOS, with a session and its folder kept

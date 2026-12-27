@@ -22,6 +22,7 @@ const (
 type chunk struct {
 	b     []byte
 	paste bool
+	raw   bool // not text, so not in any character set
 	wipe  bool // may be a secret; cleared when it has been sent
 	tap   *Tap // the script it comes from
 }

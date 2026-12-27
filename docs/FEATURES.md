@@ -117,7 +117,7 @@ Status: 51 done, 35 partly, 25 not started, of 111.
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
-| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
+| Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, not on Windows | 8 |

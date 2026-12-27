@@ -9,7 +9,8 @@
 - On Windows a new key file gets the permissions of its folder. `~/.ssh` is normally private to the user; check this if you save it elsewhere.
 - Putting a key on a server needs a Unix shell there. Network equipment and Windows servers usually store keys in another way.
 - The Windows program has only been started by the build server. The local shell, the SSH agent and the dialogs have not been tried there. Its packages are not signed, so Windows will warn about them.
-- The macOS build is not notarized.
+- The macOS build is not notarized, and neither is the `.pkg`.
+- Copies installed with `.pkg` or `.msi` do not update themselves. The `.msi` does not bring WebView2, and does not notice a copy that was installed with `-setup.exe`.
 - macOS pauses drawing in windows that are fully covered; the terminal catches up when it becomes visible.
 - 1Password, Bitwarden, KeePassXC and Vault have been tried with simulated command line programs only, never with a real account or database.
 - When GeekTerm unlocks Bitwarden, a `bw` session that was open in another terminal is locked, and the other way round. This is how `bw` works. GeekTerm then asks again.

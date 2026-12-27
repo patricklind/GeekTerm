@@ -35,6 +35,7 @@ const (
 	frameData    = 0
 	frameControl = 1
 	framePaste   = 2
+	frameRaw     = 3 // reports from the mouse, whose bytes are not text
 
 	// window is how much output may be in flight before the frontend has
 	// drawn it. When it is used up we stop reading from the network, so SSH
@@ -411,11 +412,11 @@ func (t *term) receive() {
 			continue
 		}
 		shut := t.e.Locked != nil && t.e.Locked()
-		if b[0] == frameData || b[0] == framePaste {
+		if b[0] == frameData || b[0] == framePaste || b[0] == frameRaw {
 			if shut && !answer(b[1:]) {
 				continue
 			}
-			t.queue(chunk{b: b[1:], paste: b[0] == framePaste})
+			t.queue(chunk{b: b[1:], paste: b[0] == framePaste, raw: b[0] == frameRaw})
 			continue
 		}
 		var c control
@@ -579,7 +580,10 @@ func (t *term) write(conn connection.Conn) {
 				return
 			}
 		} else {
-			b := t.codec.Encode(c.b)
+			b := c.b
+			if !c.raw {
+				b = t.codec.Encode(b)
+			}
 			_, err := conn.Write(b)
 			if c.wipe {
 				clear(b)

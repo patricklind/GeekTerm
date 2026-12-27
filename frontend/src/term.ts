@@ -49,7 +49,7 @@ export type Mark = "" | "output" | "bell";
 export type LogState = "off" | "on" | "paused";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-const DATA = 0, CONTROL = 1, PASTE = 2;
+const DATA = 0, CONTROL = 1, PASTE = 2, RAW = 3; // RAW is a report from the mouse: bytes, not text
 const mac = navigator.platform.startsWith("Mac");
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -118,7 +118,7 @@ export class Term {
       return false;
     });
     this.xterm.onData((d) => this.input(enc.encode(d), d));
-    this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d));
+    this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d, RAW));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
     this.xterm.onBell(() => {
       if (this.prefs.bell === "off") return;
@@ -323,11 +323,11 @@ export class Term {
     this.stream.send(b);
   }
   private control(v: object) { this.frame(CONTROL, enc.encode(JSON.stringify(v))); }
-  private input(b: Uint8Array, text: string) {
+  private input(b: Uint8Array, text: string, kind = this.pasting ? PASTE : DATA) {
     if (this.state === "closed") {
       if (text === "\r") this.connect();
       else if (text === "\x1b" || text === "\x03") this.stopRetry();
-    } else this.frame(this.pasting ? PASTE : DATA, b);
+    } else this.frame(kind, b);
   }
   reply(id: number, ok: boolean, values: string[] = [], remember = false) { this.control({ type: "reply", id, ok, values, remember }); }
 

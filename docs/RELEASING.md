@@ -27,8 +27,10 @@ Until the key is made, releases are built without `update.json`, and GeekTerm do
 2. When that is on `main` and the tests have passed, push the tag, such as `v0.3.0`.
 3. GitHub builds and tests everything and makes a draft with:
    - the Windows installer and the Mac disk image, which people install from
+   - `.pkg` and `.msi`, for computers that an IT department manages
    - `-macos.zip` and `-windows-….exe`, which installed programs fetch
    - `update.json`, which is signed, `SHA256SUMS` and the lists of components
+   The text begins with what to download, from `packaging/release/notes.md`, and goes on with the section in `CHANGELOG.md`. The release stops if a file that the text names is missing.
 4. Read the draft and publish it as the latest release. From then on installed programs find it.
 
 A tag with a suffix, such as `v0.3.0-test`, becomes a prerelease. Installed programs do not see it.
