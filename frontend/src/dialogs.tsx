@@ -136,6 +136,16 @@ function useEquipment() {
   return kinds;
 }
 
+/** The names are the same in all languages, apart from where they are used. */
+const CHARSETS: [string, [string, string][]][] = [
+  ["Western Europe", [["iso-8859-1", "ISO 8859-1 (Latin 1)"], ["iso-8859-15", "ISO 8859-15 (Latin 9, €)"], ["windows-1252", "Windows-1252"], ["cp437", "CP437 (IBM PC)"], ["cp850", "CP850 (DOS)"], ["cp865", "CP865 (DOS, Nordic)"]]],
+  ["Central Europe", [["iso-8859-2", "ISO 8859-2 (Latin 2)"], ["windows-1250", "Windows-1250"], ["cp852", "CP852 (DOS)"]]],
+  ["Cyrillic", [["koi8-r", "KOI8-R"], ["koi8-u", "KOI8-U"], ["windows-1251", "Windows-1251"], ["cp866", "CP866 (DOS)"], ["iso-8859-5", "ISO 8859-5"]]],
+  ["Greek and Turkish", [["iso-8859-7", "ISO 8859-7"], ["windows-1253", "Windows-1253"], ["iso-8859-9", "ISO 8859-9"], ["windows-1254", "Windows-1254"]]],
+  ["East Asia", [["gb18030", "GB18030 / GBK"], ["big5", "Big5"], ["shift-jis", "Shift JIS"], ["euc-jp", "EUC-JP"], ["euc-kr", "EUC-KR"]]],
+];
+export const charsetName = (id?: string) => CHARSETS.flatMap(([, l]) => l).find(([x]) => x === id)?.[1] ?? (id || "UTF-8");
+
 /** What the equipment is, for saving its configuration and for what suits it. */
 function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
   const kinds = useEquipment(), kind = kinds.find((k) => k.id === (s.deviceKind ?? inh?.deviceKind));
@@ -145,6 +155,8 @@ function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effect
       <select value={s.deviceKind ?? "$inherit"} onChange={(e) => set({ deviceKind: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "deviceKind", inh?.deviceKind ? name(inh.deviceKind) : t("Find out"))}</option><option value="">{t("Find out")}</option>{s.deviceKind && !name(s.deviceKind) && <option value={s.deviceKind}>{s.deviceKind}</option>}{kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Row>
     <Tri k="noPager" label={t("Long output without pauses")} hint={kind && !kind.pager ? t("{name} has no command that does this for one login only.", { name: kind.name }) : kind ? t("Sends {command} when the first prompt comes. It only counts for that login.", { command: kind.pager }) : t("Needs the kind of equipment to be chosen.")} s={s} set={set} inh={inh} />
+    <Row k="charset" label={t("Character set")} hint={t("Choose another if letters such as æ, ø and å, or lines and frames, are shown wrong. Used from the next time it connects.")}><select value={s.charset ?? "$inherit"} onChange={(e) => set({ charset: e.target.value === "$inherit" ? undefined : e.target.value })}>
+      <option value="$inherit">{inheritedText(inh, "charset", charsetName(inh?.charset))}</option><option value="">UTF-8</option>{CHARSETS.map(([g, l]) => <optgroup key={g} label={t(g)}>{l.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>)}</select></Row>
     <Row k="configCommand" label={t("Command that shows the configuration")} hint={t("Only if the usual one does not fit. It is sent as it is written.")}><input className="mono" maxLength={256} value={s.configCommand ?? ""} placeholder={inh?.configCommand || "show running-config"} onChange={(e) => set({ configCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
   </>;
 }
@@ -200,6 +212,7 @@ function SerialSettings({ x, up, set }: { x: Session; up: (p: Partial<Session>) 
     <Row label={t("Data bits")}><select value={v.dataBits ?? 8} onChange={(e) => line({ dataBits: Number(e.target.value) })}>{[8, 7, 6, 5].map((n) => <option key={n}>{n}</option>)}</select></Row>
     <Row label={t("Parity")}><select value={v.parity || "none"} onChange={(e) => line({ parity: e.target.value })}>{["none", "odd", "even", "mark", "space"].map((p) => <option key={p} value={p}>{t(PARITY[p])}</option>)}</select></Row>
     <Row label={t("Stop bits")}><select value={v.stopBits || "1"} onChange={(e) => line({ stopBits: e.target.value })}>{["1", "1.5", "2"].map((n) => <option key={n}>{n}</option>)}</select></Row>
+    <Row label={t("Flow control")} hint={v.flow === "hardware" ? t("Needs a cable with RTS and CTS connected. Without them nothing can be sent.") : v.flow === "software" ? t("Ctrl+S and Ctrl+Q then stop and start the output. It is off while a file is transferred.") : undefined}><select value={v.flow || "none"} onChange={(e) => line({ flow: e.target.value === "none" ? undefined : e.target.value })}><option value="none">{t("None")}</option><option value="hardware">RTS/CTS</option><option value="software">XON/XOFF</option></select></Row>
   </>;
 }
 const PARITY: Record<string, string> = { none: "No parity", odd: "Odd", even: "Even", mark: "Mark", space: "Space" };
@@ -279,7 +292,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
@@ -336,7 +349,7 @@ function KeySettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective
   </>;
 }
 
-const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "noPager", "configCommand"] as const;
+const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "noPager", "charset", "configCommand"] as const;
 /** Settings that are out of the way until they are wanted; open when some are set. */
 function Fold({ name, s, keys, open, children }: { name: string; s?: Settings; keys?: readonly (keyof Settings)[]; open?: boolean; children: ReactNode }) {
   const n = s && keys ? keys.filter((k) => s[k] !== undefined).length : 0;

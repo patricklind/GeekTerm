@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/configs"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
@@ -175,6 +176,8 @@ type event struct {
 	// How it looks and what its keys do.
 	Kind string         `json:"kind,omitempty"`
 	Keys []sessions.Key `json:"keys,omitempty"`
+	// Charset is what the other end writes in, "" for UTF-8.
+	Charset string `json:"charset,omitempty"`
 }
 
 type term struct {
@@ -196,6 +199,7 @@ type term struct {
 	nextID     int
 
 	eff       sessions.Effective // set before the connection is
+	codec     *charset.Codec     // likewise; nil for UTF-8
 	log       *logger
 	out       watch
 	lastInput time.Time
@@ -575,8 +579,10 @@ func (t *term) write(conn connection.Conn) {
 				return
 			}
 		} else {
-			_, err := conn.Write(c.b)
+			b := t.codec.Encode(c.b)
+			_, err := conn.Write(b)
 			if c.wipe {
+				clear(b)
 				clear(c.b)
 			}
 			if err != nil {
@@ -604,7 +610,7 @@ func (t *term) pump(conn connection.Conn) {
 		if n > 0 {
 			b[0] = frameData
 			t.route.Lock()
-			ok := t.take(b[1:n+1]) || t.show(b[:n+1])
+			ok := t.take(b[1:n+1]) || t.put(b[:n+1])
 			t.route.Unlock()
 			if !ok {
 				return
@@ -614,6 +620,18 @@ func (t *term) pump(conn connection.Conn) {
 			return
 		}
 	}
+}
+
+// put shows a frame that has just come, after making UTF-8 of it.
+func (t *term) put(b []byte) bool {
+	if t.codec != nil {
+		text := t.codec.Decode(b[1:])
+		if len(text) == 0 { // half a character
+			return true
+		}
+		b = append([]byte{frameData}, text...)
+	}
+	return t.show(b)
 }
 
 // show sends a frame of output to the frontend, and to all that follow it. The
@@ -676,13 +694,19 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	}
 	if s.Protocol == sessions.ProtocolLocal {
 		t.eff.NoPager = false // from a folder; the shell here is no equipment
+	} else {
+		t.codec = charset.New(t.eff.Charset)
 	}
 	dir := ""
 	if t.e.LogDir != nil {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
-	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps})
+	set := t.eff.Charset
+	if t.codec == nil {
+		set = "" // a local shell
+	}
+	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps, Charset: set})
 	t.mu.Lock()
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()

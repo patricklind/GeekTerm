@@ -92,7 +92,7 @@ func (t *term) typed(b []byte) {
 func (t *term) pace(conn connection.Conn, b []byte) bool {
 	e := t.eff
 	if e.CharDelayMs == 0 && e.LineDelayMs == 0 && e.PastePrompt == "" {
-		_, err := conn.Write(b)
+		_, err := conn.Write(t.codec.Encode(b))
 		return err == nil
 	}
 	t.mu.Lock()
@@ -159,7 +159,7 @@ func (t *term) pace(conn connection.Conn, b []byte) bool {
 			if char > 0 {
 				_, k = utf8.DecodeRune(row)
 			}
-			if _, err := conn.Write(row[:k]); err != nil {
+			if _, err := conn.Write(t.codec.Encode(row[:k])); err != nil {
 				return false
 			}
 			if row = row[k:]; !sleep(char) {

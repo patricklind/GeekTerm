@@ -11,13 +11,15 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Port is what was found on one TCP port.
 type Port struct {
 	Port  int    `json:"port"`
 	Name  string `json:"name"`
-	State string `json:"state"` // open, closed, silent, blocked or unreachable
+	State string `json:"state"` // open, closed, silent, blocked, unreachable or failed
 	Ms    int64  `json:"ms"`
 }
 
@@ -113,6 +115,104 @@ func CheckPorts(ctx context.Context, a netip.Addr, ports []int, each func(Port))
 		return err
 	}
 	return nil
+}
+
+const (
+	throughPorts  = 100 // the server may go on trying long after GeekTerm has given up
+	throughAtOnce = 8
+	throughWait   = 5 * time.Second
+	errThrough    = "at most 100 ports at a time through an SSH connection"
+)
+
+// Dial reaches an address from the far end of a connection. The name is looked
+// up there.
+type Dial func(ctx context.Context, network, address string) (net.Conn, error)
+
+// CheckPortsThrough does the same as CheckPorts from an SSH server. alive tells
+// whether that server still answers.
+func CheckPortsThrough(ctx context.Context, dial Dial, alive func(context.Context) bool, host string, ports []int, each func(Port)) error {
+	if len(ports) > throughPorts {
+		return errors.New(errThrough)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	denied, silent := 0, 0
+	slots := make(chan struct{}, throughAtOnce)
+	for _, p := range ports {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			one, stop := context.WithTimeout(ctx, throughWait)
+			defer stop()
+			from := time.Now()
+			n, err := dial(one, "tcp", net.JoinHostPort(host, strconv.Itoa(p)))
+			x := Port{Port: p, Name: names[p], State: "open", Ms: time.Since(from).Milliseconds()}
+			var no *ssh.OpenChannelError
+			switch {
+			case err == nil:
+				n.Close()
+			case ctx.Err() != nil:
+				return
+			case one.Err() != nil:
+				x.State = "silent"
+			case errors.As(err, &no):
+				if x.State = refusal(no); x.State == "" {
+					cancel(errors.New("the server cannot find the name " + host))
+					return
+				}
+			default:
+				cancel(errors.New("the SSH connection was lost"))
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if x.State == "blocked" {
+				denied++
+			}
+			if one.Err() != nil { // not even the SSH server has said anything
+				silent++
+			}
+			each(x)
+		})
+	}
+	wg.Wait()
+	if err := context.Cause(ctx); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	if silent == len(ports) && !alive(ctx) && ctx.Err() == nil {
+		return errors.New("the SSH connection does not answer")
+	}
+	if denied == len(ports) {
+		return errors.New("the SSH server does not allow connections through it")
+	}
+	return nil
+}
+
+// refusal reads why a server did not connect. Only the text tells more than
+// that it failed, and it is that of the server. "" is a name it cannot find.
+func refusal(e *ssh.OpenChannelError) string {
+	if e.Reason == ssh.Prohibited {
+		return "blocked"
+	}
+	s := strings.ToLower(e.Message)
+	for _, x := range [][2]string{{"refused", "closed"}, {"timed out", "silent"}, {"timeout", "silent"}, {"no route", "unreachable"}, {"unreachable", "unreachable"},
+		{"not known", ""}, {"no such host", ""}, {"name resolution", ""}, {"no address associated", ""}} {
+		if strings.Contains(s, x[0]) {
+			return x[1]
+		}
+	}
+	return "failed"
 }
 
 func is(err error, any []syscall.Errno) bool {

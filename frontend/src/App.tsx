@@ -2,7 +2,7 @@ import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, message, type Command, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Transfer, type Tree, type LockState, type OwnScheme, type UpdateState } from "./api";
 import { KeysDialog } from "./keys";
-import { CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
+import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
 import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
@@ -32,7 +32,7 @@ import { Term, type LogState, type Mark, type Question, type Spec, type State } 
 import { ImportDialog } from "./transfer";
 import { ContextMenu, Icon, keep, kept, Logo, Modal, Splitter, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[] }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string }
 interface Tab { id: string; layout: Layout; focus: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
@@ -185,7 +185,7 @@ export function App({ initial }: { initial: Preferences }) {
       files: (files) => patch({ files }),
       term: (run) => patch({ run, offer: "" }),
       offer: (offer) => { patch({ offer }); setSpoken(`${title}: ${t("Waiting for you")}`); },
-      look: (scheme, kind, own) => { mine = own; patch({ scheme, kind, keys: own }); },
+      look: (scheme, kind, own, charset) => { mine = own; patch({ scheme, kind, keys: own, charset }); },
       waiting: (again) => patch({ again }),
       key: (e) => {
         const name = keys.current.length || mine.length ? keyOf(e) : "", k = name && (mine.find((x) => x.key === name) ?? keys.current.find((x) => x.key === name));
@@ -200,7 +200,7 @@ export function App({ initial }: { initial: Preferences }) {
     }, idle);
     term.el.setAttribute("role", "group");
     term.el.setAttribute("aria-label", title);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [] };
+    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
   };
   const addTab = (p: Pane, front = true) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -713,10 +713,10 @@ export function App({ initial }: { initial: Preferences }) {
         {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
         {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
         {configs && <ConfigPanel changes={changes} clearChanges={clearChanges} reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
-        {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} onClose={() => run("network")} />}
+        {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} term={pane?.state === "connected" ? pane.files : ""} title={pane?.title ?? ""} onClose={() => run("network")} />}
         </div></>}
       </main>
-      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{renewal && ["available", "fetching", "ready"].includes(renewal.state) && <button className="sign" onClick={() => run("update")}>{renewal.state === "ready" ? t("Restart to update") : renewal.state === "fetching" ? t("Fetching {percent} %", { percent: renewal.percent }) : t("Version {version} is out", { version: renewal.version })}</button>}{renewal?.state === "idle" && renewal.error && <button className="sign" onClick={() => run("update")}>{t("The update failed")}</button>}{prefs.updates === "ask" && renewal?.state === "idle" && !renewal.error && <button className="sign" onClick={() => run("update")}>{t("Updates?")}</button>}{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>UTF-8 · xterm</span>}</footer>
+      <footer className="status"><span>{pane ? <><i className={`dot ${pane.state}`} />{stateText[pane.state]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{renewal && ["available", "fetching", "ready"].includes(renewal.state) && <button className="sign" onClick={() => run("update")}>{renewal.state === "ready" ? t("Restart to update") : renewal.state === "fetching" ? t("Fetching {percent} %", { percent: renewal.percent }) : t("Version {version} is out", { version: renewal.version })}</button>}{renewal?.state === "idle" && renewal.error && <button className="sign" onClick={() => run("update")}>{t("The update failed")}</button>}{prefs.updates === "ask" && renewal?.state === "idle" && !renewal.error && <button className="sign" onClick={() => run("update")}>{t("Updates?")}</button>}{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>{charsetName(pane?.charset)} · xterm</span>}</footer>
       <div className="hear" role="status">{spoken}</div>
       <div className="toasts">{toasts.map((x) => <div key={x.id} className={`toast${x.error ? " bad" : ""}`} role={x.error ? "alert" : "status"}><span>{x.text}{x.n > 1 && ` (${x.n})`}</span><button aria-label={t("Close")} onClick={() => unsay(x.id)}><Icon name="close" /></button></div>)}</div>
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -23,7 +24,13 @@ type Serial struct {
 	DataBits int    `json:"dataBits,omitempty"`
 	Parity   string `json:"parity,omitempty"`   // none, odd, even, mark, space
 	StopBits string `json:"stopBits,omitempty"` // 1, 1.5, 2
+	Flow     string `json:"flow,omitempty"`     // none, hardware (RTS/CTS), software (XON/XOFF)
 }
+
+const (
+	FlowHardware = "hardware"
+	FlowSoftware = "software"
+)
 
 var (
 	parities = map[string]serial.Parity{"": serial.NoParity, "none": serial.NoParity, "odd": serial.OddParity, "even": serial.EvenParity, "mark": serial.MarkParity, "space": serial.SpaceParity}
@@ -43,7 +50,7 @@ func (s Serial) mode() (*serial.Mode, error) {
 	var okP, okS bool
 	m.Parity, okP = parities[s.Parity]
 	m.StopBits, okS = stopBits[s.StopBits]
-	if m.BaudRate < 50 || m.BaudRate > 4_000_000 || m.DataBits < 5 || m.DataBits > 8 || !okP || !okS {
+	if m.BaudRate < 50 || m.BaudRate > 4_000_000 || m.DataBits < 5 || m.DataBits > 8 || !okP || !okS || !slices.Contains([]string{"", "none", FlowHardware, FlowSoftware}, s.Flow) {
 		return nil, errors.New("invalid serial line settings")
 	}
 	return m, nil
@@ -62,7 +69,8 @@ func (s Serial) String() string {
 	if s.Parity != "" {
 		p = strings.ToUpper(s.Parity[:1])
 	}
-	return strconv.Itoa(m.BaudRate) + " " + strconv.Itoa(m.DataBits) + p + stop
+	flow := map[string]string{FlowHardware: " RTS/CTS", FlowSoftware: " XON/XOFF"}[s.Flow]
+	return strconv.Itoa(m.BaudRate) + " " + strconv.Itoa(m.DataBits) + p + stop + flow
 }
 
 // CheckSerial validates a port name and its settings.
@@ -112,16 +120,42 @@ func (d *Dialer) Serial(port string, s Serial) (Conn, error) {
 		}
 		return nil, fmt.Errorf("connect to %s: %w", port, err)
 	}
+	if s.Flow == FlowHardware || s.Flow == FlowSoftware {
+		if err := setFlow(p, m, s.Flow); err != nil {
+			p.Close()
+			return nil, fmt.Errorf("connect to %s: %w", port, errors.New("this port does not support that flow control"))
+		}
+	}
 	d.audit("serial.connected", port)
-	return &serialConn{p: p}, nil
+	return &serialConn{p: p, m: m, flow: s.Flow}, nil
+}
+
+// portHandle is what the system calls the open port. The library has no flow
+// control, and keeps the port to itself, so it cannot be opened once more.
+func portHandle(p serial.Port) (uintptr, error) {
+	if v := reflect.ValueOf(p); v.Kind() == reflect.Pointer && v.Elem().Kind() == reflect.Struct {
+		switch h := v.Elem().FieldByName("handle"); {
+		case !h.IsValid():
+		case h.CanInt():
+			return uintptr(h.Int()), nil
+		case h.CanUint():
+			return uintptr(h.Uint()), nil
+		}
+	}
+	return 0, errors.ErrUnsupported
 }
 
 type serialConn struct {
-	p serial.Port
+	p    serial.Port
+	m    *serial.Mode
+	flow string
 	// The library uses the number of the open file without checking that it is
 	// still open, so mu keeps Close away while something is written.
 	mu     sync.Mutex
 	closed atomic.Bool
+	// ctl does the same for the settings, which must be free to change while a
+	// write waits for the other end.
+	ctl sync.Mutex
 }
 
 var errSerialClosed = errors.New("the serial port was disconnected")
@@ -167,9 +201,32 @@ func (c *serialConn) Break() error {
 	return c.p.Break(500 * time.Millisecond)
 }
 
+// Binary turns XON/XOFF off while a file is transferred, as the two characters
+// can be part of it.
+func (c *serialConn) Binary(on bool) {
+	if c.flow != FlowSoftware {
+		return
+	}
+	flow := c.flow
+	if on {
+		flow = ""
+	}
+	c.ctl.Lock()
+	defer c.ctl.Unlock()
+	if !c.closed.Load() {
+		_ = setFlow(c.p, c.m, flow)
+	}
+}
+
 func (c *serialConn) Close() error {
 	if c.closed.Swap(true) {
 		return nil
+	}
+	c.ctl.Lock()
+	defer c.ctl.Unlock()
+	c.p.ResetOutputBuffer()
+	if c.flow != "" { // or closing could wait for the other end
+		_ = setFlow(c.p, c.m, "")
 	}
 	c.p.ResetOutputBuffer() // ends a write that waits for the line
 	c.mu.Lock()

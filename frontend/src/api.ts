@@ -32,6 +32,8 @@ export interface Settings {
   maps?: KeyMap[];
   /** The colours of the terminal; empty follows the settings. */
   scheme?: string;
+  /** What the equipment writes in; empty is UTF-8. */
+  charset?: string;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
@@ -49,7 +51,7 @@ export interface LoginStep { wait: string; send: "text" | "username" | "password
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
 export interface Change { ids: string[]; keys: string[]; settings: Settings; addTags: string[]; removeTags: string[] }
-export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string }
+export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string; flow?: string }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
 export interface Item { id: string; folderId: string; name: string; host: string; protocol: string; favorite: boolean }
 export interface Session extends Item { description: string; tags: string[]; meta: Record<string, string>; settings: Settings }
@@ -86,9 +88,9 @@ export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
-export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string }
+export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string; through: string }
 export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string }
-export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable"; ms: number }
+export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
@@ -222,7 +224,7 @@ export const api = {
   restartUpdate: () => up<void>("Restart"),
   startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
   stopNet: (id: string) => e<void>("Stop", id),
-  lookup: (name: string, kind: string, server: string) => e<DnsRecord[]>("Lookup", name, kind, server),
+  lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
   tftp: () => d<TftpState>("State"),
   tftpFolder: () => d<string>("Folder"),

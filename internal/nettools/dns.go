@@ -27,8 +27,9 @@ const maxRecords = 500
 // Lookup asks as the programs of this computer do, with its hosts file, search
 // domains and servers. When a server is given, that one alone is asked, and for
 // the name exactly as it is. An address is looked up backwards. "" asks for the
-// usual types.
-func Lookup(ctx context.Context, name, kind, server string) ([]Record, error) {
+// usual types. With dial, the server is asked over TCP from the far end of an
+// SSH connection.
+func Lookup(ctx context.Context, dial Dial, name, kind, server string) ([]Record, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("write a host name or an address")
@@ -48,6 +49,9 @@ func Lookup(ctx context.Context, name, kind, server string) ([]Record, error) {
 			server = net.JoinHostPort(strings.Trim(server, "[]"), "53")
 		}
 	}
+	if server == "" && dial != nil {
+		return nil, errors.New("write the DNS server to ask, as the SSH connection cannot use that of the server")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	found, errs := make([][]string, len(kinds)), make([]error, len(kinds))
@@ -55,7 +59,7 @@ func Lookup(ctx context.Context, name, kind, server string) ([]Record, error) {
 	for i, k := range kinds {
 		wg.Go(func() {
 			if server != "" {
-				found[i], errs[i] = direct(ctx, server, name, k)
+				found[i], errs[i] = direct(ctx, dial, server, name, k)
 			} else {
 				found[i], errs[i] = ask(ctx, net.DefaultResolver, name, k)
 			}

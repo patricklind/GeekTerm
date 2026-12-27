@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/geekterm/geekterm/internal/nettools"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/crypto/ssh"
 )
 
 const (
@@ -15,8 +17,8 @@ const (
 	netTime = time.Hour // that a forgotten ping goes on
 )
 
-// NetService runs the network tools. They work from this computer, and not
-// through the jump hosts or proxies of a session.
+// NetService runs the network tools. They work from this computer, unless the
+// user has chosen the SSH connection of a terminal, which carries only TCP.
 type NetService struct {
 	c    *Core
 	emit func(NetEvent)
@@ -40,6 +42,8 @@ type NetAsk struct {
 	Size   int    `json:"size"`
 	Whole  bool   `json:"whole"`
 	Ports  string `json:"ports"`
+	// Through is the terminal whose server connects to the ports, or "".
+	Through string `json:"through"`
 }
 
 // NetEvent is one thing that a tool has found.
@@ -79,6 +83,13 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	default:
 		return errors.New("unknown request")
 	}
+	if ask.Through != "" && ask.Tool != "ports" {
+		return errors.New("an SSH connection carries only TCP; ping and traceroute work from this computer")
+	}
+	far, err := s.through(ask.Through)
+	if err != nil {
+		return err
+	}
 	window := uint(0)
 	if w, ok := ctx.Value(application.WindowKey).(application.Window); ok {
 		window = w.ID()
@@ -93,7 +104,7 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	s.live[id] = netRun{cancel, window}
 	s.mu.Unlock()
 	go func() {
-		err := s.run(run, id, ask, ports)
+		err := s.run(run, id, ask, ports, far)
 		cancel()
 		s.mu.Lock()
 		delete(s.live, id)
@@ -107,7 +118,43 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	return nil
 }
 
-func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int) error {
+// through is nil for this computer.
+func (s *NetService) through(term string) (*ssh.Client, error) {
+	if term == "" {
+		return nil, nil
+	}
+	return s.c.Engine.SSH(term)
+}
+
+// answers asks the server for a sign of life. Any reply is one.
+func answers(cl *ssh.Client) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		got := make(chan error, 1)
+		go func() {
+			_, _, err := cl.SendRequest("keepalive@openssh.com", true, nil)
+			got <- err
+		}()
+		ctx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		select {
+		case err := <-got:
+			return err == nil
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int, far *ssh.Client) error {
+	port := func(p nettools.Port) { s.emit(NetEvent{ID: id, Port: &p}) }
+	if far != nil {
+		host := strings.Trim(strings.TrimSpace(ask.Host), "[]")
+		if host == "" {
+			return errors.New("write a host name or an address")
+		}
+		s.emit(NetEvent{ID: id, Line: host})
+		return nettools.CheckPortsThrough(ctx, far.DialContext, answers(far), host, ports, port)
+	}
 	a, err := nettools.Resolve(ctx, ask.Host, ask.Family)
 	if ctx.Err() != nil {
 		return nil
@@ -126,7 +173,7 @@ func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int
 		return nettools.Trace(ctx, a, line)
 	}
 	s.emit(NetEvent{ID: id, Line: a.String()})
-	return nettools.CheckPorts(ctx, a, ports, func(p nettools.Port) { s.emit(NetEvent{ID: id, Port: &p}) })
+	return nettools.CheckPorts(ctx, a, ports, port)
 }
 
 // Stop ends one. That it has ended comes as an event.
@@ -165,11 +212,19 @@ func (s *NetService) Close() {
 	}
 }
 
-func (s *NetService) Lookup(ctx context.Context, name, kind, server string) ([]nettools.Record, error) {
+func (s *NetService) Lookup(ctx context.Context, name, kind, server, through string) ([]nettools.Record, error) {
 	if s.c.Locked() {
 		return nil, errLocked
 	}
-	return nettools.Lookup(ctx, name, kind, server)
+	far, err := s.through(through)
+	if err != nil {
+		return nil, err
+	}
+	var dial nettools.Dial
+	if far != nil {
+		dial = far.DialContext
+	}
+	return nettools.Lookup(ctx, dial, name, kind, server)
 }
 
 func (s *NetService) Subnet(text string, split int) (*nettools.Subnet, error) {

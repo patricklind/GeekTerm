@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/sessions"
 )
@@ -32,7 +34,7 @@ var puttyFields = map[string]bool{
 	"hostname": true, "portnumber": true, "protocol": true, "username": true, "publickeyfile": true, "terminaltype": true,
 	"pinginterval": true, "pingintervalsecs": true, "portforwardings": true, "agentfwd": true, "remotecommand": true,
 	"proxymethod": true, "proxytype": true, "proxysocksversion": true, "proxyhost": true, "proxyport": true, "proxyusername": true, "proxytelnetcommand": true,
-	"serialline": true, "serialspeed": true, "serialdatabits": true, "serialstophalfbits": true, "serialparity": true, "serialflowcontrol": true,
+	"serialline": true, "serialspeed": true, "serialdatabits": true, "serialstophalfbits": true, "serialparity": true, "serialflowcontrol": true, "linecodepage": true,
 	"x11forward": true, "folder": true,
 }
 
@@ -286,10 +288,10 @@ func puttyPlan(list []*saved, name string) (*Plan, error) {
 			x.Protocol, x.Host, set.Port, set.Username = sessions.ProtocolSerial, serialLine(s.text["serialline"]), nil, nil
 			set.Serial = &connection.Serial{Baud: s.number("serialspeed"), DataBits: s.number("serialdatabits"),
 				Parity:   map[int]string{1: "odd", 2: "even", 3: "mark", 4: "space"}[s.number("serialparity")],
-				StopBits: map[int]string{3: "1.5", 4: "2"}[s.number("serialstophalfbits")]}
-			// XON/XOFF is what PuTTY has when nothing was chosen.
-			if f := s.number("serialflowcontrol"); f > 1 {
-				p.left(NoOption, x.Name, map[int]string{2: "RTS/CTS", 3: "DSR/DTR"}[f])
+				StopBits: map[int]string{3: "1.5", 4: "2"}[s.number("serialstophalfbits")],
+				Flow:     map[int]string{1: connection.FlowSoftware, 2: connection.FlowHardware}[s.number("serialflowcontrol")]}
+			if s.number("serialflowcontrol") == 3 {
+				p.left(NoOption, x.Name, "DSR/DTR")
 			}
 		default:
 			p.left(NoRow, x.Name, kind)
@@ -298,6 +300,13 @@ func puttyPlan(list []*saved, name string) (*Plan, error) {
 		if x.Host == "" {
 			p.left(NoRow, x.Name, "")
 			continue
+		}
+		if v := s.text["linecodepage"]; v != "" {
+			if c, ok := puttyCharset(v); !ok {
+				p.left(NoOption, x.Name, v)
+			} else if c != "" {
+				set.Charset = &c
+			}
 		}
 		if v := s.text["terminaltype"]; v != "" && v != "xterm" {
 			set.TermType = &v
@@ -419,6 +428,30 @@ func (p *Plan) puttyProxy(x *sessions.Session, s *saved, byName, jumps map[strin
 	// connecting directly: such sessions are left out.
 	gone := "?"
 	x.Settings.JumpHostID = &gone
+}
+
+var (
+	puttyISO  = regexp.MustCompile(`^iso[ -]8859-(\d+)`)
+	puttyPage = regexp.MustCompile(`^(win|cp)(\d+)`)
+)
+
+// puttyCharset finds the character set in a name such as "ISO-8859-1:1998
+// (Latin-1, West Europe)", "Win1252 (Western)" or "CP437".
+func puttyCharset(name string) (string, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case strings.HasPrefix(name, "utf-8"):
+		return "", true
+	case strings.HasPrefix(name, "koi8-"):
+		name, _, _ = strings.Cut(name, " ")
+	default:
+		if m := puttyISO.FindStringSubmatch(name); m != nil {
+			name = "iso-8859-" + m[1]
+		} else if m := puttyPage.FindStringSubmatch(name); m != nil {
+			name = map[string]string{"win": "windows-", "cp": "cp"}[m[1]] + m[2]
+		}
+	}
+	return name, charset.Known(name)
 }
 
 // prune takes out folders whose sessions did not come along. PuTTY has no

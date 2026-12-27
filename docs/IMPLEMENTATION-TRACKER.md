@@ -16,6 +16,7 @@
 
 - [x] Telnet and raw TCP, off until allowed for a session
 - [x] Serial
+- [x] Flow control on serial lines, corrected with the rest after a review (5 findings)
 - [ ] Try serial with real hardware
 - [x] SOCKS, HTTP and command proxies
 - [x] A list of named proxies
@@ -67,6 +68,8 @@
 - [x] Profiles for 13 kinds of equipment
 - [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
 - [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
+- [x] Port check and DNS lookup through the SSH connection of a terminal
+- [x] Character sets other than UTF-8
 - [ ] Try the network tools by hand on Windows
 - [x] Updates: choice, signed description, exchange and restart
 - [x] Make the key that signs updates

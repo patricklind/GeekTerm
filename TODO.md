@@ -2,14 +2,14 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 111 functions, 51 are done, 34 partly and 26 not started.
+Of 111 functions, 51 are done, 35 partly and 25 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 1. Before the first public release
 
 - [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
-- [ ] 👤 Approve the signing of 0.3.0 on GitHub, and publish the draft release. Until then only the owner can see the files. The draft for 0.1.0 is not published either
+- [ ] 👤 Publish the draft release of 0.3.0. It is built, signed and checked, but only the owner can see the files until then. The draft for 0.1.0 is not published either
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
 - [ ] 👤 Certificate for Windows: sign the program and the installer
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
@@ -20,7 +20,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 2. Built, but not tried with the real thing
 
 - [ ] 👤 Equipment profiles, saved and sent configurations, automatic login and scripts with real equipment: Cisco, Juniper, Fortinet, Arista, Nokia, Huawei, HPE, Aruba, Palo Alto and MikroTik
-- [ ] 👤 Serial port with a real cable
+- [ ] 👤 Serial port with a real cable, also RTS/CTS and XON/XOFF
 - [ ] 👤 1Password with a real account, also its SSH agent
 - [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
 - [ ] 👤 The keychain of the system in the running program
@@ -34,7 +34,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
-- [ ] 💻 Network tools through a jump host, and a lookup of who an address or a MAC address belongs to
+- [ ] 💻 Ping and traceroute from a jump host, and a lookup of who an address or a MAC address belongs to
 - [ ] 💻 Send configurations to Nokia SR OS, Palo Alto PAN-OS and Huawei equipment that waits for a commit, and texts over several lines such as banners
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH and PuTTY
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved
@@ -42,7 +42,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Smart cards: PIV, PKCS #11, PKCS #12 and X.509
 - [ ] 💻 Kerberos login (GSSAPI)
 - [ ] 💻 A profile for Cisco ACI
-- [ ] 💻 Flow control on serial lines (RTS/CTS and XON/XOFF)
 - [ ] 💻 SSH compression, and key exchange group15 and group17
 - [ ] 💻 Telnet over TLS
 - [ ] 💻 Use the proxy settings of the operating system, and proxies with Kerberos or NTLM
@@ -50,7 +49,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 4. Terminal and keyboard
 
 - [ ] 💻 VT320, ANSI, SCO ANSI, TVI and Wyse
-- [ ] 💻 Other character sets than UTF-8
+- [ ] 💻 National replacement sets, and ISO 2022
 - [ ] 💻 80 and 132 columns, and a fixed number of columns
 - [ ] 💻 Characters of double width and height, and text from right to left
 - [ ] 💻 Keys that start another program
