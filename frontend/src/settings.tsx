@@ -62,8 +62,9 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
   const pages: { name: string; groups: Group[] }[] = [
     { name: t("General"), groups: [
       { name: "GeekTerm", rows: [
-        pick("language", t("Language"), [["da", "Dansk"], ["en", "English"]]),
+        pick("language", t("Language"), [["system", info ? t("Follow the system ({name})", { name: info.language === "da" ? "Dansk" : "English" }) : t("Follow the system")], ["da", "Dansk"], ["en", "English"]], p.language === "system" ? t("Danish or English, whichever comes first in the languages of this computer.") : undefined),
         pick("restore", t("At start"), [["tabs", t("Bring back tabs, connect with Enter")], ["connect", t("Bring back tabs and connect")], ["off", t("Start empty")]]),
+        button(t("Sessions that open at start"), t("Sessions at start…"), "startup", t("They open and connect each time GeekTerm starts.")),
         pick("reuse", t("When a session is already open"), [[false, t("Open another terminal")], [true, t("Show the one that is open")]]),
         yes("confirmClose", t("Ask before closing a connected terminal"), t("GeekTerm always asks before closing several.")),
         yes("commandBar", t("Show the command line"), t("Sends one command to one or more terminals.")) ] } ] },

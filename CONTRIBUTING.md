@@ -1,6 +1,6 @@
 # Contributing
 
-1. Run `make deps`, then `make test` before and after your change. With Docker, `make lab` also tests against OpenSSH, Dropbear, telnetd, `sz`/`rz` and TFTP clients; `make lab-down` removes the containers.
+1. Run `make deps`, then `make test` before and after your change. With Docker, `make lab` also tests against OpenSSH, Dropbear, telnetd, `sz`/`rz`, two Kermit programs and TFTP clients; `make lab-down` removes the containers.
 2. A feature is finished when it has acceptance criteria, tests, and an updated line in docs/FEATURES.md. Mark a line "Done" only when a test or a described manual check supports it.
 3. No placeholder buttons, no invented data in the product, and no assets loaded from the network.
 4. Never copy code, icons or text from proprietary products.

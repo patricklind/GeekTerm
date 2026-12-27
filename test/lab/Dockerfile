@@ -1,11 +1,11 @@
 # Real programs of others to test against. Not a part of GeekTerm.
 FROM debian:trixie-slim AS server
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server lrzsz procps tftp-hpa atftp curl netbase && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server lrzsz ckermit gkermit procps tftp-hpa atftp curl netbase && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
 COPY sshd_legacy /etc/ssh/sshd_legacy
 COPY start.sh /start.sh
 CMD ["sh", "/start.sh", "server"]
 
 FROM debian:trixie-slim AS small
-RUN apt-get update && apt-get install -y --no-install-recommends dropbear-bin openssh-sftp-server lrzsz procps login inetutils-telnetd inetutils-inetd netbase && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends dropbear-bin openssh-sftp-server lrzsz gkermit procps login inetutils-telnetd inetutils-inetd netbase && rm -rf /var/lib/apt/lists/*
 COPY start.sh /start.sh
 CMD ["sh", "/start.sh", "small"]

@@ -50,6 +50,10 @@
 - [x] Import and export of host keys
 - [x] Configurations by the clock
 - [x] Scheduled reading, host keys, proxies and Xmodem corrected after a review (9 findings)
+- [x] Sessions that open at the start
+- [x] Kermit
+- [x] Language that follows the system
+- [x] Kermit and sessions at the start corrected after a review (10 findings)
 - [ ] Keys per session, and keys that run a script or a program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)

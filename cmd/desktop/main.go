@@ -310,7 +310,7 @@ func (d *desktop) updateMenu() {
 	if err != nil {
 		slog.Error("read preferences", "error", err)
 	}
-	if d.lang.Swap(p.Language) == p.Language {
+	if l := p.Spoken(); d.lang.Swap(l) == l {
 		return
 	}
 	m := d.menu()

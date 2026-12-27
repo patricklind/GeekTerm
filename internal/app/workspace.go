@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -19,6 +20,10 @@ type Workspace struct {
 	mu      sync.Mutex
 	waiting []json.RawMessage // from the last run, for windows still to come
 	windows []window          // in the order they were opened
+
+	opening sync.Mutex
+	began   bool            // the sessions for the start have been read
+	start   []sessions.Item // those that wait for the window that has them
 }
 
 type window struct {
@@ -136,13 +141,69 @@ func caller(ctx context.Context) (uint, error) {
 	return w.ID(), nil
 }
 
-// Take returns the window's layout as JSON, or "" for an empty window.
-func (s *WorkspaceService) Take(ctx context.Context) (string, error) {
+// Beginning is what a window begins with.
+type Beginning struct {
+	Layout   string          `json:"layout"`   // JSON, or "" for an empty window
+	Sessions []sessions.Item `json:"sessions"` // to connect, in the layout or beside it
+	Error    string          `json:"error"`    // of the sessions; the layout is whole
+}
+
+// Take returns what the window begins with.
+func (s *WorkspaceService) Take(ctx context.Context) (Beginning, error) {
 	id, err := caller(ctx)
 	if err != nil {
-		return "", err
+		return Beginning{}, err
 	}
-	return string(s.w.take(ctx, id)), nil
+	return s.w.open(ctx, id), nil
+}
+
+// open hands out each session for the start once: to the window that has it
+// among its tabs already, and otherwise to the first one that asks.
+func (w *Workspace) open(ctx context.Context, id uint) Beginning {
+	w.opening.Lock()
+	defer w.opening.Unlock()
+	o := Beginning{Sessions: []sessions.Item{}}
+	first := !w.began
+	if first {
+		w.began = true
+		var err error
+		if w.start, err = startup(ctx, w.c); err != nil {
+			o.Error = err.Error()
+		}
+	}
+	layout := w.take(ctx, id)
+	o.Layout = string(layout)
+	w.mu.Lock()
+	later := slices.Clone(w.waiting)
+	w.mu.Unlock()
+	left := []sessions.Item{}
+	for _, i := range w.start {
+		if holds(layout, i.ID) || first && !slices.ContainsFunc(later, func(l json.RawMessage) bool { return holds(l, i.ID) }) {
+			o.Sessions = append(o.Sessions, i)
+		} else {
+			left = append(left, i)
+		}
+	}
+	w.start = left
+	return o
+}
+
+// holds reports whether a layout has a terminal for the session.
+func holds(layout json.RawMessage, id string) bool {
+	var l struct {
+		Panes map[string]struct {
+			Spec struct {
+				SessionID string `json:"sessionId"`
+			} `json:"spec"`
+		} `json:"panes"`
+	}
+	_ = json.Unmarshal(layout, &l) // a damaged one has none
+	for _, p := range l.Panes {
+		if p.Spec.SessionID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *WorkspaceService) Save(ctx context.Context, layout string) error {

@@ -16,7 +16,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Import from OpenSSH and CSV, and export and import of sessions
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
-- Files through the terminal itself with Zmodem, Ymodem and Xmodem, and a TFTP server that you turn on when equipment needs it
+- Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))

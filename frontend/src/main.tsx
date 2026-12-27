@@ -4,7 +4,7 @@ import { api, message } from "./api";
 import { App } from "./App";
 import { Guard } from "./lock";
 import { setOwn } from "./schemes";
-import { setLanguage } from "./i18n";
+import { setLanguage, setSystemLanguage } from "./i18n";
 import { setShut } from "./shut";
 import "./style.css";
 
@@ -13,10 +13,11 @@ addEventListener("dragover", (e) => { if (!e.defaultPrevented) { e.preventDefaul
 addEventListener("drop", (e) => e.preventDefault());
 
 const root = createRoot(document.getElementById("root")!);
-Promise.all([api.preferences(), api.lockState(), api.schemes().catch(() => [])]).then(
-  ([p, lock, own]) => {
+Promise.all([api.preferences(), api.lockState(), api.schemes().catch(() => []), api.info()]).then(
+  ([p, lock, own, info]) => {
     setOwn(own);
     setShut(lock.locked);
+    setSystemLanguage(info.language);
     setLanguage(p.language);
     document.documentElement.dataset.theme = p.theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : p.theme;
     root.render(<Guard first={lock}><App initial={p} /></Guard>);

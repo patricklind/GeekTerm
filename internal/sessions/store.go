@@ -574,6 +574,20 @@ func (st *Store) Below(ctx context.Context, folderID string, limit int) ([]Item,
 		ORDER BY name COLLATE NOCASE, id LIMIT ?`, folderID, limit)
 }
 
+// Items gives the sessions with these ids, in the same order. Those that do not
+// exist are left out.
+func (st *Store) Items(ctx context.Context, ids []string) ([]Item, error) {
+	out := []Item{}
+	for _, id := range ids {
+		one, err := st.items(ctx, "WHERE id=?", id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, one...)
+	}
+	return out, nil
+}
+
 // Named finds one session by its name, or by the names of its folders and
 // itself with slashes between.
 func (st *Store) Named(ctx context.Context, name string) (*Item, error) {

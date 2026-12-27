@@ -400,15 +400,17 @@ type Info struct {
 	Arch    string `json:"arch"`
 	DataDir string `json:"dataDir"`
 	LogDir  string `json:"logDir"` // when none is chosen
+	// Language is what the interface uses when it follows the system: da or en.
+	Language string `json:"language"`
 }
 
 func (s *SystemService) Info() Info {
-	return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs")}
+	return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs"), SystemLanguage()}
 }
 
 type Preferences struct {
 	Theme      string `json:"theme"`    // system, dark, light
-	Language   string `json:"language"` // da, en
+	Language   string `json:"language"` // system, da, en
 	FontFamily string `json:"fontFamily"`
 	FontSize   int    `json:"fontSize"`
 	Scrollback int    `json:"scrollback"`
@@ -457,7 +459,7 @@ type Preferences struct {
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "da", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu",
+	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu",
 		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
@@ -475,7 +477,7 @@ func (p Preferences) validate() error {
 	switch {
 	case p.Theme != "system" && p.Theme != "dark" && p.Theme != "light":
 		return errors.New("unknown theme")
-	case p.Language != "da" && p.Language != "en":
+	case p.Language != "system" && p.Language != "da" && p.Language != "en":
 		return errors.New("unknown language")
 	case !fontName.MatchString(p.FontFamily):
 		return errors.New("invalid font name")

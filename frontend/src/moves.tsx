@@ -43,15 +43,17 @@ export function OfferStrip({ dir, yes, no }: { dir: "send" | "receive"; yes: () 
   );
 }
 
-type Way = "zmodem" | "ymodem" | "xmodem-1k" | "xmodem" | "text" | "raw";
+type Way = "zmodem" | "kermit" | "kermit-7" | "ymodem" | "xmodem-1k" | "xmodem" | "text" | "raw";
 let last: { up: boolean; way: Way } = { up: true, way: "zmodem" };
 
 export function MoveDialog({ term, title, text, onClose }: { term: string; title: string; text: (text: string) => void; onClose: () => void }) {
   const [up, setUp] = useState(last.up), [way, setWay] = useState<Way>(last.way), [name, setName] = useState("");
   const first = t("Start the transfer on the equipment first, and continue here within half a minute."), speed = t("If it is told to use another speed, the session must use it too. 9600 baud takes about 20 minutes for 1 MB.");
+  const kermit = up ? t("For older equipment. Start RECEIVE in its Kermit first, for a file that is not text with SET FILE TYPE BINARY.") : t("For older equipment. Start SEND with the names of the files in its Kermit first.");
   const ways: [Way, string, string][] = [
     ["zmodem", "Zmodem", up ? t("Start “rz” on the server first. The best choice where there is one.") : t("Start “sz” with the names of the files on the server first. GeekTerm also notices it by itself.")],
     ["ymodem", "Ymodem", `${first} ${speed}`],
+    ["kermit", "Kermit", kermit], ["kermit-7", t("Kermit, seven bits"), `${t("For lines that lose the eighth bit of every byte. Slower.")} ${kermit}`],
     ["xmodem-1k", "Xmodem-1K", `${first} ${speed} ${up ? "" : t("The file may get up to {n} extra characters at the end.", { n: 1023 })}`],
     ["xmodem", "Xmodem", `${t("The oldest, for boot loaders.")} ${first} ${speed} ${t("The file may get up to {n} extra characters at the end.", { n: 127 })}`],
     ...(up ? [["text", t("As text"), t("Types a text file, at the speed set for pasting in the session. Useful for configurations.")], ["raw", t("As it is"), t("Sends the file's bytes and nothing else. Nothing checks that they arrive.")]] as [Way, string, string][] : [])];
