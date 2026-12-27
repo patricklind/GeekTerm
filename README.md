@@ -22,6 +22,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
 - Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock, which tries again when something does not answer ([guide](docs/CONFIGURATIONS.md))
+- Changes sent to equipment: you see every line first, and what became different afterwards ([guide](docs/CONFIGURATIONS.md#sending-a-change))
 - Named layouts that open many terminals together, a list of the open ones, your own keys, also per session or folder, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Sessions made from the equipment in NetBox or LibreNMS, which is only read

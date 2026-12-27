@@ -97,6 +97,9 @@ export interface TftpState { on: boolean; settings: { folder: string; port: numb
 /** Saved configurations of equipment. */
 export interface Device { device: string; name: string; host: string; count: number; at: number; seen: number }
 export interface ConfigVersion { id: string; device: string; name: string; host: string; kind: string; at: number; seen: number; lines: number }
+/** All that is sent to equipment, or why nothing can be. */
+export interface ChangePlan { term: string; prompt: string; error: string; plan: { kind: string; name: string; before: string[]; lines: string[]; after: string[]; whole: boolean; save: string; byHand: boolean; risks: { line: number; why: "cut" | "lose" }[] } | null }
+export interface ConfigChange { run: string; term: string; name: string; state: ScriptEvent["state"]; step: "waiting" | "before" | "sending" | "keeping" | "after"; error: string; total: number; lines: number; undone: boolean; said: string[]; before: ConfigVersion | null; after: ConfigVersion | null; same: boolean }
 export interface DiffRow { op: " " | "-" | "+" | "@"; a: number; b: number; text: string }
 export interface Difference { rows: DiffRow[]; added: number; removed: number; cut: boolean }
 export interface ConfigHit { id: string; device: string; name: string; line: number; text: string; section: string }
@@ -160,6 +163,8 @@ export const api = {
   stopRecording: (term: string) => r<string>("StopRecording", term),
   equipment: () => g<Equipment[]>("Kinds"),
   takeConfigs: (terms: string[]) => g<Record<string, string>>("Take", terms),
+  planChange: (terms: string[], text: string) => g<ChangePlan[]>("PlanChange", terms, text),
+  sendChange: (to: { term: string; kind: string; prompt: string }[], text: string, keep: boolean, risky: boolean) => g<Record<string, string>>("SendChange", to, text, keep, risky),
   stopConfigs: (runs: string[]) => g<void>("Stop", runs),
   devices: () => g<Device[]>("Devices"),
   configVersions: (device: string) => g<ConfigVersion[]>("Versions", device),

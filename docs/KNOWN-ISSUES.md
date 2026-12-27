@@ -42,6 +42,7 @@
 - The steps of an automatic login stop if the equipment keeps writing, such as log messages without a pause. They have been tried with simulated equipment only.
 - On Windows the answers to `--help` and mistakes on the command line are shown in a message box, and opening from the command line has not been tried there.
 - Reading configurations has been tried with simulated equipment only. On NX-OS and Aruba there is no fixed last line, so a configuration that is cut off in the middle can be saved. See [CONFIGURATIONS.md](CONFIGURATIONS.md) for changes that cannot be seen.
+- Sending configurations has been tried with simulated equipment and FRRouting only. An answer that GeekTerm does not know as a refusal is shown under What the equipment answered, and the rest is sent.
 - Saved configurations can only be opened with the key in the keychain of the computer that saved them, also from a backup of the database.
 - Scheduled reading needs GeekTerm to be open and not locked. There is no service in the background.
 - Equipment that needs `enable` or another step after the login can only be read by the clock if automatic login of the session does that step.

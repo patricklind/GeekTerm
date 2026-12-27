@@ -26,6 +26,7 @@ import { cleanPaste, fill, isRisky, keyOf, lineCount, literal, measure, panes as
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
+import { useChanges } from "./send";
 import { ScriptsPanel, useRuns } from "./scripts";
 import { Term, type LogState, type Mark, type Question, type Spec, type State } from "./term";
 import { ImportDialog } from "./transfer";
@@ -81,7 +82,7 @@ export function App({ initial }: { initial: Preferences }) {
   const [dock, setDock] = useState<Dock>(""), [dockWidth, setDockWidth] = useState(() => kept("dock", 360));
   useEffect(() => keep("dock", dockWidth), [dockWidth]);
   const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts", configs = dock === "configs", network = dock === "network";
-  const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads();
+  const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads(), [changes, clearChanges] = useChanges();
   const [marked, setMarked] = useState<Highlight[]>([]); // until the window closes
   const keys = useRef<KeyMap[]>([]);
   const [keyList, setKeyList] = useState<KeyMap[]>([]);
@@ -711,7 +712,7 @@ export function App({ initial }: { initial: Preferences }) {
           : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button data-area="" aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
         {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
         {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
-        {configs && <ConfigPanel reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
+        {configs && <ConfigPanel changes={changes} clearChanges={clearChanges} reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
         {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} onClose={() => run("network")} />}
         </div></>}
       </main>
