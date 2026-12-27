@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 38 done, 31 partly, 38 not started, of 107.
+Status: 42 done, 34 partly, 31 not started, of 107.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -59,15 +59,15 @@ Status: 38 done, 31 partly, 38 not started, of 107.
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
 |  | Copy on select | Partly | Tried with a simulated core, not in the real window | 1 |
 |  | Paste with middle or right click | Done | Settings, off by default; tried in the interface test only | 2 |
-|  | Copy with colours | No |  | 2 |
+|  | Copy with colours | Partly | From the right-click menu, as HTML and text; checked in a browser, not yet in the packaged application. A block selection is copied without colours | 2 |
 |  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
 |  | Line and character send delay, wait for prompt | Done | For pastes; the command line has its own pace | 2 |
 |  | Anti-idle text | Done | Not while a line is half written or a password is asked for | 2 |
 |  | Open links | Done | Always shows the real address first | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
-|  | Ad hoc highlighting from the toolbar | No |  | 2 |
-| Keyboard | Key mapping per session: text, script, menu, program | No |  | 2 |
-|  | Graphical keymap editor | No |  | 2 |
+|  | Ad hoc highlighting of a selected text | Done | From the right-click menu, in all terminals of the window until it closes | 2 |
+| Keyboard | Key mapping per session: text, script, menu, program | Partly | Text and menu, for the whole application; not per session, no scripts or programs | 2 |
+|  | Graphical keymap editor | Partly | A list where the keys are pressed; no picture of a keyboard | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
 | Logging | Session log to file, start on connect | Done | Also from the menu | 2 |
 |  | Name substitution, daily rotation, pause and resume | Done |  | 2 |
@@ -79,8 +79,8 @@ Status: 38 done, 31 partly, 38 not started, of 107.
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
 |  | Automatic sessions at start, reopen last sessions | Partly | Tabs, panes and windows of the last run, connected or waiting for Enter; no fixed list of sessions | 2 |
-|  | Snapshots: named groups with layout | No |  | 2 |
-|  | List of open sessions with filter and multi-select | No |  | 2 |
+|  | Snapshots: named groups with layout | Done | Opened connected, or waiting for Enter. Nothing that was typed is kept | 2 |
+|  | List of open sessions with filter and multi-select | Done | Connect, disconnect or close the chosen ones; the terminals of one window | 2 |
 |  | Session lock | No |  | 2 |
 |  | Automated logon (expect and send) | Done | Steps for each session; tried with simulated equipment only | 2 |
 |  | Import and export, CSV import, conflict choices | Partly | Known sessions are skipped or added again; no merging into existing folders | 6 |
@@ -97,7 +97,7 @@ Status: 38 done, 31 partly, 38 not started, of 107.
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |
 |  | Command Manager | Partly | Create, edit, order; no folders or variables | 2 |
-|  | Scratchpad | No |  | 2 |
+|  | Scratchpad | Done | One text for the whole application, stored unprotected | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
 |  | Danish and English interface | Done |  | 1 |

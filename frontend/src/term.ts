@@ -8,6 +8,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Preferences } from "./api";
 import { t, terr } from "./i18n";
+import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { asksSecret, cleanPaste, keystrokes, MAX_RETRIES, retryDelay, runsOnPaste, type Quick } from "./logic";
 
@@ -27,6 +28,8 @@ export interface Hooks {
   link(url: string): void;
   focus(): void;
   log(s: LogState): void;
+  /** Whether the key was used for something else than typing. */
+  key(e: KeyboardEvent): boolean;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
@@ -87,6 +90,11 @@ export class Term {
     this.xterm.loadAddon(new Unicode11Addon());
     this.xterm.unicode.activeVersion = "11";
     this.xterm.loadAddon(new WebLinksAddon((e, uri) => { if (e.metaKey || e.ctrlKey) hooks.link(uri); }));
+    this.xterm.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown" || !hooks.key(e)) return true;
+      e.preventDefault();
+      return false;
+    });
     this.xterm.onData((d) => this.input(enc.encode(d), d));
     this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
@@ -301,6 +309,8 @@ export class Term {
     };
     return (this.sending = this.sending.then(run));
   }
+  /** Sends what a mapped key stands for. */
+  type(text: string) { if (this.state === "connected") { this.xterm.scrollToBottom(); this.frame(DATA, enc.encode(text)); } }
   logging(action: "on" | "off" | "pause" | "resume") { this.control({ type: "log", action }); }
   /** Whether the program in the terminal wants the mouse for itself. */
   get mouse() { return this.xterm.modes.mouseTrackingMode !== "none"; }
@@ -316,8 +326,29 @@ export class Term {
     this.focus();
   }
   async pasteClipboard() { await this.paste(await Clipboard.Text()); }
+  /** With colours, for programs that can show them. Must be called from a click. */
+  copyColoured() {
+    const c = coloured(this.xterm, this.xterm.options.theme!);
+    if (!c) return this.copy();
+    let done = false;
+    const put = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      e.clipboardData!.setData("text/plain", c.text);
+      e.clipboardData!.setData("text/html", c.html);
+      done = true;
+    };
+    document.addEventListener("copy", put, { capture: true, once: true });
+    document.execCommand("copy");
+    document.removeEventListener("copy", put, true);
+    if (!done) this.copy();
+  }
   copy() { if (this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection()); }
 
+  disconnect() {
+    if (this.stream) this.ended("", false);
+    else this.stopRetry();
+  }
   reconnect() {
     this.tries = 0;
     const st = this.stream;

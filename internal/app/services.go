@@ -37,6 +37,7 @@ type Core struct {
 	OP       credentials.OnePassword
 	Secrets  *credentials.Registry
 	Memory   *credentials.Memory
+	desk     sync.Mutex // named layouts are read and written back
 	HostKeys *security.HostKeys
 	Engine   *terminal.Engine
 	Files    *files.Manager

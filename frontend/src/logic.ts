@@ -96,6 +96,29 @@ export function readLayout(json: string, uid: () => string): Saved {
   return out;
 }
 
+/** How many terminals a saved layout has. */
+export const layoutSize = (json: string) => Object.keys(readLayout(json, (() => { let n = 0; return () => `${n++}`; })()).panes).length;
+/** Whether every word is somewhere in the text. */
+export const matches = (q: string, text: string) => q.toLowerCase().split(/\s+/).every((w) => text.toLowerCase().includes(w));
+
+// ---- keys ----
+type Press = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "isComposing" | "getModifierState">;
+/** Names a key by its place, since Option and Shift change the character. */
+export function keyOf(e: Press): string {
+  // AltGr writes characters such as @ and must keep doing so.
+  if (e.isComposing || !e.code || /^(Control|Alt|Shift|Meta|OS|CapsLock|Unidentified)/.test(e.code) || e.getModifierState("AltGraph")) return "";
+  return `${e.ctrlKey ? "Ctrl+" : ""}${e.altKey ? "Alt+" : ""}${e.shiftKey ? "Shift+" : ""}${e.metaKey ? "Meta+" : ""}${e.code}`;
+}
+/** Keys needed for writing cannot be taken without Ctrl, Alt or Cmd. */
+export const mappable = (key: string) => /(Ctrl|Alt|Meta)\+/.test(key) || /(^|\+)(F\d+|Numpad\w+|Insert|Delete|Home|End|Page\w+|Arrow\w+|Pause|ScrollLock|PrintScreen|ContextMenu)$/.test(key);
+export const keyText = (key: string, mac = navigator.platform.startsWith("Mac")) =>
+  key.replace(/(^|\+)(Key|Digit)(\w)$/, "$1$3").replace("Meta+", mac ? "Cmd+" : "Win+").replace("Alt+", mac ? "Option+" : "Alt+");
+const ESCAPES: Record<string, string> = { r: "\r", n: "\n", t: "\t", e: "\x1b", "\\": "\\" };
+/** The characters a mapped key sends. Unknown escapes are left as they are. */
+export const unescape = (s: string) => s.replace(/\\([rnte\\])/g, (_, c: string) => ESCAPES[c]);
+/** A pattern that finds exactly this text. */
+export const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
 // ---- reconnecting ----
 /** Seconds until the next attempt, spread so many terminals do not come at once. */
 export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 10, 20, 30, 60][Math.min(tries, 6)] * (1 + random * 0.3);

@@ -1,0 +1,142 @@
+// The workspace: named layouts, the list of open terminals, keys and the scratchpad.
+import { useEffect, useRef, useState } from "react";
+import { Events } from "@wailsio/runtime";
+import { api, message, type KeyMap, type NamedLayout } from "./api";
+import { t } from "./i18n";
+import { keyOf, keyText, layoutSize, mappable, matches } from "./logic";
+import type { State } from "./term";
+import { Icon, Modal, Row } from "./ui";
+
+// ---- named layouts ----
+export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layout: string, connect: boolean) => void; onClose: () => void }) {
+  const [list, setList] = useState<NamedLayout[] | null>(null), [name, setName] = useState(""), [saving, setSaving] = useState(false), [drop, setDrop] = useState(""), [err, setErr] = useState("");
+  const load = () => api.layouts().then(setList, (e) => { setList([]); setErr(message(e)); });
+  useEffect(() => { void load(); }, []);
+  const same = (list ?? []).some((x) => x.name.toLowerCase() === name.trim().toLowerCase());
+  if (drop) return (
+    <Modal key="drop" title={t("Delete the layout “{name}”?", { name: drop })} submit={t("Delete")} danger onClose={() => setDrop("")} onSubmit={async () => { await api.deleteLayout(drop); await load(); setDrop(""); }}>
+      <p>{t("This cannot be undone.")}</p>
+    </Modal>
+  );
+  if (saving) return (
+    <Modal key="save" title={t("Save the tabs in this window")} submit={same ? t("Replace") : t("Save")} danger={same} disabled={!name.trim()} onClose={() => setSaving(false)} onSubmit={async () => { await api.keepLayout({ name, layout: now }, same); await load(); setSaving(false); }}>
+      <Row label={t("Name")} hint={same ? t("A layout with this name is replaced.") : undefined}><input data-first="" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} /></Row>
+      <p className="note">{t("Tabs, panes and which sessions they show are saved, but nothing that was typed or shown in them.")}</p>
+    </Modal>
+  );
+  const go = (x: NamedLayout, connect: boolean) => { onClose(); open(x.layout, connect); };
+  return (
+    <Modal key="list" title={t("Layouts")} wide onClose={onClose}>
+      {err && <p className="error" role="alert">{err}</p>}
+      {list?.length === 0 && <p className="note">{t("Save the tabs you use together, and open them all at once.")}</p>}
+      <ul className="list keys">{list?.map((x) => <li key={x.name}><span><b>{x.name}</b><small>{layoutSize(x.layout) === 1 ? t("1 terminal") : t("{n} terminals", { n: layoutSize(x.layout) })}</small></span>
+        <div><button type="button" onClick={() => go(x, true)}>{t("Open and connect")}</button><button type="button" onClick={() => go(x, false)}>{t("Open without connecting")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(x.name)}>{t("Delete")}</button></div></li>)}</ul>
+      <button type="button" disabled={!now || !list} onClick={() => { setErr(""); setName(""); setSaving(true); }}>{t("Save this window…")}</button>
+    </Modal>
+  );
+}
+
+// ---- open terminals ----
+export interface OpenPane { id: string; title: string; detail: string; state: State; waits: boolean }
+export type Act = "connect" | "disconnect" | "close";
+export function OpenDialog({ panes, show, act, onClose }: { panes: OpenPane[]; show: (id: string) => void; act: (a: Act, ids: string[]) => void; onClose: () => void }) {
+  const [q, setQ] = useState(""), [only, setOnly] = useState<"" | State>(""), [picked, setPicked] = useState<Set<string>>(new Set());
+  const [step, setStep] = useState<{ a: Act; ids: string[] } | null>(null);
+  const names = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
+  const seen = panes.filter((p) => (!only || p.state === only) && matches(q, `${p.title} ${p.detail}`));
+  // Only what is in sight is acted on, so a filter never hides what happens.
+  const chosen = seen.filter((p) => picked.has(p.id));
+  const all = seen.length > 0 && chosen.length === seen.length;
+  const flip = (id: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const start = (a: Act) => {
+    const ids = chosen.filter((p) => (a === "connect" ? p.state === "closed" : a === "disconnect" ? p.state !== "closed" : true)).map((p) => p.id);
+    if (a === "connect" || !chosen.some((p) => p.state === "connected")) act(a, ids);
+    else setStep({ a, ids });
+  };
+  if (step) return (
+    <Modal key="ask" title={step.a === "close" ? (step.ids.length === 1 ? t("Close 1 terminal?") : t("Close {n} terminals?", { n: step.ids.length })) : step.ids.length === 1 ? t("Disconnect 1 terminal?") : t("Disconnect {n} terminals?", { n: step.ids.length })} submit={step.a === "close" ? t("Close") : t("Disconnect")} danger onClose={() => setStep(null)} onSubmit={() => { act(step.a, step.ids); setStep(null); }}>
+      <p>{t("The connections will be dropped.")}</p><p className="note">{panes.filter((p) => step.ids.includes(p.id)).map((p) => p.title).join(", ")}</p>
+    </Modal>
+  );
+  return (
+    <Modal key="list" title={t("Open terminals")} wide onClose={onClose}>
+      <div className="split"><input data-first="" type="search" aria-label={t("Filter")} placeholder={t("Filter")} value={q} spellCheck={false} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (seen[0]) show(seen[0].id); } }} />
+        <select aria-label={t("Status")} value={only} onChange={(e) => setOnly(e.target.value as "" | State)}><option value="">{t("All")}</option>{(["connected", "connecting", "closed"] as const).map((s) => <option key={s} value={s}>{names[s]}</option>)}</select></div>
+      <label className="pickall"><input type="checkbox" disabled={!seen.length} checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(new Set(all ? [] : seen.map((p) => p.id)))} /> {t("{n} of {m} chosen", { n: chosen.length, m: seen.length })}</label>
+      <ul className="list open">{seen.map((p) => <li key={p.id}><input type="checkbox" aria-label={p.title} checked={picked.has(p.id)} onChange={() => flip(p.id)} />
+        <i className={`dot ${p.waits ? "wait" : p.state}`} role="img" aria-label={p.waits ? t("Waiting for you") : names[p.state]} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}</span>
+        <button type="button" aria-label={`${t("Show")}: ${p.title}`} onClick={() => show(p.id)}>{t("Show")}</button></li>)}</ul>
+      <div className="acts"><button type="button" disabled={!chosen.some((p) => p.state === "closed")} onClick={() => start("connect")}>{t("Connect")}</button>
+        <button type="button" disabled={!chosen.some((p) => p.state !== "closed")} onClick={() => start("disconnect")}>{t("Disconnect")}</button>
+        <button type="button" disabled={!chosen.length} onClick={() => start("close")}>{t("Close")}</button></div>
+    </Modal>
+  );
+}
+
+// ---- keys ----
+const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
+  ["files", "Files"], ["scratchpad", "Scratchpad"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
+  ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"]];
+export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
+
+export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose: () => void }) {
+  const [list, setList] = useState(initial);
+  const up = (i: number, p: Partial<KeyMap>) => setList(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const press = (e: React.KeyboardEvent<HTMLInputElement>, i: number) => {
+    const key = keyOf(e.nativeEvent);
+    // Tab and Escape keep their use in the dialog.
+    if (!key || !mappable(key)) { if (!["Tab", "Escape", "Enter"].includes(e.key)) e.preventDefault(); return; }
+    e.preventDefault();
+    up(i, { key });
+  };
+  const twice = (k: string) => k !== "" && list.filter((x) => x.key === k).length > 1;
+  return (
+    <Modal title={t("Keys")} wide onClose={onClose} onSubmit={async () => { await api.saveKeys(list); onClose(); }}>
+      <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")}</p>
+      <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
+      <ul className="list rules">{list.map((x, i) => <li key={i}>
+        <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
+        <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value })}><option value="">{t("Send text")}</option>{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
+        {x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
+        <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => setList(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
+      <button type="button" onClick={() => setList([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
+    </Modal>
+  );
+}
+
+// ---- scratchpad ----
+export function Scratchpad({ can, send, onClose }: { can: boolean; send: (text: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(""), [ready, setReady] = useState(false), [err, setErr] = useState("");
+  const now = useRef(""), saved = useRef(""), box = useRef<HTMLTextAreaElement>(null), timer = useRef(0);
+  const store = () => {
+    clearTimeout(timer.current);
+    const v = now.current, before = saved.current;
+    if (v === before) return;
+    saved.current = v;
+    api.saveScratchpad(v).then(() => setErr(""), (e) => { saved.current = before; setErr(message(e)); });
+  };
+  useEffect(() => {
+    // Another window may have changed it; what is being typed here is kept.
+    const load = () => api.scratchpad().then((v) => { if (now.current === saved.current) { now.current = saved.current = v; setText(v); } setReady(true); }, (e) => setErr(message(e)));
+    void load();
+    const off = Events.On("changed", (e) => { if (e.data === "scratchpad") void load(); });
+    return () => { off(); store(); };
+  }, []);
+  // Not before: a field that is still disabled cannot take the focus.
+  useEffect(() => { if (ready) box.current?.focus(); }, [ready]);
+  const edit = (v: string) => { now.current = v; setText(v); clearTimeout(timer.current); timer.current = window.setTimeout(store, 500); };
+  const pick = () => {
+    const b = box.current!, a = b.selectionStart, z = b.selectionEnd;
+    if (a !== z) return send(text.slice(a, z));
+    const from = text.lastIndexOf("\n", a - 1) + 1, to = text.indexOf("\n", a);
+    send(text.slice(from, to < 0 ? undefined : to));
+  };
+  return (
+    <aside className="files pad" aria-label={t("Scratchpad")}>
+      <header><strong>{t("Scratchpad")}</strong><button disabled={!can || !text} title={t("Pastes the selected text, or the line with the cursor")} onClick={pick}>{t("Paste in terminal")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
+      {err && <p className="error" role="alert">{err}</p>}
+      <textarea ref={box} className="mono" aria-label={t("Scratchpad")} disabled={!ready} value={text} spellCheck={false} onChange={(e) => edit(e.target.value)} onBlur={store} />
+      <p className="note">{t("Saved as you type, unprotected on this computer. Do not write passwords here.")}</p>
+    </aside>
+  );
+}

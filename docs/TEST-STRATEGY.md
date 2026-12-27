@@ -23,6 +23,8 @@
 | Manual | File panel: one download compared byte for byte, one upload, the system dialogs, quitting with live sessions | The application on macOS arm64 with a simulated server, 2026-12-27 |
 | Manual | Opening from the command line at start and in a running program, two login steps, an SCP download of 40 MB compared byte for byte | The application on macOS arm64 with a simulated server, 2026-12-27 |
 | Manual | SSH keys: a key put on a server and in an agent, then a login with it. Saving a new key was followed only to the system's dialog, and remembered passwords were tried only in the tests | The application on macOS arm64 with a simulated server and `ssh-agent`, 2026-12-27 |
+| Manual | A layout saved and opened connected, the list of open terminals used to connect two, a scratchpad line pasted without being run | The application on macOS arm64 with local terminals, 2026-12-27 |
+| Interface | Keys that send text and choose from the menu, copying with colours, highlighting a selection, closing several terminals at once | The real page in a browser with a simulated core only; not tried in the packaged application |
 | Windows | Vet, tests, start, install and uninstall | GitHub Actions (`.github/workflows/build.yml`). Passed on 2026-12-26: tests and start on x64 and ARM64, installer on x64 |
 
 Not tested: network equipment from any vendor, serial hardware, the Windows program beyond starting it, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. There are no automated tests of the interface.
