@@ -68,7 +68,7 @@ func (s *SystemService) Commands(ctx context.Context) ([]Command, error) {
 	return out, err
 }
 
-func (s *SystemService) SaveCommands(ctx context.Context, list []Command) error {
+func checkCommands(list []Command) error {
 	if len(list) > 200 {
 		return errors.New("too many commands")
 	}
@@ -83,6 +83,13 @@ func (s *SystemService) SaveCommands(ctx context.Context, list []Command) error 
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (s *SystemService) SaveCommands(ctx context.Context, list []Command) error {
+	if err := checkCommands(list); err != nil {
+		return err
 	}
 	if list == nil {
 		list = []Command{}

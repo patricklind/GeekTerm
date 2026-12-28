@@ -67,6 +67,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         pick("updates", t("New versions of GeekTerm"), [...(p.updates === "ask" ? [["ask", t("Not chosen: only when I ask")] as ["ask", string]] : []), ["tell", t("Look once a day and tell me")], ["fetch", t("Fetch them too, and ask before restarting")], ["off", t("Only when I ask")]], t("Asks GitHub for the newest version. Nothing about you or your sessions is sent.")),
         button(t("Look for a new version"), t("Look now…"), "update"),
         button(t("Something that does not work"), t("Report a bug…"), "report"),
+        button(t("The same sessions on several computers"), t("Synchronise…"), "sync", t("Encrypted, through your own iCloud Drive, OneDrive or Google Drive.")),
         button(t("Sessions that open at start"), t("Sessions at start…"), "startup", t("They open and connect each time GeekTerm starts.")),
         pick("reuse", t("When a session is already open"), [[false, t("Open another terminal")], [true, t("Show the one that is open")]]),
         yes("confirmClose", t("Ask before closing a connected terminal"), t("GeekTerm always asks before closing several.")),
@@ -113,6 +114,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         { label: t("Timeout (seconds)"), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
         text("termType", t("Terminal type"), "xterm-256color") ] } ] },
     { name: t("Security"), groups: [
+      { name: t("Data on this computer"), rows: [button(t("Encryption, and where the data is"), t("Move or encrypt…"), "data", t("Protects hosts, user names and notes if somebody gets the files."))] },
       { name: t("When you leave the computer"), rows: [button(t("Lock GeekTerm with a password"), t("Lock…"), "lock-setup", t("Hides all windows until the password is typed. Terminals stay connected."))] },
       { name: t("Passwords and keys"), rows: [
         num("lockMinutes", t("Lock password managers after (minutes)"), 1, 1440, t("Counted from the last use. The passwords are then forgotten.")),
@@ -125,7 +127,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
     { name: t("About"), groups: [
       { name: "GeekTerm", rows: [
         { label: t("Version"), keys: [], plain: true, el: <span className="mono">{info && `${info.version} · ${info.os}/${info.arch}`}</span> },
-        { label: t("Data folder"), hint: info?.dataDir, keys: [], plain: true, el: null },
+        { label: t("Data folder"), hint: info?.dataDir, keys: [], plain: true, el: <button type="button" onClick={() => void go("data")}>{t("Move or encrypt…")}</button> },
         button(t("A copy of sessions, profiles and settings"), t("Back up database…"), "backup") ] },
       { name: t("Start over"), rows: [{ label: t("All settings as they were from the start"), hint: t("Sessions, profiles, commands and highlighting are kept. Nothing changes until you save."), keys: [], plain: true,
         el: <button type="button" disabled={!std} onClick={() => std && setP({ ...std, highlight: p.highlight, highlights: p.highlights, language: p.language })}>{t("Restore")}</button> }] } ] },

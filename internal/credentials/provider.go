@@ -327,6 +327,7 @@ func (o OnePassword) json(ctx context.Context, dst any, args ...string) error {
 }
 
 // AgentPath maps a profile's AgentSocket to a socket path. "" means no agent.
+// "~/" is the home folder.
 func AgentPath(setting string) string {
 	switch setting {
 	case "none":
@@ -345,6 +346,12 @@ func AgentPath(setting string) string {
 			return `\\.\pipe\openssh-ssh-agent`
 		}
 		return filepath.Join(home, ".1password/agent.sock")
+	}
+	// As it comes from another computer, where the home folder has another name.
+	if rest, ok := strings.CutPrefix(setting, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
 	}
 	return setting
 }

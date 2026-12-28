@@ -136,10 +136,13 @@ func TestUpdateService(t *testing.T) {
 	// The exchange did not succeed: the next start says so.
 	c.DB.SetSetting(ctx, "update-wanted", "99.0.0")
 	s = NewUpdateService(c, updater.New(noHost{}), nil)
+	s.load()
 	if s.State().Error != notReplaced || s.check(true) != nil || s.State().State != "available" || s.State().Error != notReplaced {
 		t.Error(s.State())
 	}
-	if s = NewUpdateService(c, updater.New(noHost{}), nil); s.State().Error != "" {
+	s = NewUpdateService(c, updater.New(noHost{}), nil)
+	s.load()
+	if s.State().Error != "" {
 		t.Error("said twice", s.State())
 	}
 

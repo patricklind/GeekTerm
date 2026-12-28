@@ -121,6 +121,13 @@ export interface ScheduleEnd { name: string; changed: number; failed: number; sa
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
+/** What is needed before the data can be opened: "", "place", "drive" or "key". */
+export interface SetupState { need: string; dir: string; standard: string; language: string }
+export interface SetupResult { need: string; action: string }
+export interface PlaceChoice { dir: string; data: boolean; error: string }
+export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
+export interface Place { kind: string; name: string; path: string }
+export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[] }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -138,8 +145,34 @@ const d = bind("TftpService");
 const e = bind("NetService");
 const up = bind("UpdateService");
 const rep = bind("ReportService");
+const su = bind("SetupService");
+const da = bind("DataService");
+const sy = bind("SyncService");
 
 export const api = {
+  setup: () => su<SetupState>("State"),
+  setupPick: () => su<PlaceChoice | null>("Pick"),
+  setupUse: (dir: string) => su<SetupResult>("Use", dir),
+  setupAgain: () => su<SetupResult>("Again"),
+  setupUnlock: (password: string) => su<SetupResult>("Unlock", password),
+  data: () => da<DataState>("State"),
+  dataPick: () => da<PlaceChoice | null>("Pick"),
+  moveData: (dir: string) => da<void>("Move", dir),
+  deleteOldData: () => da<void>("DeleteOld"),
+  encryptData: (password: string) => da<void>("Encrypt", password),
+  decryptData: (password: string) => da<void>("Decrypt", password),
+  dataPassword: (now: string, next: string) => da<void>("Password", now, next),
+  welcome: () => da<boolean>("Welcome"),
+  welcomeSeen: () => da<void>("WelcomeSeen"),
+  sync: () => sy<SyncState>("State").then((x) => ({ ...x, skipped: x.skipped ?? [], others: x.others ?? [], missing: x.missing ?? [] })),
+  syncPlaces: () => sy<Place[] | null>("Places"),
+  syncPick: () => sy<string>("Pick"),
+  syncLook: (dir: string) => sy<boolean>("Look", dir),
+  syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
+  syncNow: () => sy<void>("Now"),
+  syncPassword: (password: string) => sy<void>("Password", password),
+  syncStop: (all: boolean) => sy<void>("Stop", all),
+
   tree: () => s<Tree>("Tree"),
   children: (folder: string, offset: number, limit: number) => s<Item[]>("Children", folder, offset, limit),
   search: (q: string) => s<Item[]>("Search", q),

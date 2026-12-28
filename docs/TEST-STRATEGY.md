@@ -86,3 +86,8 @@
 Not tested: network equipment from any vendor, serial hardware, the Windows program beyond starting it, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. There are no automated tests of the interface.
 
 A bug fix comes with a test that fails without the fix where that is practical.
+| Unit | Putting changes from several computers together: 300 random courses of events in which all must end alike | Go tests |
+| Integration | Synchronisation: joining, changes, deletion, folders moved into each other, a wrong password, damaged files, a folder that is gone, an old database put back, a lost key, joining again as the same computer, and that no password, permission or host key goes along | Several cores in one test and a shared folder; no cloud program |
+| Integration | Encryption: on and off, a wrong key, an interruption, copies, a lost keychain, a missing key file. Moving the data: comparison, a failure on the way, a folder in a cloud, deleting the old | Go tests with a simulated keychain |
+| Interface | First steps, the window for a missing drive or key, data and synchronisation windows, wrong passwords, a small window | The real page in a browser with a simulated core, 2026-12-28 |
+| Manual | First steps, encryption, asking for the password when the keychain is empty, and a session that came from one copy of GeekTerm to another | The application on macOS arm64 with a simulated keychain and a folder that imitates iCloud Drive, 2026-12-28 |

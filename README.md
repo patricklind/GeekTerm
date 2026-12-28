@@ -40,6 +40,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder
 - Updates itself, if you turn it on, with signed versions only
+- The same sessions on several computers through your own iCloud Drive, OneDrive or Google Drive, encrypted, and encryption of the data on the computer ([guide](docs/YOUR-DATA.md)); not tried with the real cloud programs yet
 - A lock that hides everything until your password is typed
 
 It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it, and sends a [bug report](docs/BUG-REPORTS.md) only when you write one. The interface is drawn by the operating system's web view, from files inside the application.
@@ -92,7 +93,7 @@ Bitwarden and KeePassXC entries can be found and picked under **File > Credentia
 
 ## Documentation
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY-ARCHITECTURE.md) · [Status](docs/PROJECT-STATUS.md) · [Tracker](docs/IMPLEMENTATION-TRACKER.md) · [Tests](docs/TEST-STRATEGY.md) · [Known issues](docs/KNOWN-ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md)
+[Your data](docs/YOUR-DATA.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY-ARCHITECTURE.md) · [Status](docs/PROJECT-STATUS.md) · [Tracker](docs/IMPLEMENTATION-TRACKER.md) · [Tests](docs/TEST-STRATEGY.md) · [Known issues](docs/KNOWN-ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md)
 
 Apache License 2.0.
 # GeekTerm

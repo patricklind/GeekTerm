@@ -1,0 +1,599 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/cloud"
+	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/vault"
+	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	syncKey    = "sync"           // the setting
+	syncBefore = "sync-before"    // what it was when it was turned off
+	syncLook   = 30 * time.Second // how often the folder is looked at
+	syncWhole  = 10 * time.Minute // how often everything is, also without a reason
+	syncSoon   = 2 * time.Second  // after a change here
+)
+
+// syncConfig is saved in the database, without the key.
+type syncConfig struct {
+	Dir    string `json:"dir"`
+	ID     string `json:"id"`
+	Key    string `json:"key"`    // where in the keychain it is
+	Device string `json:"device"` // this computer
+}
+
+// SyncOther is another computer.
+type SyncOther struct {
+	Name string `json:"name"`
+	At   int64  `json:"at"` // when it last wrote something, in milliseconds
+}
+
+// SyncState is what the window shows.
+type SyncState struct {
+	On      bool          `json:"on"`
+	Dir     string        `json:"dir"`
+	Kind    string        `json:"kind"` // of the cloud program, "" when it is not known
+	Busy    bool          `json:"busy"`
+	Last    int64         `json:"last"` // milliseconds; 0 is never since the start
+	Error   string        `json:"error"`
+	Skipped []string      `json:"skipped"` // what could not be used here
+	Others  []SyncOther   `json:"others"`
+	Missing []SyncMissing `json:"missing"`
+}
+
+// syncer keeps this computer and others alike.
+type syncer struct {
+	c    *Core
+	emit func()
+
+	one    sync.Mutex // one at a time, and none while it is turned on or off
+	conf   syncConfig
+	folder *cloud.Folder
+	fresh  bool // the first time since the start
+	whole  time.Time
+
+	mu    sync.Mutex
+	state SyncState
+	dirty bool
+
+	wake chan struct{}
+	stop context.CancelFunc
+	done chan struct{}
+}
+
+func newSyncer(c *Core) *syncer {
+	return &syncer{c: c, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
+		state: SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}}
+}
+
+// start goes on where the last run of the program ended.
+func (s *syncer) start(ctx context.Context) {
+	v, err := s.c.DB.Setting(ctx, syncKey)
+	if err == nil && v != "" {
+		err = json.Unmarshal([]byte(v), &s.conf)
+	}
+	if err != nil {
+		slog.Error("synchronisation", "error", err)
+	}
+	if s.conf.ID != "" {
+		s.show(func(x *SyncState) { x.On, x.Dir, x.Kind = true, s.conf.Dir, cloud.In(s.conf.Dir) })
+		s.dirty = true
+	}
+	ctx, s.stop = context.WithCancel(context.Background())
+	s.done = make(chan struct{})
+	go s.run(ctx)
+}
+
+func (s *syncer) run(ctx context.Context) {
+	defer close(s.done)
+	t := time.NewTicker(syncLook)
+	defer t.Stop()
+	for {
+		s.pass(ctx, false)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.wake:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(syncSoon): // more may come
+			}
+		}
+	}
+}
+
+// close sends what was changed last, if the cloud program answers at once.
+func (s *syncer) close() {
+	if s.stop == nil {
+		return
+	}
+	s.stop()
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		return
+	}
+	s.mu.Lock()
+	dirty := s.dirty
+	s.mu.Unlock()
+	if dirty {
+		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		s.pass(ctx, true)
+	}
+}
+
+// Changed tells that something here is not as it was.
+func (s *syncer) Changed() {
+	s.mu.Lock()
+	s.dirty = true
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Changed is told about everything that is changed in the program.
+func (c *Core) Changed(what string) {
+	switch what {
+	case "sync", "data", "lock", "hostkeys", "configs", "schedules", "startup":
+		return // these stay on this computer
+	}
+	if c.Sync != nil {
+		c.Sync.Changed()
+	}
+}
+
+func (s *syncer) show(f func(*SyncState)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f(&s.state)
+}
+
+// pass brings both sides up to date. now is when the user asks for it.
+func (s *syncer) pass(ctx context.Context, now bool) error {
+	s.one.Lock()
+	defer s.one.Unlock()
+	if s.conf.ID == "" {
+		return nil
+	}
+	return s.passLocked(ctx, now)
+}
+
+func (s *syncer) passLocked(ctx context.Context, now bool) error {
+	s.mu.Lock()
+	dirty := s.dirty || now || time.Since(s.whole) > syncWhole
+	s.dirty = false
+	before := s.state
+	s.mu.Unlock()
+	skipped, worked, err := s.bring(ctx, dirty)
+	if ctx.Err() != nil && err != nil {
+		s.show(func(x *SyncState) { s.dirty = true })
+		return err
+	}
+	s.show(func(x *SyncState) {
+		x.Error = ""
+		if err != nil {
+			x.Error = err.Error()
+			s.dirty = s.dirty || dirty // tried again the next time
+		} else {
+			x.Last = time.Now().UnixMilli()
+		}
+		if worked {
+			x.Skipped = skipped
+		}
+	})
+	s.mu.Lock()
+	news := worked || before.Error != s.state.Error
+	s.mu.Unlock()
+	if news {
+		s.emit()
+	}
+	return err
+}
+
+func (s *syncer) open(ctx context.Context) error {
+	if s.folder != nil {
+		return nil
+	}
+	key, err := vault.FromChain(ctx, credentials.Keychain{}, s.conf.Key)
+	if err != nil {
+		return errors.New("the key for the synchronisation is not in the keychain of this computer; turn it off and on again with the password")
+	}
+	s.folder, s.fresh = &cloud.Folder{Dir: s.conf.Dir, ID: s.conf.ID, Key: key}, true
+	return nil
+}
+
+func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worked bool, err error) {
+	if err := s.open(ctx); err != nil {
+		return nil, false, err
+	}
+	files, news, bad := s.folder.Read(ctx)
+	if files == nil && bad != nil {
+		return nil, false, bad
+	}
+	if !dirty && !news && !s.fresh {
+		return nil, false, bad
+	}
+	var records []cloud.Record
+	var mine *cloud.File
+	others := map[string]*cloud.File{}
+	for _, f := range files {
+		records = append(records, f.Records...)
+		if f.Device == s.conf.Device {
+			if mine == nil || f.At > mine.At {
+				mine = f
+			}
+		} else if o := others[f.Device]; o == nil || f.At > o.At {
+			others[f.Device] = f
+		}
+	}
+	all, w, need, err := s.merge(ctx, records)
+	if err != nil {
+		return nil, false, err
+	}
+	s.fresh, s.whole = false, time.Now()
+	for _, x := range w.skipped {
+		skipped = append(skipped, x.Error())
+	}
+	if skipped == nil {
+		skipped = []string{}
+	}
+	list := []SyncOther{}
+	for _, f := range others {
+		if !f.Left {
+			list = append(list, SyncOther{f.Name, f.At})
+		}
+	}
+	slices.SortFunc(list, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
+	s.show(func(x *SyncState) { x.Others, x.Missing = list, need })
+	if mine == nil || !sameRecords(mine.Records, all) {
+		if err := s.write(ctx, s.folder, all, false); err != nil {
+			return skipped, true, err
+		}
+	}
+	return skipped, true, bad
+}
+
+func sameRecords(a, b []cloud.Record) bool {
+	return slices.EqualFunc(a, b, func(x, y cloud.Record) bool {
+		return x.Key == y.Key && x.At == y.At && x.By == y.By && x.Gone == y.Gone && bytes.Equal(x.Value, y.Value)
+	})
+}
+
+// merge is one transaction, so that nothing can be changed while it looks.
+func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.Record, w written, need []SyncMissing, err error) {
+	s.c.desk.Lock() // the lists are read and written back by others
+	defer s.c.desk.Unlock()
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, w, nil, err
+	}
+	defer tx.Rollback()
+	known, err := loadKnown(ctx, tx)
+	if err != nil {
+		return nil, w, nil, err
+	}
+	was := make(map[string]cloud.Entry, len(known))
+	for k, e := range known {
+		was[k] = e
+	}
+	me := s.conf.Device
+	local, err := localData(ctx, tx, known, me)
+	if err != nil {
+		return nil, w, nil, err
+	}
+	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), joined)
+	if s.fresh { // what could not be used may fit this version
+		for k, e := range known {
+			if e.Seen == nil && !e.Gone && local[k] == nil && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
+				todo = append(todo, e.Record)
+			}
+		}
+	}
+	if w, err = s.c.writeData(ctx, tx, todo); err != nil {
+		return nil, w, nil, err
+	}
+	if local, err = localData(ctx, tx, known, me); err != nil {
+		return nil, w, nil, err
+	}
+	for k, e := range known {
+		e.Seen = local[k]
+		known[k] = e
+		if o, ok := was[k]; ok && o.At == e.At && o.By == e.By && bytes.Equal(o.Seen, e.Seen) {
+			continue
+		}
+		if err := saveKnown(ctx, tx, e); err != nil {
+			return nil, w, nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, w, nil, err
+	}
+	if len(w.changed) > 0 {
+		s.c.arrived(ctx, w)
+	}
+	return sorted(known), w, missing(local, me), nil
+}
+
+// arrived tells the rest of the program about it.
+func (c *Core) arrived(ctx context.Context, w written) {
+	for _, what := range w.changed {
+		switch what {
+		case "sessions":
+			if err := c.Sessions.Reindex(ctx); err != nil {
+				slog.Error("search", "error", err)
+			}
+		case "credentials":
+			c.Profiles.Forget(ctx, w.forget...)
+		case "preferences":
+			if p, err := NewSystemService(c).Preferences(ctx); err == nil {
+				c.use(&p)
+			}
+		}
+		changed(what)
+	}
+}
+
+func loadKnown(ctx context.Context, tx *sql.Tx) (map[string]cloud.Entry, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT key, at, device, gone, value, seen FROM sync_records")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]cloud.Entry{}
+	for rows.Next() {
+		var e cloud.Entry
+		var value, seen sql.NullString
+		if err := rows.Scan(&e.Key, &e.At, &e.By, &e.Gone, &value, &seen); err != nil {
+			return nil, err
+		}
+		if value.Valid {
+			e.Value = json.RawMessage(value.String)
+		}
+		if seen.Valid {
+			e.Seen = json.RawMessage(seen.String)
+		}
+		out[e.Key] = e
+	}
+	return out, rows.Err()
+}
+
+func saveKnown(ctx context.Context, tx *sql.Tx, e cloud.Entry) error {
+	text := func(b json.RawMessage) any {
+		if b == nil {
+			return nil
+		}
+		return string(b)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO sync_records(key,at,device,gone,value,seen) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(key) DO UPDATE SET at=excluded.at,device=excluded.device,gone=excluded.gone,value=excluded.value,seen=excluded.seen`,
+		e.Key, e.At, e.By, e.Gone, text(e.Value), text(e.Seen))
+	return err
+}
+
+// ---- what the window can do ----
+
+// SyncService turns the synchronisation on and off.
+type SyncService struct{ c *Core }
+
+func NewSyncService(c *Core) *SyncService { return &SyncService{c} }
+
+func (s *SyncService) State() SyncState {
+	s.c.Sync.mu.Lock()
+	defer s.c.Sync.mu.Unlock()
+	x := s.c.Sync.state
+	if !s.c.Sync.one.TryLock() {
+		x.Busy = true
+	} else {
+		s.c.Sync.one.Unlock()
+	}
+	return x
+}
+
+// Places are the cloud programs on this computer.
+func (s *SyncService) Places() []cloud.Place { return cloud.Places() }
+
+// Pick asks for a folder. It returns "" when the user cancels.
+func (s *SyncService) Pick(ctx context.Context) (string, error) {
+	return dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true)).PromptForSingleSelection()
+}
+
+// Look tells whether another computer has started a synchronisation in a folder.
+func (s *SyncService) Look(ctx context.Context, dir string) (bool, error) {
+	_, err := cloud.Find(ctx, dir)
+	if errors.Is(err, cloud.ErrNone) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Start turns it on. join says what the user has seen: that there is one to
+// take part in, or that there is none. A copy of the database is made first.
+func (s *SyncService) Start(ctx context.Context, dir, password string, join bool) error {
+	if s.c.Locked() {
+		return errors.New("GeekTerm is locked")
+	}
+	if !filepath.IsAbs(dir) {
+		return errors.New("choose a folder")
+	}
+	s.c.Sync.one.Lock()
+	defer s.c.Sync.one.Unlock()
+	if s.c.Sync.conf.ID != "" {
+		return errors.New("the synchronisation is on already")
+	}
+	var f *cloud.Folder
+	var err error
+	if join {
+		f, err = cloud.Join(ctx, dir, password)
+	} else {
+		f, err = cloud.Create(ctx, dir, password)
+	}
+	if err != nil {
+		return err
+	}
+	undo := func() {
+		if !join {
+			_ = f.Remove(context.WithoutCancel(ctx))
+		}
+	}
+	if err := s.c.DB.Copy(ctx); err != nil {
+		undo()
+		return fmt.Errorf("a copy of the data could not be made: %w", err)
+	}
+	ref, err := vault.ToChain(credentials.Keychain{}, f.Key)
+	if err != nil {
+		undo()
+		return err
+	}
+	conf := syncConfig{Dir: f.Dir, ID: f.ID, Key: ref, Device: uuid.NewString()}
+	if _, err = s.c.DB.ExecContext(ctx, "DELETE FROM sync_records"); err == nil {
+		err = s.c.DB.SetSetting(ctx, syncKey, string(pack(conf)))
+	}
+	if err != nil {
+		undo()
+		_ = credentials.Keychain{}.Delete(ref)
+		return err
+	}
+	s.c.Sync.conf, s.c.Sync.folder, s.c.Sync.fresh = conf, f, true
+	s.c.Sync.show(func(x *SyncState) {
+		*x = SyncState{On: true, Dir: f.Dir, Kind: cloud.In(f.Dir), Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
+	})
+	_ = s.c.DB.Audit(ctx, "sync.on", f.Dir)
+	// It is on, also when this does not work yet; the window shows why.
+	if s.c.Sync.passLocked(context.WithoutCancel(ctx), true) == nil {
+		// What this computer wrote under its former name is in the new file now.
+		// Otherwise it would be shown as another computer.
+		was := syncConfig{}
+		text, _ := s.c.DB.Setting(ctx, syncBefore)
+		if json.Unmarshal([]byte(text), &was) == nil && was.ID == f.ID {
+			if f.Forget(was.Device) == nil {
+				s.c.Sync.fresh = true
+				_ = s.c.Sync.passLocked(context.WithoutCancel(ctx), true)
+			}
+		}
+		_ = s.c.DB.SetSetting(ctx, syncBefore, "")
+	}
+	s.c.Sync.emit()
+	return nil
+}
+
+// Now does not wait for the next time.
+func (s *SyncService) Now(ctx context.Context) error { return s.c.Sync.pass(ctx, true) }
+
+// Password changes the password that other computers are asked for. Those that
+// take part already have the key, and are not asked.
+func (s *SyncService) Password(ctx context.Context, password string) error {
+	if s.c.Locked() {
+		return errors.New("GeekTerm is locked")
+	}
+	s.c.Sync.one.Lock()
+	defer s.c.Sync.one.Unlock()
+	if s.c.Sync.conf.ID == "" {
+		return errors.New("the synchronisation is off")
+	}
+	if err := s.c.Sync.open(ctx); err != nil {
+		return err
+	}
+	if err := s.c.Sync.folder.Password(ctx, password); err != nil {
+		return err
+	}
+	_ = s.c.DB.Audit(ctx, "sync.password", "")
+	return nil
+}
+
+// Stop turns it off here. Everything stays on this computer. all also removes
+// the files from the folder, and so ends it for the other computers.
+func (s *SyncService) Stop(ctx context.Context, all bool) error {
+	if s.c.Locked() {
+		return errors.New("GeekTerm is locked")
+	}
+	s.c.Sync.one.Lock()
+	defer s.c.Sync.one.Unlock()
+	if s.c.Sync.conf.ID == "" {
+		return nil
+	}
+	f := s.c.Sync.folder
+	if f == nil {
+		f = &cloud.Folder{Dir: s.c.Sync.conf.Dir, ID: s.c.Sync.conf.ID}
+	}
+	if all {
+		if err := f.Remove(ctx); err != nil {
+			return err
+		}
+	} else {
+		// The others may not have fetched what was changed here last, so it stays
+		// in the folder. That may be gone, which is no reason to go on.
+		if err := s.c.Sync.leave(ctx, f); err != nil {
+			slog.Error("synchronisation", "error", err)
+		}
+	}
+	before := pack(syncConfig{ID: s.c.Sync.conf.ID, Device: s.c.Sync.conf.Device})
+	if err := errors.Join(s.c.DB.SetSetting(ctx, syncBefore, string(before)), s.c.DB.SetSetting(ctx, syncKey, ""), clearKnown(ctx, s.c.Sync.c)); err != nil {
+		return err
+	}
+	_ = credentials.Keychain{}.Delete(s.c.Sync.conf.Key)
+	_ = s.c.DB.Audit(ctx, "sync.off", s.c.Sync.conf.Dir)
+	s.c.Sync.conf, s.c.Sync.folder = syncConfig{}, nil
+	s.c.Sync.show(func(x *SyncState) {
+		*x = SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
+	})
+	s.c.Sync.emit()
+	return nil
+}
+
+// leave writes the file of this computer for the last time.
+func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
+	if f.Key == nil {
+		return errors.New("the key is gone")
+	}
+	_ = s.passLocked(ctx, true)
+	tx, err := s.c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	known, err := loadKnown(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, f, sorted(known), true)
+}
+
+func sorted(known map[string]cloud.Entry) []cloud.Record {
+	all := []cloud.Record{}
+	for _, e := range known {
+		all = append(all, e.Record)
+	}
+	slices.SortFunc(all, func(a, b cloud.Record) int { return strings.Compare(a.Key, b.Key) })
+	return all
+}
+
+func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record, left bool) error {
+	name, _ := os.Hostname()
+	return f.Write(ctx, &cloud.File{Device: s.conf.Device, Name: name, App: Version, At: time.Now().UnixMilli(), Left: left, Records: all})
+}
+
+func clearKnown(ctx context.Context, c *Core) error {
+	_, err := c.DB.ExecContext(ctx, "DELETE FROM sync_records")
+	return err
+}

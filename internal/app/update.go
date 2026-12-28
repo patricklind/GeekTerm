@@ -75,21 +75,29 @@ func NewUpdateService(c *Core, u *updater.Updater, restart func(do func() error,
 		return s
 	}
 	s.now.State = "idle"
-	// The last thing that the earlier program did was to ask for this version.
-	if want, _ := c.DB.Setting(s.ctx, "update-wanted"); want != "" {
-		_ = c.DB.SetSetting(s.ctx, "update-wanted", "")
-		if update.Newer(want, Version) {
-			s.failed, s.now.Error = want, notReplaced
-		}
-	}
 	return s
 }
 
-// Run looks for a new version once a day, if the user has chosen it.
+// load sees whether the last run asked for a version that is not here.
+func (s *UpdateService) load() {
+	// The last thing that the earlier program did was to ask for this version.
+	if want, _ := s.c.DB.Setting(s.ctx, "update-wanted"); want != "" {
+		_ = s.c.DB.SetSetting(s.ctx, "update-wanted", "")
+		if update.Newer(want, Version) {
+			s.mu.Lock()
+			s.failed, s.now.Error = want, notReplaced
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Run looks for a new version once a day, if the user has chosen it. The data
+// must be open.
 func (s *UpdateService) Run() {
 	if s.State().State == "off" {
 		return
 	}
+	s.load()
 	go func() {
 		update.Sweep(updateEvery)
 		for wait := updateFirst; ; wait = time.Hour {

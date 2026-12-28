@@ -3,6 +3,11 @@
 - Each open tab uses about 13 MB on macOS, so 100 tabs use about 1.5 GB. Most of it is in the web view of the system.
 - The import from OpenSSH does not use `Match` conditions other than `all`, takes one key per host, and reads `Include` with at most two wildcard folders. What it leaves out is listed.
 - The import from PuTTY was tried with files made by the tests after PuTTY's settings, not with ones from PuTTY itself, and its reading of the Windows registry is compiled but not tried. Colours, fonts, X11 and other choices of the terminal do not come along. The user name and password for a proxy must be entered again. A session that used a program on this computer as its proxy comes along without it, and is listed; one whose proxy or jump host cannot be used is left out.
+- The synchronisation has been tried with two copies of GeekTerm on one Mac and a folder that imitates iCloud Drive. The real iCloud Drive, OneDrive and Google Drive, and two real computers, have not been tried. The places where the cloud programs have their folders come from their documentation.
+- If the clock of a computer is wrong, an older change can win over a newer one in the synchronisation.
+- A session with a password in the keychain needs that password on every computer. The synchronisation window lists what is missing.
+- Encryption, the first steps and a chosen folder have not been tried on Windows; there they are compiled and checked only.
+- An encrypted database is written more carefully and without a write-ahead log, so saving many sessions at once takes longer.
 - A bug report needs an account on GitHub until the receiver runs. It has been tried only with a simulated GitHub, not at Cloudflare. The warning about addresses and passwords finds the usual, not all.
 - The import of an XML export and of a folder of `.ini` files was written from published examples and tried with files made by the tests, not with ones from a real program. A session that goes through a named firewall or proxy is left out, because the files do not say in the session where it is. Port forwards, scripts, colours and key bindings do not come along, and neither do old algorithms.
 - Import and export have been tried with files in tests and with a simulated core, not through the file dialogs of the real application. The import from PuTTY was tried in the real application on macOS.

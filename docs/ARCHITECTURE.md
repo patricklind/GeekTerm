@@ -31,7 +31,9 @@
 | `internal/transfer` | Import from OpenSSH, PuTTY, CSV, GeekTerm files, and settings with typed values as XML or `.ini` files (`typed.go`); export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store, and import and export of host keys |
-| `internal/database` | Opening, migrations, backup, audit events |
+| `internal/database` | Opening, migrations, backup, encryption, audit events |
+| `internal/vault` | Locks a key with a password, and keeps the key of the encrypted database |
+| `internal/cloud` | The folder that computers are kept alike through: finding cloud programs, encrypted files, putting changes together |
 | `internal/testssh` | Simulated SSH server, used only by tests |
 
 ## Decisions
@@ -46,6 +48,8 @@
 - **The layout belongs to the interface.** The core stores one JSON text per window and never reads it. It holds which sessions were open where, not what was in them.
 - **Reconnection is decided in two places.** The core tells whether a failure came before any login, and only then may the interface try again.
 - **Search in memory.** Sessions are indexed at start, and the best matches are picked with a bounded selection.
+- **The core starts empty.** Services must be registered before the application runs, but the data may need a password or a drive first. So they are registered on a core without data, a small first window (`place.go`, `welcome.tsx`) finds out what is missing, and `Core.Load` fills it.
+- **The database is never in the cloud.** Each computer writes a file of its own with what it knows, and reads those of the others, so no two computers write the same file. A record is a session, a folder or a setting with the time of its last change; deleted ones leave a mark. The newest wins, and all computers come to the same result in any order (`internal/cloud/merge.go`).
 - **`modernc.org/sqlite`.** Pure Go, which keeps cross-compiling simple.
 
 Terminal frames start with a type byte: 0 for data, 1 for JSON. The interface sends `open`, `resize`, `ack` and `reply`. The core sends `state`, `notice` and `question`.

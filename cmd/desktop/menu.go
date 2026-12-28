@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/geekterm/geekterm/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -45,7 +46,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome":
 		d.newWindow(action)
 	}
 }
@@ -60,6 +61,34 @@ func (d *desktop) showFolder(dir string) {
 	}
 	if err != nil {
 		slog.Error("open a folder", "error", err)
+	}
+}
+
+// firstMenu is for the window that is shown before the data is open. It has what
+// is needed to paste a password.
+func (d *desktop) firstMenu() *application.Menu {
+	d.lang.Store(app.SystemLanguage())
+	m := d.app.NewMenu()
+	if runtime.GOOS == "darwin" {
+		m.AddRole(application.AppMenu)
+		d.editRoles(m.AddSubmenu(d.tr("Rediger", "Edit")))
+	}
+	return m
+}
+
+// editRoles adds the system's own items, so they also work in text fields.
+func (d *desktop) editRoles(e *application.Menu) {
+	for _, r := range []struct {
+		role   application.Role
+		en, da string
+	}{
+		{application.Undo, "Undo", "Fortryd"}, {application.Redo, "Redo", "Gentag"}, {application.Cut, "Cut", "Klip"},
+		{application.Copy, "Copy", "Kopiér"}, {application.Paste, "Paste", "Indsæt"}, {application.SelectAll, "Select All", "Vælg alt"},
+	} {
+		e.AddRole(r.role)
+		if it := e.FindByLabel(r.en); it != nil {
+			it.SetLabel(d.tr(r.da, r.en))
+		}
 	}
 }
 
@@ -107,6 +136,8 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Hent udstyr fra NetBox eller LibreNMS…", "Get Equipment from NetBox or LibreNMS…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
+	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))
+	item(f, "Synkronisér med andre computere…", "Synchronise with Other Computers…", "", send("sync"))
 	f.AddSeparator()
 	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))
 	item(f, "Søg efter ny version…", "Check for Updates…", "", send("update"))
@@ -118,19 +149,7 @@ func (d *desktop) menu() *application.Menu {
 
 	e := m.AddSubmenu(d.tr("Rediger", "Edit"))
 	if mac {
-		// The system's own items, so they also work in text fields.
-		for _, r := range []struct {
-			role   application.Role
-			en, da string
-		}{
-			{application.Undo, "Undo", "Fortryd"}, {application.Redo, "Redo", "Gentag"}, {application.Cut, "Cut", "Klip"},
-			{application.Copy, "Copy", "Kopiér"}, {application.Paste, "Paste", "Indsæt"}, {application.SelectAll, "Select All", "Vælg alt"},
-		} {
-			e.AddRole(r.role)
-			if it := e.FindByLabel(r.en); it != nil {
-				it.SetLabel(d.tr(r.da, r.en))
-			}
-		}
+		d.editRoles(e)
 	} else {
 		// Not the built-in items: their paste skips the check for commands
 		// that would run at once, and their copy does not see the terminal.
@@ -201,6 +220,7 @@ func (d *desktop) menu() *application.Menu {
 		m.AddRole(application.WindowMenu)
 	}
 	h := m.AddSubmenu(d.tr("Hjælp", "Help"))
+	item(h, "De første trin…", "First Steps…", "", send("welcome"))
 	item(h, "Rapportér en fejl…", "Report a Bug…", "", send("report"))
 	return m
 }

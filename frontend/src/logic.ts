@@ -190,7 +190,7 @@ export const layoutSize = (json: string) => Object.keys(readLayout(json, (() => 
 export function risks(text: string): ("address" | "secret")[] {
   const out: ("address" | "secret")[] = [];
   const v4 = [...text.matchAll(/(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.]*\d)/g)];
-  if (v4.some((m) => m.slice(1).every((n) => Number(n) < 256) && m[0] !== "127.0.0.1" && m[0] !== "0.0.0.0")) out.push("address");
+  if (v4.some((m) => m.slice(1).every((n) => Number(n) < 256) && m[1] !== "127" && m[0] !== "0.0.0.0")) out.push("address");
   if (/PRIVATE KEY-----|\b(password|passwd|passphrase|secret|community|api[ _-]?key|token|adgangskode|kodeord)\b\s*[:=]\s*\S|\b(enable secret|password|secret|community|key)\s+(\d\s+)?(?=\S*\d)\S{5,}/i.test(text)) out.push("secret");
   return out;
 }

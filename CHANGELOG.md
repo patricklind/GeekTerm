@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+- First steps when GeekTerm is new: where the data is, encryption, several computers, language and colours, and a way to your first session. All of it can be skipped, and Help > First Steps shows it again.
+- Choose the folder for your data, under File > Data on This Computer. Everything is copied and compared before the new place is used, and the old files stay until you delete them. Folders of a cloud program and network drives are refused, as they damage a database.
+- Encrypt your data with a password. GeekTerm opens as before; the password is for a new computer, a copy or a lost keychain. Keep it safe: without it and the keychain nobody can open the data.
+- The same sessions on several computers, through your own iCloud Drive, OneDrive, Google Drive or another shared folder. What is put there is encrypted with a password that you choose. Passwords in the keychain, host keys and permissions for weak encryption stay on each computer. File > Synchronise with Other Computers ([guide](docs/YOUR-DATA.md)).
 - Report a bug from GeekTerm: Help > Report a Bug. You see what is sent, and are warned about addresses and passwords. It opens GitHub with the report filled in. Sending without an account is built, and comes when its receiver runs.
 - Import sessions from another terminal program that exports its settings as XML, or that keeps each session in an `.ini` file. Folders, addresses, ports, user names, descriptions, serial lines, key files and jump hosts come along. Passwords do not. File > Import Sessions now asks where the sessions are.
 - Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.

@@ -1,0 +1,203 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/zalando/go-keyring"
+)
+
+// boot starts like the program does, and gives the core when it is open.
+func boot(t *testing.T, home string) (*SetupService, **Core) {
+	t.Helper()
+	var c *Core
+	s, err := NewSetupService(Home{Dir: home}, func(dir string) (string, error) {
+		x := &Core{}
+		if err := x.Load(context.Background(), dir); err != nil {
+			return "", err
+		}
+		c = x
+		return "", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Begin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return s, &c
+}
+
+func TestFirstStart(t *testing.T) {
+	keyring.MockInit()
+	ctx, home, other := context.Background(), filepath.Join(t.TempDir(), "GeekTerm"), t.TempDir()
+	s, c := boot(t, home)
+	if *c != nil || s.State().Need != needPlace {
+		t.Fatal(s.State())
+	}
+	if _, err := s.Use(ctx, "relative"); err == nil {
+		t.Fatal("accepted")
+	}
+	if r, err := s.Use(ctx, other); err != nil || r.Need != "" || (*c).Dir != other {
+		t.Fatal(r, err)
+	}
+	d := NewDataService(*c, Home{Dir: home})
+	if on := must(d.Welcome(ctx)); !on {
+		t.Fatal("no welcome")
+	}
+	must(0, d.WelcomeSeen(ctx))
+	if on := must(d.Welcome(ctx)); on {
+		t.Fatal("welcome again")
+	}
+	x := must(NewSessionService(*c).Save(ctx, sessions.Session{Protocol: "ssh", Host: "MARKER.example"}))
+	(*c).Close()
+	if hasData(home) {
+		t.Fatal("data in the standard folder")
+	}
+
+	// The next start finds it by itself, and says so when it is not there.
+	os.Rename(other, other+"-away")
+	s, c = boot(t, home)
+	if s.State().Need != needDrive || *c != nil {
+		t.Fatal(s.State())
+	}
+	if _, err := s.Again(ctx); err == nil {
+		t.Fatal("not there")
+	}
+	os.Rename(other+"-away", other)
+	if r, err := s.Again(ctx); err != nil || r.Need != "" {
+		t.Fatal(r, err)
+	}
+
+	// Encrypted, and then the keychain is gone.
+	const pw = "a long test password"
+	d = NewDataService(*c, Home{Dir: home})
+	os.WriteFile(filepath.Join(other, dbName+".pre-v1-20260101-000000.bak"), []byte("MARKER.example"), 0o600)
+	if d.Encrypt(ctx, "short") == nil || must(d.State()).Encrypted {
+		t.Fatal("too short")
+	}
+	must(0, d.Encrypt(ctx, pw))
+	if !must(d.State()).Encrypted || d.Encrypt(ctx, pw) == nil {
+		t.Fatal("not once")
+	}
+	if _, err := (*c).Sessions.Get(ctx, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d.Password(ctx, "wrong password", "another long one") == nil {
+		t.Fatal("wrong password")
+	}
+	must(0, d.Password(ctx, pw, "another long one"))
+	(*c).Close()
+	list, _ := filepath.Glob(filepath.Join(other, "*"))
+	for _, f := range list {
+		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte("MARKER")) {
+			t.Fatal("readable in", f)
+		}
+	}
+	s, c = boot(t, home)
+	if *c == nil {
+		t.Fatal("the keychain has the key")
+	}
+	(*c).Close()
+	keyring.MockInit()
+	s, c = boot(t, home)
+	if s.State().Need != needKey || *c != nil {
+		t.Fatal(s.State())
+	}
+	if _, err := s.Unlock(ctx, pw); err == nil {
+		t.Fatal("the old password")
+	}
+	if r, err := s.Unlock(ctx, "another long one"); err != nil || r.Need != "" {
+		t.Fatal(r, err)
+	}
+	if _, err := (*c).Sessions.Get(ctx, x.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Moved back to the standard folder at the next start, with everything.
+	d = NewDataService(*c, Home{Dir: home})
+	os.MkdirAll(filepath.Join(other, "logs", "a"), 0o700)
+	os.WriteFile(filepath.Join(other, "logs", "a", "x.log"), []byte("log"), 0o600)
+	os.WriteFile(filepath.Join(other, "mine.txt"), []byte("not GeekTerm's"), 0o600)
+	if d.Move(ctx, filepath.Join(other, "in")) == nil {
+		t.Fatal("into itself")
+	}
+	must(0, d.Move(ctx, ""))
+	(*c).Close()
+	_, c = boot(t, home)
+	if (*c).Dir != home {
+		t.Fatal((*c).Dir, must(NewDataService(*c, Home{Dir: home}).State()))
+	}
+	if _, err := (*c).Sessions.Get(ctx, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "logs", "a", "x.log")); string(b) != "log" {
+		t.Fatal("no logs")
+	}
+	d = NewDataService(*c, Home{Dir: home})
+	if must(d.State()).Old != other || !hasData(other) {
+		t.Fatal(must(d.State()))
+	}
+	must(0, d.DeleteOld(ctx))
+	if l, _ := os.ReadDir(other); len(l) != 1 || l[0].Name() != "mine.txt" {
+		t.Fatal("left or deleted too much", l)
+	}
+
+	// Decrypted again.
+	if d.Decrypt(ctx, "wrong password") == nil {
+		t.Fatal("wrong password")
+	}
+	must(0, d.Decrypt(ctx, "another long one"))
+	(*c).Close()
+	_, c = boot(t, home)
+	if _, err := (*c).Sessions.Get(ctx, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	(*c).Close()
+}
+
+func TestMoveFails(t *testing.T) {
+	keyring.MockInit()
+	ctx, home, to := context.Background(), t.TempDir(), filepath.Join(t.TempDir(), "new")
+	c := must(NewCore(ctx, home))
+	d := NewDataService(c, Home{Dir: home})
+	must(0, d.Move(ctx, to))
+	if must(d.State()).Next != to {
+		t.Fatal(must(d.State()))
+	}
+	os.WriteFile(filepath.Join(home, "known_hosts"), []byte("x"), 0o600)
+	c.Close()
+	os.MkdirAll(to, 0o700)
+	os.WriteFile(filepath.Join(to, "known_hosts"), []byte("someone else's"), 0o600) // since then
+	_, p := boot(t, home)
+	st := must(NewDataService(*p, Home{Dir: home}).State())
+	if st.Dir != home || st.Failed == "" || st.Next != "" {
+		t.Fatal(st)
+	}
+	if l, _ := os.ReadDir(to); len(l) != 1 {
+		t.Fatal("left something", l)
+	}
+	(*p).Close()
+}
+
+// An encrypted database without its key file is not taken for an empty one.
+func TestKeyFileMissing(t *testing.T) {
+	keyring.MockInit()
+	ctx, home := context.Background(), t.TempDir()
+	c := must(NewCore(ctx, home))
+	must(0, NewDataService(c, Home{Dir: home}).Encrypt(ctx, "a long test password"))
+	c.Close()
+	before := must(os.ReadFile(filepath.Join(home, dbName)))
+	os.Remove(filepath.Join(home, "geekterm.key"))
+	if _, err := NewCore(ctx, home); err == nil || !strings.Contains(err.Error(), "geekterm.key") {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, must(os.ReadFile(filepath.Join(home, dbName)))) {
+		t.Fatal("changed")
+	}
+}

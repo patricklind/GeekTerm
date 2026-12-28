@@ -97,6 +97,9 @@ func (s *Store) Get(ctx context.Context, id string) (*Profile, error) {
 	return &p, json.Unmarshal([]byte(d), &p)
 }
 
+const saveProfile = `INSERT INTO credential_profiles(id,name,data,created_at,updated_at) VALUES(?,?,?,?,?)
+	ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,updated_at=excluded.updated_at`
+
 func (s *Store) Save(ctx context.Context, p *Profile) error {
 	if err := p.validate(s.reg); err != nil {
 		return err
@@ -110,8 +113,7 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	}
 	old, _ := s.Get(ctx, p.ID) // nil for a new profile
 	now := time.Now().Unix()
-	_, err = s.db.ExecContext(ctx, `INSERT INTO credential_profiles(id,name,data,created_at,updated_at) VALUES(?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,updated_at=excluded.updated_at`, p.ID, p.Name, string(b), now, now)
+	_, err = s.db.ExecContext(ctx, saveProfile, p.ID, p.Name, string(b), now, now)
 	if err == nil && old != nil {
 		s.Forget(ctx, old.PasswordRef, old.PassphraseRef)
 	}
