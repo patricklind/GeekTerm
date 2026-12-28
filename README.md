@@ -8,9 +8,9 @@ An open source, fully local terminal and session manager for network engineers.
 
 | Computer | Installer |
 |---|---|
-| Mac with macOS 13 or later, Apple silicon or Intel | [`GeekTerm-0.4.0.dmg`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0.dmg) |
-| Windows 10 (1809) or later, Intel/AMD or ARM | [`GeekTerm-0.4.0-setup.exe`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-setup.exe) |
-| Computers managed by an IT department | [`.pkg` for Mac](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0.pkg), [`.msi` for Intel/AMD](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-x64.msi), [`.msi` for ARM](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-arm64.msi) |
+| Mac with macOS 13 or later, Apple silicon or Intel | [`GeekTerm-0.4.1.dmg`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1.dmg) |
+| Windows 10 (1809) or later, Intel/AMD or ARM | [`GeekTerm-0.4.1-setup.exe`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-setup.exe) |
+| Computers managed by an IT department | [`.pkg` for Mac](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1.pkg), [`.msi` for Intel/AMD](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-x64.msi), [`.msi` for ARM](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-arm64.msi) |
 
 They are not notarized by Apple or signed for Windows yet, so both systems show a warning the first time. All versions are on the [releases page](https://github.com/patricklind/GeekTerm/releases); the installers are under **Assets** at the bottom of each.
 
