@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/connection"
 )
 
@@ -20,12 +22,26 @@ const (
 	// Telnet and raw TCP send everything, passwords included, in the clear.
 	ProtocolTelnet = "telnet"
 	ProtocolTCP    = "tcp"
+	// Telnet inside TLS.
+	ProtocolTelnetTLS = "telnets"
 	// Host is the name of the port.
 	ProtocolSerial = "serial"
 )
 
 // Plaintext reports whether a protocol has no encryption.
 func Plaintext(protocol string) bool { return protocol == ProtocolTelnet || protocol == ProtocolTCP }
+
+// defaultPort is the port of a protocol when the session has none. A folder's
+// port is meant for SSH, which has 0 here.
+func defaultPort(protocol string) int {
+	switch protocol {
+	case ProtocolTelnet, ProtocolTCP:
+		return 23
+	case ProtocolTelnetTLS:
+		return 992
+	}
+	return 0
+}
 
 // Settings are the inheritable options. nil means "inherit".
 type Settings struct {
@@ -70,9 +86,22 @@ type Settings struct {
 	// configuration; see the package configs.
 	DeviceKind    *string `json:"deviceKind,omitempty"`
 	ConfigCommand *string `json:"configCommand,omitempty"`
+	// NoPager sends the command of the equipment that shows long output without
+	// pauses, when its first prompt comes.
+	NoPager *bool `json:"noPager,omitempty"`
+
+	// Maps are what keys do in its terminals. Those of a folder and of the
+	// program count for the keys that are not here.
+	Maps []Key `json:"maps,omitempty"`
 
 	// Scheme is the colours of its terminals, "" for those of the settings.
 	Scheme *string `json:"scheme,omitempty"`
+
+	// Charset is what the equipment writes in, "" for UTF-8; see the package
+	// charset.
+	Charset *string `json:"charset,omitempty"`
+	// Columns is the width of the terminal, 0 to follow the window.
+	Columns *int `json:"columns,omitempty"`
 
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
@@ -120,8 +149,8 @@ type Item struct {
 	Favorite bool   `json:"favorite"`
 }
 
-// InventoryField is the field of a session that says which device in NetBox it
-// is. It never comes from a file, and is not put in one.
+// InventoryField is the field of a session that says which device in NetBox or
+// LibreNMS it is. It never comes from a file, and is not put in one.
 const InventoryField = "netbox"
 
 // Effective is a session's settings after inheritance. Origin maps the JSON
@@ -155,7 +184,11 @@ type Effective struct {
 	AntiIdleText      string            `json:"antiIdleText"`
 	DeviceKind        string            `json:"deviceKind"`
 	ConfigCommand     string            `json:"configCommand"`
+	NoPager           bool              `json:"noPager"`
+	Maps              []Key             `json:"maps"`
 	Scheme            string            `json:"scheme"`
+	Charset           string            `json:"charset"`
+	Columns           int               `json:"columns"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -204,7 +237,18 @@ func resolve(layers []layer) Effective {
 	pick(&e.AntiIdleText, e.Origin, "antiIdleText", layers, func(s *Settings) *string { return s.AntiIdleText })
 	pick(&e.DeviceKind, e.Origin, "deviceKind", layers, func(s *Settings) *string { return s.DeviceKind })
 	pick(&e.ConfigCommand, e.Origin, "configCommand", layers, func(s *Settings) *string { return s.ConfigCommand })
+	pick(&e.NoPager, e.Origin, "noPager", layers, func(s *Settings) *bool { return s.NoPager })
+	e.Maps = []Key{}
+	for i := range layers {
+		for _, k := range layers[i].s.Maps {
+			if !slices.ContainsFunc(e.Maps, func(x Key) bool { return x.Key == k.Key }) {
+				e.Maps = append(e.Maps, k)
+			}
+		}
+	}
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
+	pick(&e.Columns, e.Origin, "columns", layers, func(s *Settings) *int { return s.Columns })
+	pick(&e.Charset, e.Origin, "charset", layers, func(s *Settings) *string { return s.Charset })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -321,6 +365,15 @@ func (s *Settings) validate() error {
 	if s.Scheme != nil && !schemeName.MatchString(*s.Scheme) {
 		return errors.New("unknown colours")
 	}
+	if s.Columns != nil && *s.Columns != 0 && (*s.Columns < 20 || *s.Columns > 500) {
+		return errors.New("the number of columns must be 20 to 500, or 0 to follow the window")
+	}
+	if s.Charset != nil && !charset.Known(*s.Charset) {
+		return errors.New("unknown character set")
+	}
+	if err := CheckKeys(s.Maps); err != nil {
+		return err
+	}
 	if s.ConfigCommand != nil {
 		if err := cleanText("command", *s.ConfigCommand, 256); err != nil {
 			return err
@@ -371,7 +424,7 @@ func (s *Settings) validate() error {
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
-		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand}
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset, Columns: s.Columns}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)
@@ -462,7 +515,7 @@ func (s *Session) Check() error { return s.validate() }
 func (s *Session) validate() error {
 	s.Name = strings.TrimSpace(s.Name)
 	switch s.Protocol {
-	case ProtocolSSH, ProtocolTelnet, ProtocolTCP:
+	case ProtocolSSH, ProtocolTelnet, ProtocolTCP, ProtocolTelnetTLS:
 		h, err := NormalizeHost(s.Host)
 		if err != nil {
 			return err
@@ -477,6 +530,9 @@ func (s *Session) validate() error {
 			s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand = false, nil, ""
 		} else {
 			s.Settings.AllowPlaintext = false
+		}
+		if s.Protocol == ProtocolTelnetTLS {
+			s.Settings.Forwards, s.Settings.RemoteCommand = nil, ""
 		}
 		s.Settings.Serial = nil
 	case ProtocolLocal:

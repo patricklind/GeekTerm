@@ -330,3 +330,57 @@ func TestInventoryUnlocks(t *testing.T) {
 		t.Error(v, err, n)
 	}
 }
+
+// LibreNMS goes the same way, and keeps apart from NetBox.
+func TestInventoryNMS(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	list := []map[string]any{{"device_id": 1, "hostname": "sw1.lan", "sysName": "sw1", "ip": "10.0.0.1", "os": "ios", "location": "CPH", "status": 1}, {"device_id": 2, "hostname": "fw.lan", "sysName": "fw", "ip": "10.0.0.2", "os": "fortigate", "location": "AAR", "status": 1}}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"status": "ok", "devices": list})
+	}))
+	defer web.Close()
+	s := NewInventoryService(c)
+	if _, err := s.Save(ctx, Inventory{Name: "x", Kind: "other", URL: web.URL}, Inventory{}, false); err == nil {
+		t.Error("an unknown kind was saved")
+	}
+	x, err := s.Save(ctx, Inventory{Name: "LibreNMS", Kind: "librenms", URL: web.URL, Group: "site", ByName: true, Machines: true}, Inventory{}, false)
+	if err != nil || x.Machines {
+		t.Fatal(x, err)
+	}
+	y := *x
+	y.Kind = ""
+	if _, err := s.Save(ctx, y, *x, false); err == nil {
+		t.Error("the kind was changed")
+	}
+	p, err := s.Fetch(ctx, x.ID, "")
+	if err != nil || len(p.New) != 2 || p.New[0].Host != "sw1.lan" || p.New[0].Folder != "CPH" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if n, err := s.Import(ctx, p.ID, InventoryChoices{Add: []string{p.New[0].Key, p.New[1].Key}}); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	list = list[1:]
+	if p, err = s.Fetch(ctx, x.ID, ""); err != nil || p.Same != 1 || len(p.New) != 0 || len(p.Gone) != 1 || p.Gone[0].Name != "sw1" {
+		t.Errorf("%+v %v", p, err)
+	}
+	// A NetBox at the address above it does not miss them.
+	n, err := s.Save(ctx, Inventory{Name: "NetBox", URL: "http://" + strings.Split(web.URL, "/")[2]}, Inventory{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Fetch(ctx, n.ID, ""); err == nil && len(p.Gone) > 0 {
+		t.Error("NetBox misses sessions of LibreNMS", p.Gone)
+	}
+	all, _ := c.Sessions.All(ctx)
+	for _, v := range all {
+		if v.Name == "fw" && *v.Settings.DeviceKind != "fortios" {
+			t.Error(*v.Settings.DeviceKind)
+		}
+	}
+}

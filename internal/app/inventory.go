@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -20,9 +22,10 @@ const (
 	linkField      = sessions.InventoryField
 )
 
-// Inventory is a saved NetBox server.
+// Inventory is a saved server.
 type Inventory struct {
 	ID           string `json:"id"`
+	Kind         string `json:"kind"` // inventory.NMS, one of the labs, or "" for NetBox
 	Name         string `json:"name"`
 	URL          string `json:"url"`
 	TokenRef     string `json:"tokenRef"` // where the token is, never the token
@@ -33,6 +36,8 @@ type Inventory struct {
 	ByName       bool   `json:"byName"`       // connect to the name, not the address
 	CredentialID string `json:"credentialId"` // for the folder when it is made
 	FolderID     string `json:"folderId"`     // where the sessions are, once there are some
+	User         string `json:"user"`         // of a lab; TokenRef is then the password
+	Plain        bool   `json:"plain"`        // the user has agreed to a lab without encryption
 }
 
 // InventoryDevice is one that may become a session.
@@ -45,7 +50,7 @@ type InventoryDevice struct {
 	Known  bool   `json:"known"` // there is a session with that name and address
 }
 
-// InventoryChange is a session that is not as NetBox has it.
+// InventoryChange is a session that is not as the server has it.
 type InventoryChange struct {
 	Session string `json:"session"`
 	Name    string `json:"name"`
@@ -71,23 +76,31 @@ type InventoryPreview struct {
 	Skipped     []InventoryLeft        `json:"skipped"`
 	Same        int                    `json:"same"`
 	Logins      []string               `json:"logins"` // that new sessions offer the equipment
+	Plain       bool                   `json:"plain"`  // some have a console without encryption
 }
 
 // InventoryChoices are what the user has ticked.
 type InventoryChoices struct {
 	Add    []string `json:"add"`    // keys of devices
 	Change []string `json:"change"` // sessions
+	Plain  bool     `json:"plain"`  // the user agrees to consoles without encryption
 }
 
 type inventoryPlan struct {
 	id, source string
 	list       map[string]*sessions.Session // by key, in no folder yet
 	folder     map[string]string            // its name, by key
-	changes    map[string]InventoryChange
+	changes    map[string]inventoryMove
 }
 
-// InventoryService makes sessions from the devices in NetBox. Nothing is
-// ever written there.
+type inventoryMove struct {
+	InventoryChange
+	to *sessions.Session
+}
+
+// InventoryService makes sessions from the devices in NetBox and LibreNMS,
+// and from the consoles of labs.
+// Nothing is ever written there.
 type InventoryService struct {
 	c    *Core
 	mu   sync.Mutex
@@ -105,10 +118,30 @@ func (s *InventoryService) check(ctx context.Context, x *Inventory) (err error) 
 	if err := plainText(x.Name, 64, false); err != nil {
 		return err
 	}
-	if x.URL, err = inventory.Address(x.URL); err != nil {
+	lab := inventory.Lab(x.Kind)
+	if x.Kind != "" && x.Kind != inventory.NMS && !lab {
+		return errors.New("unknown kind of server")
+	}
+	if x.Kind == inventory.NMS {
+		x.Machines = false // it has no other list
+	}
+	if lab {
+		x.Machines, x.ByName, x.User = false, false, strings.TrimSpace(x.User)
+		if x.User != "" {
+			if err := plainText(x.User, 256, false); err != nil {
+				return err
+			}
+		}
+		x.URL, err = inventory.LabAddress(x.URL, x.Plain)
+	} else {
+		x.User = ""
+		x.URL, err = inventory.Address(x.URL)
+	}
+	if err != nil {
 		return err
 	}
-	if x.Filter, err = inventory.Filter(x.Filter); err != nil {
+	x.Plain = x.Plain && inventory.Open(x.URL) // it is not kept for another address
+	if x.Filter, err = inventory.Filter(x.Kind, x.Filter); err != nil {
 		return err
 	}
 	if x.TokenRef != "" {
@@ -164,6 +197,8 @@ func (s *InventoryService) Save(ctx context.Context, x, before Inventory, follow
 		list = append(list, x)
 	case i < 0:
 		return nil, errors.New("the source was deleted in another window")
+	case list[i].Kind != x.Kind:
+		return nil, errors.New("unknown kind of server")
 	case list[i] != before:
 		return nil, errors.New("the source was changed in another window; close it and open it again")
 	default:
@@ -246,10 +281,10 @@ func (s *InventoryService) token(ctx context.Context, ref, master string) (token
 		return "", "", err
 	}
 	defer v.Wipe()
-	return strings.TrimSpace(v.Reveal()), "", nil
+	return strings.Trim(v.Reveal(), "\r\n"), "", nil
 }
 
-// Fetch asks NetBox, and tells what an import would do. Nothing is changed.
+// Fetch asks the server, and tells what an import would do. Nothing is changed.
 func (s *InventoryService) Fetch(ctx context.Context, id, master string) (*InventoryPreview, error) {
 	ctx, done, err := s.c.whileOpen(ctx)
 	if err != nil {
@@ -284,8 +319,11 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if x.User == "" {
+		token = strings.TrimSpace(token) // a password may begin or end with a space
+	}
 	_ = s.c.DB.Audit(ctx, "inventory.read", x.Name+" "+x.URL)
-	devices, err := inventory.Fetch(ctx, inventory.Source{URL: x.URL, Filter: x.Filter, Machines: x.Machines, Pin: x.Pin}, token)
+	devices, err := inventory.Fetch(ctx, inventory.Source{User: x.User, Plain: x.Plain, Kind: x.Kind, URL: x.URL, Filter: x.Filter, Machines: x.Machines, Pin: x.Pin}, token)
 	if err != nil {
 		if errors.As(err, &out.Certificate) {
 			return out, nil
@@ -312,14 +350,25 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		}
 	}
 	known := s.c.Sessions.Known()
-	plan := &inventoryPlan{id: uuid.NewString(), source: id, list: map[string]*sessions.Session{}, folder: map[string]string{}, changes: map[string]InventoryChange{}}
+	consoles := map[[3]string]bool{} // all in a lab have the same address
+	if inventory.Lab(x.Kind) {
+		for _, v := range all {
+			consoles[[3]string{v.Protocol, v.Name, x.place(v)}] = true
+		}
+		known = func(v *sessions.Session) bool { return consoles[[3]string{v.Protocol, v.Name, x.place(v)}] }
+	}
+	plan := &inventoryPlan{id: uuid.NewString(), source: id, list: map[string]*sessions.Session{}, folder: map[string]string{}, changes: map[string]inventoryMove{}}
 	there := map[string]bool{}
 	for _, d := range devices {
 		there[d.Key] = true
 		v := deviceSession(d, x.ByName)
 		skip := func(why string) { out.Skipped = append(out.Skipped, InventoryLeft{d.Name, why}) }
+		if d.Why != "" {
+			skip(d.Why)
+			continue
+		}
 		if v.Host == "" {
-			skip("it has no primary address in NetBox")
+			skip("it has no primary address there")
 			continue
 		}
 		if err := v.Check(); err != nil {
@@ -328,13 +377,14 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		}
 		if have := linked[d.Key]; len(have) > 0 {
 			for _, h := range have {
-				if h.Name == v.Name && h.Host == v.Host {
+				if h.Name == v.Name && x.place(h) == x.place(v) {
 					out.Same++
 					continue
 				}
-				c := InventoryChange{h.ID, h.Name, h.Host, v.Name, v.Host}
-				plan.changes[h.ID] = c
+				c := InventoryChange{h.ID, h.Name, x.place(h), v.Name, x.place(v)}
+				plan.changes[h.ID] = inventoryMove{c, v}
 				out.Changed = append(out.Changed, c)
+				out.Plain = out.Plain || v.Protocol == sessions.ProtocolTelnet
 			}
 			continue
 		}
@@ -346,15 +396,18 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 				info = append(info, t)
 			}
 		}
-		out.New = append(out.New, InventoryDevice{d.Key, v.Name, v.Host, folder, strings.Join(info, " · "), known(v)})
+		out.New = append(out.New, InventoryDevice{d.Key, v.Name, x.place(v), folder, strings.Join(info, " · "), known(v)})
+		out.Plain = out.Plain || v.Protocol == sessions.ProtocolTelnet
 	}
 	for k, have := range linked {
+		// The two kinds can have the same address, so each looks for its own.
 		rest, ours := strings.CutPrefix(k, x.URL+"/")
-		if !ours || there[k] || !strings.HasPrefix(rest, "dcim/") && !x.Machines {
+		part := map[string]string{"": "dcim/", inventory.NMS: "device/", inventory.GNS3: "project/", inventory.EVE: "legacy/", inventory.CML: "lab/"}[x.Kind]
+		if !ours || there[k] || !strings.HasPrefix(rest, part) && !(x.Machines && strings.HasPrefix(rest, "virtualization/")) {
 			continue
 		}
 		for _, h := range have {
-			out.Gone = append(out.Gone, InventoryLeft{h.Name, h.Host})
+			out.Gone = append(out.Gone, InventoryLeft{h.Name, x.place(h)})
 		}
 	}
 	slices.SortFunc(out.Gone, func(a, b InventoryLeft) int { return strings.Compare(a.Name, b.Name) })
@@ -387,7 +440,7 @@ func (s *InventoryService) logins(ctx context.Context, x *Inventory, p *inventor
 	seen := map[string]bool{}
 	for k := range p.list {
 		name := strings.ToLower(p.folder[k])
-		if seen[name] {
+		if seen[name] || p.list[k].Protocol == sessions.ProtocolTelnet { // which offers none by itself
 			continue
 		}
 		seen[name] = true
@@ -436,7 +489,16 @@ func subfolders(root string, folders []sessions.Folder) map[string]string {
 func deviceSession(d inventory.Device, byName bool) *sessions.Session {
 	v := &sessions.Session{Name: d.Name, Protocol: sessions.ProtocolSSH, Host: d.Address, Tags: slices.Compact(slices.Sorted(slices.Values(d.Tags))), Meta: map[string]string{linkField: d.Key}}
 	if byName {
-		v.Host = d.Name
+		v.Host = d.Host
+	}
+	if d.Protocol != "" {
+		v.Protocol, v.Settings.RemoteCommand = d.Protocol, d.Command
+		if d.Port != 0 {
+			v.Settings.Port = &d.Port
+		}
+		if d.User != "" {
+			v.Settings.Username = &d.User
+		}
 	}
 	about := []string{}
 	for _, t := range []string{d.Model, d.Role} {
@@ -454,6 +516,32 @@ func deviceSession(d inventory.Device, byName bool) *sessions.Session {
 		v.Settings.DeviceKind = &d.Kind
 	}
 	return v
+}
+
+// place is where a session goes: its address, with what tells the consoles of a
+// lab from each other.
+func (x *Inventory) place(v *sessions.Session) string {
+	switch {
+	case !inventory.Lab(x.Kind):
+	case v.Settings.RemoteCommand != "":
+		return v.Host + " " + strings.TrimPrefix(v.Settings.RemoteCommand, "open ")
+	case v.Settings.Port != nil:
+		return net.JoinHostPort(v.Host, strconv.Itoa(*v.Settings.Port))
+	}
+	return v.Host
+}
+
+// allow marks a console without encryption as one that may be used, which the
+// user must have agreed to.
+func allow(v *sessions.Session, plain bool) error {
+	if v.Protocol != sessions.ProtocolTelnet {
+		return nil
+	}
+	if !plain {
+		return errors.New("the consoles have no encryption; agree to that first")
+	}
+	v.Settings.AllowPlaintext = true
+	return nil
 }
 
 // Import does what the user ticked in the preview called id. It returns how
@@ -511,6 +599,9 @@ func (s *InventoryService) Import(ctx context.Context, id string, c InventoryCho
 			}
 			one := *v
 			one.FolderID = in[name]
+			if err := allow(&one, c.Plain); err != nil {
+				return 0, err
+			}
 			list = append(list, &one)
 		}
 	}
@@ -523,10 +614,19 @@ func (s *InventoryService) Import(ctx context.Context, id string, c InventoryCho
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", n.Name, err)
 		}
-		if v.Name != n.Name || v.Host != n.Host {
+		if v.Name != n.Name || x.place(v) != n.Host {
 			return 0, fmt.Errorf("%s was changed since; fetch the list again", n.Name)
 		}
-		v.Name, v.Host = n.NewName, n.NewHost
+		v.Name, v.Host = n.to.Name, n.to.Host
+		if inventory.Lab(x.Kind) {
+			v.Protocol, v.Settings.RemoteCommand = n.to.Protocol, n.to.Settings.RemoteCommand
+			if n.to.Settings.Port != nil {
+				v.Settings.Port = n.to.Settings.Port
+			}
+			if err := allow(v, c.Plain); err != nil {
+				return 0, err
+			}
+		}
 		list = append(list, v)
 	}
 	if len(list) == 0 {
@@ -536,6 +636,11 @@ func (s *InventoryService) Import(ctx context.Context, id string, c InventoryCho
 		return 0, err
 	}
 	s.plan = nil // a second time would make them twice
+	for _, v := range list {
+		if v.Settings.AllowPlaintext {
+			_ = s.c.DB.Audit(ctx, "session.plaintext", v.Name+" "+x.place(v))
+		}
+	}
 	_ = s.c.DB.Audit(ctx, "inventory.imported", fmt.Sprintf("%d new, %d changed from %s", len(c.Add), len(c.Change), x.Name))
 	changed("sessions")
 	sources, err := repair[Inventory](ctx, s.c, inventoriesKey)

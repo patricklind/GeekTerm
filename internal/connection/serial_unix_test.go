@@ -90,7 +90,7 @@ func TestProxyCommandExplainsItsFailure(t *testing.T) {
 			d, u := dialer(t, yes)
 			tg := Target{Host: "h.invalid", Port: 23, Username: "a", TimeoutSec: 5, ProxyCommand: `sh -c "printf 'no such tunnel' >&2; exit 1"`}
 			if plain {
-				c, err := d.Plain(ctxT(t), nil, tg, false, "xterm", 80, 24)
+				c, err := d.Plain(ctxT(t), nil, tg, Raw, "xterm", 80, 24)
 				if err != nil {
 					t.Fatal(err)
 				}

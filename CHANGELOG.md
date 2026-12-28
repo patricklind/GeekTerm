@@ -1,7 +1,97 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+- GeekTerm can update itself on Windows also when it is installed for all users, with the installer or with an `.msi` file. It fetches the same kind of installer, checks that GeekTerm has signed it, closes, and Windows asks for an administrator. If you say no, the version that you have opens again. This works from 0.10.0 on, so 0.10.0 itself must be installed by hand on those computers.
+
+## 0.9.0
+
+- The settings are easier to find your way in: clearer groups, a picture for each page, and updates on a page of their own. A setting that you have changed has a small arrow that puts the standard value back. The window opens on the page where you left it.
+- The settings suit the computer you use. They name the things of macOS, Windows or Linux, such as Finder or File Explorer, and offer only the fonts that are installed.
+- Choose the shell of local terminals under Settings > Terminal: on Windows PowerShell 7, Windows PowerShell, Command Prompt, WSL or Git Bash, and on macOS and Linux those that are installed.
+- Open the folders with logs and data in the file manager, straight from the settings.
+- On a Mac, Settings and Check for Updates are in the GeekTerm menu, as in other programs.
+- The subnet calculator has a button, a list of masks, and a list of the ways a network can be divided. It no longer shows an error while you are still writing.
+- Settings > Updates tells when a copy cannot update itself, and why. On Windows that is one that is installed for all users or with an `.msi` file.
+- After an update on Windows the old program is removed from the folder, and the list of installed programs shows the right version.
+- Now and then a local terminal could not be opened on a Mac. GeekTerm now tries again.
+
+## 0.8.1
+
+- An upload that lost its connection and is given up leaves no half file on the server. It is removed when you clear the transfer or quit GeekTerm, and if there is no connection then, the next time you open the file panel in the same session. GeekTerm first compares the file with yours, and leaves it if it is not the part that was sent.
+
+## 0.8.0
+
+- Several files at a time with SCP, for equipment without SFTP. Write the names of the files to fetch, one on each line, or choose several to send to a folder such as `flash:`. They go one after the other, each has its own line in the list, and one that fails does not stop the others.
+- Transfers that wait for each other now run in the order they were started, also with SFTP. Until now the order was left to chance.
+
+## 0.7.0
+
+- Consoles from GNS3, EVE-NG and Cisco Modeling Labs as sessions, under File > Get Equipment from Servers and Labs. GeekTerm shows the nodes of your labs, saves those you tick in a folder for each lab, and finds the new port when you fetch again. It changes nothing in the lab. GNS3 was tried with real servers of version 2.2 and 3.0; EVE-NG and Cisco Modeling Labs only with imitated ones, so please report what does not work.
+- The consoles of GNS3 and EVE-NG use Telnet, which has no encryption. GeekTerm asks before it saves them. The same goes for a lab server that has no https.
+
+## 0.6.0
+
+- See who an IP address, an AS number or a MAC address belongs to, under Terminal > Network Tools > Owner. Public addresses are looked up at the internet registry that has them, when you press the button. Private and other special addresses are explained without asking anybody.
+- For MAC addresses GeekTerm shows the maker, from the public list of IEEE. The list is fetched when you ask for it, and the lookup then stays on this computer. Addresses that routers share, such as VRRP and HSRP, and random ones are recognised without it.
+- The icon of GeekTerm shows when something happened while you worked in another program: a connection that ended or waits for you, or a script, transfer or scheduled reading that is done. On a Mac the icon gets a number, on Windows and Linux the button on the taskbar flashes. What happened is not written there. It can be turned off under Settings > Terminal.
+- Messages in GeekTerm wait for you, instead of disappearing while you are in another program.
+- Quick Connect understands a pasted command such as `ssh -p 2222 admin@switch`. Before, it became a part of the user name.
+
+## 0.5.0
+
+- First steps when GeekTerm is new: where the data is, encryption, several computers, language and colours, and a way to your first session. All of it can be skipped, and Help > First Steps shows it again.
+- Choose the folder for your data, under File > Data on This Computer. Everything is copied and compared before the new place is used, and the old files stay until you delete them. Folders of a cloud program and network drives are refused, as they damage a database.
+- Encrypt your data with a password. GeekTerm opens as before; the password is for a new computer, a copy or a lost keychain. Keep it safe: without it and the keychain nobody can open the data.
+- The same sessions on several computers, through your own iCloud Drive, OneDrive, Google Drive or another shared folder. What is put there is encrypted with a password that you choose. Passwords in the keychain, host keys and permissions for weak encryption stay on each computer. File > Synchronise with Other Computers ([guide](docs/YOUR-DATA.md)).
+- Report a bug from GeekTerm: Help > Report a Bug. You see what is sent, and are warned about addresses and passwords. It opens GitHub with the report filled in. Sending without an account is built, and comes when its receiver runs.
+- Import sessions from another terminal program that exports its settings as XML, or that keeps each session in an `.ini` file. Folders, addresses, ports, user names, descriptions, serial lines, key files and jump hosts come along. Passwords do not. File > Import Sessions now asks where the sessions are.
+- Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.
+- The title of a window says what it shows, also in the menu for choosing a window.
+- Quick Connect offers your saved sessions while you type, and those used last before you do. Choose one with the arrow keys.
+- A fixed number of columns for a session or a folder, such as 80 or 132. If the pane is narrower, it scrolls sideways and follows the cursor. Equipment that asks to may switch between 80 and 132 by itself.
+- A file that is replaced over SFTP keeps its old content until all of the new one has arrived, so a lost connection leaves no half file. It keeps its rights and owner. Where the server cannot do this, the file is written directly as before.
+- A password that is too long for the password store of the computer gives a clear message.
+
+## 0.4.1
+
+- Your SSH keys are tried before a password is asked for, also when they are in 1Password or another agent that only `~/.ssh/config` names. `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` are followed. Before, a program opened from the Finder saw only the empty agent of macOS.
+- With many keys in the agent, more of them are tried: when a server hangs up after some, GeekTerm connects again with the next ones.
+- A key in `~/.ssh` with a passphrase is no longer passed over. The passphrase is asked for when the server has accepted the key. Cancel, and you can use a password.
+- Before you type a password, the terminal says what came of the keys.
+- A livelier interface. Tabs, the session list and the status bar show the same state, and a terminal that lost its connection keeps a mark until you look. A lost connection shows when it is tried again, with Connect Now and Stop. Short movements show what appeared; they are off when the system asks for less motion.
+- The start page has your favourites, recent sessions and layouts.
+- Drag tabs, terminals and sessions to where you want them, and they snap in place: beside another terminal, along a whole side of the window, in place of another, or in a tab of their own. You see the place before you let go, and Escape cancels. Nothing is disconnected or typed by a move, and the last one can be undone.
+- Terminals that share a tab have a title with their name and state. Double-click it to show one alone. Terminal > Move and Arrange has the same without dragging, and puts them in a grid, side by side or on top of each other. Every command can have a key of its own.
+- The panel for files, scripts and tools can be on the left or the right. Drag its title.
+- What finishes while its panel is closed is told, with a button that shows it.
+- In a narrow window the session list gives way to an open panel, and can be shown on top of the terminal.
+- Transfers show speed and time left, and ping shows whether the host answers now.
+- Telnet over TLS, for equipment and gateways that offer it, on port 992 unless you choose another. An unknown certificate is shown before anything is sent, and one that has changed stops the connection. Old TLS versions need your permission for each session.
+- Ping and traceroute can run on the server of a terminal, so that you can see what it reaches. Tick it under Terminal > Network Tools.
+- A change can be sent to Nokia SR OS, with the classic or the newer (MD-CLI) command line, and to Huawei equipment that waits for a commit. If a line is refused there, the change is thrown away.
+- Banners over several lines can be sent to Cisco, Arista and Aruba equipment.
+
+## 0.4.0
+
+- Packages for computers that an IT department manages: `.pkg` for Mac and `.msi` for Windows, Intel/AMD and ARM. They install for everybody and do not update themselves.
+- The port check and DNS lookup can go through the SSH connection of a terminal, so that you can see what a server behind a jump host reaches. Tick it under Terminal > Network Tools. Ping and traceroute still work from this computer, as SSH carries only TCP.
+- Flow control on serial lines: RTS/CTS or XON/XOFF. XON/XOFF is off while a file is transferred.
+- Character sets for equipment that does not write UTF-8, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. The status bar shows which one is used.
+- Send a change to equipment, under Terminal > Configurations. You see every line first, with those that may cut the connection marked, and nothing is sent before you say yes. GeekTerm stops at the first line that is refused, and shows what became different. Several devices are taken one at a time.
+- Import of the sessions of PuTTY and KiTTY, under File > Import from PuTTY, or from a file of the Windows registry editor under File > Import Sessions. Addresses, ports, users, keys, proxies, jump hosts, serial settings with flow control, and character sets come along. Passwords are never read, and what needs your permission is left out and listed.
+- Imported sessions can go in a folder that you have, or at the top. Folders with the same name are joined. The login of your folder is not given to the hosts in the file unless you tick it.
+- Session templates. Right-click a session and choose Save as Template, and choose the template when you make a new session. They are under File > Templates.
+
+## 0.3.0
+
+- GeekTerm can update itself. It asks first whether it may look for new versions. Then it looks once a day, or you do it under File > Check for Updates. A new version is only used when it is signed with the key of the project, and GeekTerm restarts only when you say so. If the new one cannot be put in place, the old one opens again and says so.
+- Network tools beside the terminal, under Terminal > Network Tools: ping, also until you stop it and with packets that may not be divided, traceroute, a check of TCP ports, DNS lookup with a server of your choice, and a subnet calculator for IPv4 and IPv6. The host of the terminal is filled in.
+- Equipment profiles. When you say what a session or folder is, such as Cisco IOS, Junos or FortiOS, it gets ready commands in the command line and the command palette, and colours for its log messages, errors and interfaces. GeekTerm can also turn off the pauses in long output by itself, if you choose it. 13 kinds are known.
+- Sessions from LibreNMS, the same way as from NetBox: File > Get Equipment from NetBox or LibreNMS. It is only read.
+- Keys of their own for a session or a folder. A key can send a text, choose something in the menu, run one of your scripts, or do as usual where the folder has changed it.
+- A transfer goes on from where it was, also when the lost connection was seen while GeekTerm was sending.
+- [TODO.md](TODO.md) lists everything that is missing.
 - An SSH key of its own for a session or a folder: a file, or one key in the SSH agent or in 1Password's. Only that key is offered, so a server does not hang up after too many.
 - A scheduled reading tries again by itself when equipment does not answer, as often and with as long between as you choose. A login that was refused is never repeated.
 - Sessions from NetBox, under File > Get Equipment from NetBox: GeekTerm fetches the list, shows what is new and what has another address, and saves what you tick, in a folder for each site or role. It only reads, and only when you ask it to.

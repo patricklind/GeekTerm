@@ -2,13 +2,22 @@
 
 - Each open tab uses about 13 MB on macOS, so 100 tabs use about 1.5 GB. Most of it is in the web view of the system.
 - The import from OpenSSH does not use `Match` conditions other than `all`, takes one key per host, and reads `Include` with at most two wildcard folders. What it leaves out is listed.
-- Import and export have been tried with files in tests and with a simulated core, not through the file dialogs of the real application.
+- The import from PuTTY was tried with files made by the tests after PuTTY's settings, not with ones from PuTTY itself, and its reading of the Windows registry is compiled but not tried. Colours, fonts, X11 and other choices of the terminal do not come along. The user name and password for a proxy must be entered again. A session that used a program on this computer as its proxy comes along without it, and is listed; one whose proxy or jump host cannot be used is left out.
+- The synchronisation has been tried with two copies of GeekTerm on one Mac and a folder that imitates iCloud Drive. The real iCloud Drive, OneDrive and Google Drive, and two real computers, have not been tried. The places where the cloud programs have their folders come from their documentation.
+- If the clock of a computer is wrong, an older change can win over a newer one in the synchronisation.
+- A session with a password in the keychain needs that password on every computer. The synchronisation window lists what is missing.
+- Encryption, the first steps and a chosen folder have not been tried on Windows; there they are compiled and checked only.
+- An encrypted database is written more carefully and without a write-ahead log, so saving many sessions at once takes longer.
+- A bug report needs an account on GitHub until the receiver runs. It has been tried only with a simulated GitHub, not at Cloudflare. The warning about addresses and passwords finds the usual, not all.
+- The import of an XML export and of a folder of `.ini` files was written from published examples and tried with files made by the tests, not with ones from a real program. A session that goes through a named firewall or proxy is left out, because the files do not say in the session where it is. Port forwards, scripts, colours and key bindings do not come along, and neither do old algorithms.
+- Import and export have been tried with files in tests and with a simulated core, not through the file dialogs of the real application. The import from PuTTY was tried in the real application on macOS.
 - Automatic reconnection does not happen when a proxy command is used and the first attempt fails, since the command may have been refused a login.
 - PuTTY keys: tested with files made by the tests after PuTTY's documentation, not with files from PuTTY itself. Keys protected with Argon2d must be saved again with Argon2id.
 - On Windows a new key file gets the permissions of its folder. `~/.ssh` is normally private to the user; check this if you save it elsewhere.
 - Putting a key on a server needs a Unix shell there. Network equipment and Windows servers usually store keys in another way.
 - The Windows program has only been started by the build server. The local shell, the SSH agent and the dialogs have not been tried there. Its packages are not signed, so Windows will warn about them.
-- The macOS build is not notarized.
+- The macOS build is not notarized, and neither is the `.pkg`.
+- Copies installed with `.pkg` or `.msi` do not update themselves. The `.msi` does not bring WebView2, and does not notice a copy that was installed with `-setup.exe`.
 - macOS pauses drawing in windows that are fully covered; the terminal catches up when it becomes visible.
 - 1Password, Bitwarden, KeePassXC and Vault have been tried with simulated command line programs only, never with a real account or database.
 - When GeekTerm unlocks Bitwarden, a `bw` session that was open in another terminal is locked, and the other way round. This is how `bw` works. GeekTerm then asks again.
@@ -16,15 +25,24 @@
 - KeePassXC entries are found by their path, so a reference stops working when the entry is moved or renamed, and entries with `/` in the name cannot be used. YubiKey is not supported.
 - Vault references must be typed, and only `https` servers with a key/value engine are supported.
 - Windows Credential Manager holds at most 2,560 bytes per entry; a longer password fails there.
-- Replacing a file on a server writes straight into it, so an interrupted upload leaves it incomplete until it goes on.
-- A stopped SFTP transfer can go on for as long as GeekTerm runs, not after a restart. The part of a download that has come is called `.part` until then; it is removed when the transfer is cleared or GeekTerm quits, but stays if GeekTerm is killed. Until then empty files and folders hold the names of what has not come yet. An upload that is stopped and never goes on leaves its first part on the server. SCP and transfers through the terminal start over.
+- A file that is replaced over SFTP is written beside the old one first, which needs room for both. The new one does not take over access lists, extra attributes or other hard links. Through a symbolic link, for a file of another owner, in a folder that may not be written, or on a server without `posix-rename@openssh.com`, it is written straight into the file, so an interrupted upload leaves it incomplete until it goes on. SCP always does that.
+- If an SFTP upload loses its connection and never goes on, its unfinished file is removed when you clear the transfer, when GeekTerm quits, or the next time the file panel is opened in the same session with the same user and server. It stays if GeekTerm is killed, if the session is never used again, or if GeekTerm cannot see that the file is still its own part: the file on your computer has been changed, moved or deleted, or the one on the server is another one now. Folders that the upload made stay too, as they do when it is cancelled. The files are named `.geekterm-…` when they were to replace another.
+- In a terminal with a fixed width wider than its pane, only typing makes it follow the cursor sideways.
+- A stopped SFTP transfer can go on for as long as GeekTerm runs, not after a restart. The part of a download that has come is called `.part` until then; it is removed when the transfer is cleared or GeekTerm quits, but stays if GeekTerm is killed. Until then empty files and folders hold the names of what has not come yet. SCP and transfers through the terminal start over.
 - Before a transfer goes on, GeekTerm compares size and time for a download, and also 32 samples of the file for an upload, among them the beginning and the end. A change between the samples is not noticed, so compare a checksum after moving firmware. If the file on the server is another one now, the transfer stops instead of replacing it.
 - The lock hides windows and refuses typing. It encrypts nothing, and whoever can use your account on the computer can remove it with `--forget-lock`. Dialogs of the operating system that were open before, such as the one for choosing a file, are not hidden. The time without use is checked every two seconds, so the windows can be seen for a moment when the computer wakes up.
 - When GeekTerm locks while a command of several lines is being sent, the rest is not sent. GeekTerm says so after it is opened.
+- Tabs, terminals and sessions cannot be dragged with a finger on a touch screen, as the finger scrolls. Use the menus.
+- A terminal cannot move to another window while it is connecting or asks something. Selected text, a search and undo do not come along, and a history of more than about 5 million characters loses its oldest lines.
+- A tab is moved to another window as a tab of its own. Place it beside another terminal afterwards.
+- A window dragged out near the bottom of the screen is moved up by macOS, so that it fits.
+- Dragging to snap in place has been tried in WebKit and Chromium on macOS, not on Windows or macOS 13.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
-- SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
+- SCP moves up to 50 files at a time, whose names you must know: it cannot list a folder or move one. It replaces files on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
 - Files through the terminal have been tried with `sz`, `rz`, C-Kermit and G-Kermit in containers, but not with equipment or a serial line.
-- A server may hang up after a few SSH keys. GeekTerm then connects once more without the keys of the agent, so a key far down in a full agent is not found by itself: choose it in the session or its folder.
+- A server may hang up after a few SSH keys. GeekTerm then connects once more with the next ones, and after that without keys. A key far down in a very full agent may therefore not be found by itself: name it in `~/.ssh/config`, or choose it in the session or its folder. Each such connection shows in the log of the server.
+- From `~/.ssh/config` only the choice of keys is used at login; the rest comes along when you import it. `Match` other than `all` is not followed, and neither is `/etc/ssh/ssh_config`.
+- When a password is chosen in a credential profile that has no key, your usual keys are offered first. Set `PubkeyAuthentication no` for the host in `~/.ssh/config` to avoid it.
 - Xmodem does not send the length of a file, so up to 127 (1K: 1,023) extra characters can follow it. Zmodem does not number its packets; a line that loses whole packets can damage a file without either end seeing it, so compare a checksum after moving firmware. A size that the sender gives is shown but not enforced, so a hostile sender can fill the disk while an accepted transfer runs.
 - Kermit sends one packet at a time, so it is slow over a long distance. It does not go on with a file that was cut short, does not control a Kermit server, and does not notice by itself that the other end has started. Dates of files are taken in the time zone of each end.
 - A Kermit at the other end that does not understand attributes must be told itself that a file is not text (`SET FILE TYPE BINARY`), or it may change it.
@@ -37,10 +55,12 @@
 - A paste that waits for the prompt drops the rest if none comes within 30 seconds; it says so in the terminal.
 - Anti-idle can miss an unusual password prompt, and then sends its text there.
 - Text before each log line is also put before lines that a full-screen program redraws.
+- Telnet over TLS has not been tried with equipment. GeekTerm cannot show a certificate of its own, and does not ask whether a certificate has been withdrawn. A certificate with a new key gives the warning of a changed key also when the maker or your company has signed it, and the old key must then be forgotten first. STARTTLS inside Telnet is not supported.
 - Telnet and raw TCP are not encrypted. An automatic login over them can be read on the network.
 - The steps of an automatic login stop if the equipment keeps writing, such as log messages without a pause. They have been tried with simulated equipment only.
 - On Windows the answers to `--help` and mistakes on the command line are shown in a message box, and opening from the command line has not been tried there.
 - Reading configurations has been tried with simulated equipment only. On NX-OS and Aruba there is no fixed last line, so a configuration that is cut off in the middle can be saved. See [CONFIGURATIONS.md](CONFIGURATIONS.md) for changes that cannot be seen.
+- Sending configurations has been tried with simulated equipment and FRRouting only. An answer that GeekTerm does not know as a refusal is shown under What the equipment answered, and the rest is sent.
 - Saved configurations can only be opened with the key in the keychain of the computer that saved them, also from a backup of the database.
 - Scheduled reading needs GeekTerm to be open and not locked. There is no service in the background.
 - Equipment that needs `enable` or another step after the login can only be read by the clock if automatic login of the session does that step.
@@ -48,13 +68,24 @@
 - After Xmodem and Ymodem, GeekTerm may say that the end was not confirmed although the file is whole. `rz` sometimes leaves before its last answer arrives.
 - A scheduled reading tries again only what did not answer before the login, up to five times. What fails in another way waits for the next time. The new attempts are forgotten when GeekTerm is closed, locked, or the reading is stopped; what was found out until then is kept.
 - NetBox: a session is matched by the address of the device in NetBox, so if the server gets another name, its devices are listed as new. A name in the filter that NetBox does not know is ignored by NetBox, which then gives more than expected. Only the primary address is used, and at most 20,000 devices. Nothing is fetched by the clock.
+- LibreNMS: the filter is not the one of LibreNMS, which knows only one condition at a time and gives everything for a word it does not know. GeekTerm asks for one part and picks the rest itself. All devices come in one answer, at most 20,000. A user of LibreNMS that may see no devices gets an empty list and no error, so GeekTerm says that both can be the reason.
+- GNS3: the consoles of a closed project are not known, so its nodes are left out until it is open. A console that only listens on the server itself cannot be reached and is left out. Graphical consoles (VNC, SPICE) and web consoles are left out in all three.
+- EVE-NG: a user can be logged in at one place only, so fetching logs the same user out of its page in the browser. Make a user for GeekTerm. A node has a console only while it runs, and its port can change, so fetch again after a restart of the lab. At most 500 labs. Tried with an imitated server only.
+- Cisco Modeling Labs: a console is opened with a command on the SSH server of the lab, on port 22, and is left with Ctrl-]. Two nodes with the same name in labs with the same name cannot be told apart and are left out. Tried with an imitated server only.
+- Equipment profiles are written from the vendors' documentation and have not been tried with real equipment. FortiOS and RouterOS have no command that turns the pauses off for one login only, so it is not offered there. On ASA it waits until after `enable`, and on Junos it is not sent in the shell that root starts in. It is given up if you write a command first.
+- A key that runs a script finds it by its name. If the script gets another name, the key says that it is missing.
+- GeekTerm can replace itself only where the user may change its folder: on macOS in Applications, on Windows when it is installed for one user. Installed for all users on Windows, from 0.10.0 on, it runs the new installer and Windows asks for an administrator. Otherwise it tells about the new version and opens its page. On Windows the exchange is tried on GitHub's computers for each change, with a program in a folder of its own; an update of an installed one, and the list of installed programs, has not been tried by hand. If GeekTerm is stopped by force while a new version waits, a folder named `wails-update-…` is left beside it until GeekTerm has been opened a day later. The old version comes back if the new one cannot be put in place or started, but not if the new one fails later.
+- Network tools work from this computer, not through jump hosts or proxies, unless you choose the SSH connection of a terminal. Then ping and traceroute are commands on the server, so it must have the programs, let you run commands and allow one more session; switches and routers mostly do not, and there you type `ping` in the terminal. "Until I stop it" is at most 3600 packets there. For ports, the server says why a port did not answer, and some only say that it failed; at most 100 ports at a time, and DNS only over TCP and from a server that you write. Ping and traceroute look as the operating system writes them. On Windows a ping that is stopped shows no summary. A DNS lookup without a server of its own asks as the computer does, so the `hosts` file and the search domains count, and CNAME shows the end of a chain. macOS sends at most 8184 bytes in a ping unless its setting is changed. The port check covers TCP only.
 - An SSH key in the agent on Windows can be chosen, but has not been tried there. A key that was chosen for a session is not shown by name if the agent is not running, only by its fingerprint.
 - A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.
+- There are no messages in the notification centre. macOS refuses them from a program that Apple has not signed for, so the icon shows a number instead.
+- The number on the icon does not come while GeekTerm is the program in front, also when the computer is locked.
 - Screen readers are not told how many rows the session list has.
 - SSH has no compression, GSSAPI, FIDO2 or smart card support.
-- Serial lines have no flow control, neither RTS/CTS nor XON/XOFF, because the library has none. They have not been tried with real hardware.
+- Serial lines have not been tried with real hardware. The library has no flow control, so GeekTerm sets RTS/CTS and XON/XOFF itself, through the port that the library has opened; a new version of the library must be checked for that (a test does).
+- A character that the chosen character set does not have is sent as a question mark. That also counts for a password that is typed in the terminal. ISO 2022 and national replacement sets are missing.
 - Proxies cannot use Kerberos or NTLM login, and GeekTerm does not read the proxy settings of the operating system.
 - When the user name of a session is stored as a reference, GeekTerm connects twice: once to check the host key and once to log in. A proxy command therefore runs twice.
 - On Windows a proxy command is stopped when the session ends, but programs that it started itself may keep running.

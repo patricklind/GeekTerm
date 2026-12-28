@@ -2,33 +2,65 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.1.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it.
+**Status: early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
+
+![Two terminals below each other in one tab, with the session list on the left](docs/pictures/terminals.png)
+
+## Download
+
+**[Download the newest version](https://github.com/patricklind/GeekTerm/releases/latest)** and choose the file for your computer in the table there:
+
+| Computer | File that ends with |
+|---|---|
+| Mac with macOS 13 or later, Apple silicon or Intel | `.dmg` |
+| Windows 10 (1809) or later, Intel/AMD or ARM | `-setup.exe` |
+| Computers managed by an IT department | `.pkg` for Mac, `-x64.msi` for Intel/AMD, `-arm64.msi` for ARM |
+
+They are not notarized by Apple or signed for Windows yet, so both systems show a warning the first time. All versions are on the [releases page](https://github.com/patricklind/GeekTerm/releases); the installers are under **Assets** at the bottom of each.
 
 ## What works
 
 - SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
-- Telnet and raw TCP, off until you allow them for a session
+- Telnet over TLS; Telnet and raw TCP without encryption are off until you allow them for a session
 - SOCKS and HTTP proxies, also saved with a name, or a proxy command
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
-- Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
-- Import from OpenSSH and CSV, and export and import of sessions
+- Tabs and terminals that you drag and snap in place, or move to another window without losing the connection, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
+- Import from OpenSSH, PuTTY, CSV and terminal programs that keep sessions as XML or in a folder of `.ini` files, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
+- Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal, from this computer or from the server you are logged in to
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
 - Saved configurations of network equipment, encrypted, with comparison and search, also read by the clock, which tries again when something does not answer ([guide](docs/CONFIGURATIONS.md))
-- Named layouts that open many terminals together, a list of the open ones, your own keys, and a scratchpad
+- Changes sent to equipment: you see every line first, and what became different afterwards ([guide](docs/CONFIGURATIONS.md#sending-a-change))
+- Named layouts that open many terminals together, a list of the open ones, your own keys, also per session or folder, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
-- Sessions made from the equipment in NetBox, which is only read
+- Sessions made from the equipment in NetBox or LibreNMS, which is only read
+- Consoles of GNS3, EVE-NG and Cisco Modeling Labs as sessions
+- Profiles for 13 kinds of network equipment: ready commands, colours, and output without pauses
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder
+- Updates itself, if you turn it on, with signed versions only
+- The same sessions on several computers through your own iCloud Drive, OneDrive or Google Drive, encrypted, and encryption of the data on the computer ([guide](docs/YOUR-DATA.md)); not tried with the real cloud programs yet
 - A lock that hides everything until your password is typed
 
-It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. The interface is drawn by the operating system's web view, from files inside the application.
+It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it, and sends a [bug report](docs/BUG-REPORTS.md) only when you write one. The interface is drawn by the operating system's web view, from files inside the application.
+
+## Pictures
+
+The equipment, names and addresses in the pictures are made up.
+
+| Files beside the terminal | What changed in a configuration |
+|---|---|
+| ![The file panel with a download that is running](docs/pictures/files.png) | ![Two versions of a configuration compared, with added and removed lines](docs/pictures/configurations.png) |
+
+| Network tools, here in the light theme |
+|---|
+| ![A check of four ports beside the terminal](docs/pictures/network-tools.png) |
 
 ## Command line
 
@@ -46,6 +78,7 @@ You need Go 1.27+, Node 26+ and, on macOS, the Xcode command line tools.
 make deps
 make app      # build/GeekTerm.app for Apple silicon and Intel
 make dmg      # disk image
+make pkg      # disk image, and a package for managed Macs
 make windows  # build/windows/<arch>/GeekTerm.exe, from any system
 make test
 make lab      # tests against real servers in local Docker containers
@@ -53,11 +86,11 @@ make scan     # known vulnerabilities
 make sbom     # lists of components (CycloneDX)
 ```
 
-The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. It is not signed either.
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with the packages and their SHA-256 checksums and component lists. The draft stays private until someone publishes it.
+Set `Version` in `internal/app/services.go` and give the version a section in `CHANGELOG.md`. When that comes to `main` and all tests pass, GitHub Actions makes the tag and the release. See [RELEASING.md](docs/RELEASING.md).
 
 ## 1Password
 
@@ -77,7 +110,7 @@ Bitwarden and KeePassXC entries can be found and picked under **File > Credentia
 
 ## Documentation
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY-ARCHITECTURE.md) · [Status](docs/PROJECT-STATUS.md) · [Tracker](docs/IMPLEMENTATION-TRACKER.md) · [Tests](docs/TEST-STRATEGY.md) · [Known issues](docs/KNOWN-ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md)
+[Your data](docs/YOUR-DATA.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY-ARCHITECTURE.md) · [Status](docs/PROJECT-STATUS.md) · [Tracker](docs/IMPLEMENTATION-TRACKER.md) · [Tests](docs/TEST-STRATEGY.md) · [Known issues](docs/KNOWN-ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md)
 
 Apache License 2.0.
 # GeekTerm

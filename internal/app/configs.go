@@ -14,9 +14,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// ConfigService saves the configurations of equipment and compares them. It
-// only reads from the equipment.
-type ConfigService struct{ c *Core }
+// ConfigService saves the configurations of equipment and compares them. Only
+// Send changes something on the equipment.
+type ConfigService struct {
+	c    *Core
+	told func(Change) // instead of the event, in tests
+}
 
 func NewConfigService(c *Core) *ConfigService { return &ConfigService{c: c} }
 
@@ -24,12 +27,13 @@ func NewConfigService(c *Core) *ConfigService { return &ConfigService{c: c} }
 type ConfigKind struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	configs.Profile
 }
 
 func (s *ConfigService) Kinds() []ConfigKind {
 	var out []ConfigKind
 	for _, k := range configs.Kinds {
-		out = append(out, ConfigKind{k.ID, k.Name})
+		out = append(out, ConfigKind{k.ID, k.Name, configs.ProfileOf(k.ID)})
 	}
 	return out
 }
@@ -54,10 +58,19 @@ func (s *ConfigService) Take(terms []string) map[string]string {
 }
 
 func (s *ConfigService) take(tap *terminal.Tap, print func(string)) error {
-	v := configs.Version{Device: tap.Session, Name: tap.Name, Host: tap.Host}
+	_, state, err := s.read(tap)
+	if err == nil {
+		print(state)
+	}
+	return err
+}
+
+// deviceOf is what the versions of the equipment in a terminal are kept under.
+func deviceOf(tap *terminal.Tap) (v configs.Version, err error) {
+	v = configs.Version{Device: tap.Session, Name: tap.Name, Host: tap.Host}
 	if v.Device == "" {
 		if tap.Host == "" {
-			return errors.New("the terminal on this computer has no configuration to save")
+			return v, errors.New("the terminal on this computer has no configuration to save")
 		}
 		v.Device = "host:" + strings.ToLower(tap.Host)
 		if tap.Port != 22 { // others may be behind the same address
@@ -65,8 +78,16 @@ func (s *ConfigService) take(tap *terminal.Tap, print func(string)) error {
 			v.Host += fmt.Sprint(" ", tap.Port)
 		}
 	}
+	return v, nil
+}
+
+// read saves the configuration as it is now, and returns the newest version.
+func (s *ConfigService) read(tap *terminal.Tap) (v configs.Version, state string, err error) {
+	if v, err = deviceOf(tap); err != nil {
+		return v, "", err
+	}
 	if err := tap.AtPrompt(); err != nil {
-		return err
+		return v, "", err
 	}
 	tap.Room(configs.MaxText)
 	ctx, id := tap.Context(), tap.Kind
@@ -79,16 +100,18 @@ func (s *ConfigService) take(tap *terminal.Tap, print func(string)) error {
 		text, id, err = configs.Fetch(tap, "", "")
 	}
 	if err != nil {
-		return err
+		return v, "", err
 	}
 	v.Kind = id
-	state, err := s.c.Configs.Save(ctx, v, text)
-	if err != nil {
-		return err
+	if state, err = s.c.Configs.Save(ctx, v, text); err != nil {
+		return v, "", err
 	}
-	print(state)
 	changed("configs")
-	return nil
+	all, err := s.c.Configs.Versions(ctx, v.Device)
+	if err != nil {
+		return v, "", err
+	}
+	return all[0], state, nil
 }
 
 func (s *ConfigService) Stop(runs []string) {

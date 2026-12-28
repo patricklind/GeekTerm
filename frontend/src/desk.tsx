@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { api, message, type KeyMap, type NamedLayout } from "./api";
 import { t } from "./i18n";
-import { keyOf, keyText, layoutSize, mappable, matches } from "./logic";
+import { keyOf, keyText, layoutSize, mappable, matches, type Status } from "./logic";
 import type { State } from "./term";
-import { Icon, Modal, Row } from "./ui";
+import { Icon, Modal, Row, statusText } from "./ui";
 
 // ---- named layouts ----
 export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layout: string, connect: boolean) => void; onClose: () => void }) {
@@ -37,7 +37,7 @@ export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layo
 }
 
 // ---- open terminals ----
-export interface OpenPane { id: string; title: string; detail: string; state: State; again: boolean; waits: boolean }
+export interface OpenPane { id: string; title: string; detail: string; state: State; again: boolean; status: Status }
 export type Act = "connect" | "disconnect" | "close";
 export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPane[]; show: (id: string) => void; act: (a: Act, ids: string[]) => void; onClose: () => void }) {
   const [q, setQ] = useState(""), [only, setOnly] = useState<"" | State>(""), [picked, setPicked] = useState<Set<string>>(new Set());
@@ -46,7 +46,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
   const panes = given.map((p, i) => ({ ...p, title: given.some((x) => x !== p && x.title === p.title) ? `${p.title} (${given.slice(0, i + 1).filter((x) => x.title === p.title).length})` : p.title }));
   const up = (p: OpenPane) => p.state !== "closed" || p.again;
   const names = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
-  const text = (p: OpenPane) => p.waits ? t("Waiting for you") : p.again ? t("Connects again by itself") : names[p.state];
+  const text = (p: OpenPane) => statusText()[p.status];
   const seen = panes.filter((p) => (!only || p.state === only) && matches(q, `${p.title} ${p.detail}`));
   // Only what is in sight is acted on, so a filter never hides what happens.
   const chosen = seen.filter((p) => picked.has(p.id));
@@ -68,7 +68,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
         <select aria-label={t("Status")} value={only} onChange={(e) => setOnly(e.target.value as "" | State)}><option value="">{t("All")}</option>{(["connected", "connecting", "closed"] as const).map((s) => <option key={s} value={s}>{names[s]}</option>)}</select></div>
       <label className="pickall"><input type="checkbox" aria-label={t("Choose all")} disabled={!seen.length} checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(new Set(all ? [] : seen.map((p) => p.id)))} /> {t("Choose all")} · {t("{n} of {m} chosen", { n: chosen.length, m: seen.length })}</label>
       <ul className="list open">{seen.map((p) => <li key={p.id}><input type="checkbox" aria-label={`${p.title}, ${text(p)}`} checked={picked.has(p.id)} onChange={() => flip(p.id)} />
-        <i className={`dot ${p.waits ? "wait" : p.state}`} role="img" aria-label={text(p)} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}{p.again && <small>{t("Connects again by itself")}</small>}</span>
+        <i className={`dot ${p.status}`} role="img" aria-label={text(p)} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}{p.status !== "connected" && <small>{text(p)}</small>}</span>
         <button type="button" aria-label={`${t("Show")}: ${p.title}`} onClick={() => show(p.id)}>{t("Show")}</button></li>)}</ul>
       <div className="acts"><button type="button" disabled={!chosen.some((p) => p.state === "closed")} onClick={() => start("connect")}>{t("Connect")}</button>
         <button type="button" disabled={!chosen.some(up)} onClick={() => start("disconnect")}>{t("Disconnect")}</button>
@@ -79,13 +79,18 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
 
 // ---- keys ----
 export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
-  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
-  ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"], ["lock", "Lock GeekTerm"]];
+  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["network", "Network tools"], ["update", "Look for a new version"], ["report", "Report a bug"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["pane-alone", "Show the terminal alone, or all"], ["pane-left", "Move the terminal left"], ["pane-right", "Move the terminal right"], ["pane-up", "Move the terminal up"], ["pane-down", "Move the terminal down"], ["pane-tab", "Move the terminal to a tab of its own"], ["pane-window", "Move the terminal to a window of its own"], ["wider", "Make the terminal wider"], ["narrower", "Make the terminal narrower"], ["taller", "Make the terminal taller"], ["shorter", "Make the terminal shorter"], ["arrange-grid", "Arrange the terminals as a grid"], ["arrange-row", "Arrange the terminals side by side"], ["arrange-col", "Arrange the terminals on top of each other"], ["undo-move", "Undo the move of a terminal"], ["panel-side", "Move the panel to the other side"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"], ["tab-left", "Move tab left"], ["tab-right", "Move tab right"],
+  ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"], ["lock", "Lock GeekTerm"], ["data", "Data on this computer"], ["sync", "Synchronise with other computers"], ["welcome", "First steps"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 
-export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose: () => void }) {
-  const [list, setList] = useState(initial);
-  const up = (i: number, p: Partial<KeyMap>) => setList(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
+/** What the key of a session or folder can do besides. */
+export const SCRIPT = "run-script", USUAL = "as-usual";
+
+/** The list of keys, of the program or of a session or folder (own). */
+export function KeyList({ list, set, own }: { list: KeyMap[]; set: (l: KeyMap[]) => void; own?: boolean }) {
+  const [scripts, setScripts] = useState<string[]>([]);
+  useEffect(() => { api.scripts().then((l) => setScripts(l.map((x) => x.name)), () => {}); }, []);
+  const up = (i: number, p: Partial<KeyMap>) => set(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const press = (e: React.KeyboardEvent<HTMLInputElement>, i: number) => {
     const key = keyOf(e.nativeEvent);
     // Tab and Escape keep their use in the dialog.
@@ -94,16 +99,24 @@ export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose
     up(i, { key });
   };
   const twice = (k: string) => k !== "" && list.filter((x) => x.key === k).length > 1;
+  return <>
+    <ul className="list rules">{list.map((x, i) => <li key={i}>
+      <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
+      <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value, ...((e.target.value === SCRIPT) !== (x.menu === SCRIPT) && { text: "" }) })}><option value="">{t("Send text")}</option><option value={SCRIPT}>{t("Run a script")}</option>{own && <option value={USUAL}>{t("As usual")}</option>}{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
+      {x.menu === SCRIPT ? <select className="wide" required aria-label={t("Script")} value={x.text} onChange={(e) => up(i, { text: e.target.value })}><option value="">{t("Select…")}</option>{x.text && !scripts.includes(x.text) && <option value={x.text}>{x.text} ({t("missing")})</option>}{scripts.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        : x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
+      <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => set(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
+    <button type="button" onClick={() => set([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
+    <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
+  </>;
+}
+
+export function MappingDialog({ initial, onClose }: { initial: KeyMap[]; onClose: () => void }) {
+  const [list, setList] = useState(initial);
   return (
     <Modal title={t("Keys")} wide guard onClose={onClose} onSubmit={async () => { await api.saveKeys(list, initial); onClose(); }}>
-      <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")}</p>
-      <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
-      <ul className="list rules">{list.map((x, i) => <li key={i}>
-        <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
-        <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value })}><option value="">{t("Send text")}</option>{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
-        {x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
-        <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => setList(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
-      <button type="button" onClick={() => setList([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
+      <p className="note">{t("Make a key in the terminal send a text or choose something in the menu. Click the first field and press the keys. Shortcuts that are already in the menu are taken first.")} {t("A session or folder can have keys of its own, which go before these.")}</p>
+      <KeyList list={list} set={setList} />
     </Modal>
   );
 }

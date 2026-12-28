@@ -9,25 +9,27 @@ import type { Span } from "./match";
 const LIMIT = 1000;
 let worker: Worker | null = null;
 let rules: Highlight[] = [];
+let kinds: Record<string, Highlight[]> = {}; // more, for each kind of equipment
 let next = 0;
 let slow = () => {};
 const waiting = new Map<number, { done: (s: Span[][] | null) => void; timer: number }>();
 
 export const onSlowRule = (f: () => void) => { slow = f; };
-export function setRules(p: { highlight: boolean; highlights: Highlight[] }) {
-  const list = p.highlight ? p.highlights : [];
-  if (JSON.stringify(list) === JSON.stringify(rules)) return;
+export function setRules(list: Highlight[], more: Record<string, Highlight[]>) {
+  if (JSON.stringify([list, more]) === JSON.stringify([rules, kinds])) return;
   rules = list;
-  if (rules.length) worker?.postMessage({ id: 0, rules });
+  kinds = more;
+  if (rules.length || Object.keys(kinds).length) worker?.postMessage({ id: 0, rules, kinds });
   else stop();
 }
+const any = (kind: string) => rules.length > 0 || !!kinds[kind]?.length;
 function stop() {
   worker?.terminate();
   worker = null;
   for (const w of waiting.values()) { clearTimeout(w.timer); w.done(null); }
   waiting.clear();
 }
-function ask(lines: string[]): Promise<Span[][] | null> {
+function ask(lines: string[], kind: string): Promise<Span[][] | null> {
   if (!worker) {
     worker = new Worker(new URL("./match.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (e: MessageEvent<{ id: number; found: Span[][] }>) => {
@@ -38,15 +40,16 @@ function ask(lines: string[]): Promise<Span[][] | null> {
       if (w) { clearTimeout(w.timer); w.done(e.data.found); }
     };
     worker.onerror = stop;
-    worker.postMessage({ id: 0, rules });
+    worker.postMessage({ id: 0, rules, kinds });
   }
   const id = ++next;
-  worker.postMessage({ id, lines });
+  worker.postMessage({ id, lines, kind });
   return new Promise((done) => waiting.set(id, { done, timer: window.setTimeout(late, LIMIT, id) }));
 }
 function late(id: number) {
   if (!waiting.has(id)) return;
   rules = [];
+  kinds = {};
   stop();
   slow();
 }
@@ -55,6 +58,8 @@ const MAX_LINE = 2000, MAX_MARKS = 1000;
 interface Line { first: number; last: number; text: string }
 
 export class Highlighter {
+  /** The kind of equipment, which may have rules of its own. */
+  kind = "";
   private theme: ITheme = {};
   private marks: IMarker[] = [];
   private timer = 0;
@@ -71,7 +76,7 @@ export class Highlighter {
   /** Called when the theme or the rules may have changed. */
   refresh(theme: ITheme) {
     this.theme = theme;
-    if (!rules.length) this.clear();
+    if (!any(this.kind)) this.clear();
     this.later();
   }
   dispose() {
@@ -82,7 +87,7 @@ export class Highlighter {
   }
 
   private later() {
-    if (this.gone || !rules.length) return;
+    if (this.gone || !any(this.kind)) return;
     if (this.busy) this.again = true;
     else if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.scan(); }, 80);
   }
@@ -118,7 +123,7 @@ export class Highlighter {
     this.busy = true;
     // Shows how far the text has moved while the worker was looking.
     const at = b.baseY + b.cursorY, pin = this.x.registerMarker(0);
-    const found = await ask(lines.map((l) => l.text));
+    const found = await ask(lines.map((l) => l.text), this.kind);
     this.busy = false;
     if (this.gone) return;
     const moved = pin && pin.line >= 0 ? pin.line - at : null;

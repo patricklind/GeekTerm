@@ -1,0 +1,274 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/nettools"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	netRuns = 8         // at the same time
+	netTime = time.Hour // that a forgotten ping goes on
+)
+
+// NetService runs the network tools. They work from this computer, unless the
+// user has chosen the SSH connection of a terminal. That carries only TCP, so
+// ping and traceroute are programs that are run on the server.
+type NetService struct {
+	c    *Core
+	emit func(NetEvent)
+
+	asks   *nettools.Registries
+	making sync.Mutex // the list of makers is fetched once at a time
+
+	mu     sync.Mutex
+	makers *nettools.Makers
+	live   map[string]netRun
+	closed bool
+}
+
+type netRun struct {
+	stop   context.CancelFunc
+	window uint
+}
+
+// NetAsk is what the window asks for.
+type NetAsk struct {
+	Tool   string `json:"tool"` // ping, trace or ports
+	Host   string `json:"host"`
+	Family string `json:"family"` // 4, 6 or ""
+	Count  int    `json:"count"`
+	Size   int    `json:"size"`
+	Whole  bool   `json:"whole"`
+	Ports  string `json:"ports"`
+	// Through is the terminal whose server does it, or "".
+	Through string `json:"through"`
+}
+
+// NetEvent is one thing that a tool has found.
+type NetEvent struct {
+	ID    string         `json:"id"`
+	Line  string         `json:"line"`
+	Port  *nettools.Port `json:"port"`
+	End   bool           `json:"end"`
+	Error string         `json:"error"`
+}
+
+func NewNetService(c *Core) *NetService {
+	return &NetService{c: c, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
+		if a := application.Get(); a != nil {
+			a.Event.Emit("net", e)
+		}
+	}}
+}
+
+// Start begins a tool and returns when it runs. The window chooses the id, so
+// that it knows it before the first event.
+func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
+	if s.c.Locked() {
+		return errLocked
+	}
+	if id == "" || len(id) > 64 {
+		return errors.New("unknown request")
+	}
+	var ports []int
+	var err error
+	switch ask.Tool {
+	case "ping", "trace":
+	case "ports":
+		if ports, err = nettools.ParsePorts(ask.Ports); err != nil {
+			return err
+		}
+	default:
+		return errors.New("unknown request")
+	}
+	far, err := s.through(ask.Through)
+	if err != nil {
+		return err
+	}
+	window := uint(0)
+	if w, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		window = w.ID()
+	}
+	run, cancel := context.WithTimeout(context.Background(), netTime)
+	s.mu.Lock()
+	if s.closed || s.live[id].stop != nil || len(s.live) >= netRuns {
+		s.mu.Unlock()
+		cancel()
+		return errors.New("too many are running; stop one first")
+	}
+	s.live[id] = netRun{cancel, window}
+	s.mu.Unlock()
+	go func() {
+		err := s.run(run, id, ask, ports, far)
+		cancel()
+		s.mu.Lock()
+		delete(s.live, id)
+		s.mu.Unlock()
+		e := NetEvent{ID: id, End: true}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			e.Error = err.Error()
+		}
+		s.emit(e)
+	}()
+	return nil
+}
+
+// through is nil for this computer.
+func (s *NetService) through(term string) (*ssh.Client, error) {
+	if term == "" {
+		return nil, nil
+	}
+	return s.c.Engine.SSH(term)
+}
+
+// answers asks the server for a sign of life. Any reply is one.
+func answers(cl *ssh.Client) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		got := make(chan error, 1)
+		go func() {
+			_, _, err := cl.SendRequest("keepalive@openssh.com", true, nil)
+			got <- err
+		}()
+		ctx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		select {
+		case err := <-got:
+			return err == nil
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int, far *ssh.Client) error {
+	port := func(p nettools.Port) { s.emit(NetEvent{ID: id, Port: &p}) }
+	line := func(l string) { s.emit(NetEvent{ID: id, Line: l}) }
+	if far != nil && ask.Tool != "ports" {
+		return nettools.Far(ctx, far, ask.Tool, ask.Host, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)
+	}
+	if far != nil {
+		host := strings.Trim(strings.TrimSpace(ask.Host), "[]")
+		if host == "" {
+			return errors.New("write a host name or an address")
+		}
+		s.emit(NetEvent{ID: id, Line: host})
+		return nettools.CheckPortsThrough(ctx, far.DialContext, answers(far), host, ports, port)
+	}
+	a, err := nettools.Resolve(ctx, ask.Host, ask.Family)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.c.Locked() { // while the name was looked up
+		return errLocked
+	}
+	switch ask.Tool {
+	case "ping":
+		return nettools.Ping(ctx, a, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)
+	case "trace":
+		return nettools.Trace(ctx, a, line)
+	}
+	s.emit(NetEvent{ID: id, Line: a.String()})
+	return nettools.CheckPorts(ctx, a, ports, port)
+}
+
+// Stop ends one. That it has ended comes as an event.
+func (s *NetService) Stop(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.live[id]; r.stop != nil {
+		r.stop()
+	}
+}
+
+// WindowClosed ends what a window has started. Its page gets no time to do so.
+func (s *NetService) WindowClosed(window uint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.live {
+		if r.window == window {
+			r.stop()
+		}
+	}
+}
+
+// Close ends all, and waits a moment for the programs to go.
+func (s *NetService) Close() {
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		s.mu.Lock()
+		s.closed = true
+		n := len(s.live)
+		for _, r := range s.live {
+			r.stop()
+		}
+		s.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+}
+
+func (s *NetService) Lookup(ctx context.Context, name, kind, server, through string) ([]nettools.Record, error) {
+	if s.c.Locked() {
+		return nil, errLocked
+	}
+	far, err := s.through(through)
+	if err != nil {
+		return nil, err
+	}
+	var dial nettools.Dial
+	if far != nil {
+		dial = far.DialContext
+	}
+	return nettools.Lookup(ctx, dial, name, kind, server)
+}
+
+func (s *NetService) Subnet(text string, split int) (*nettools.Subnet, error) {
+	return nettools.Calculate(text, split)
+}
+
+// list is made late, as the folder is not known from the start.
+func (s *NetService) list() *nettools.Makers {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.makers == nil {
+		s.makers = nettools.NewMakers(s.c.Dir)
+	}
+	return s.makers
+}
+
+// Owner tells who an address, an AS number or a MAC address belongs to. A public
+// address or number is sent to the internet registry that has it.
+func (s *NetService) Owner(ctx context.Context, text string) (*nettools.Owner, error) {
+	if s.c.Locked() {
+		return nil, errLocked
+	}
+	return s.asks.Owner(ctx, text, s.list())
+}
+
+// Makers is the day the list of makers was fetched, or "".
+func (s *NetService) Makers() string { return s.list().Fetched() }
+
+// FetchMakers gets the list of makers from IEEE. Nothing is sent but the request.
+func (s *NetService) FetchMakers(ctx context.Context) (string, error) {
+	if s.c.Locked() {
+		return "", errLocked
+	}
+	if !s.making.TryLock() {
+		return "", errors.New("the list is being fetched already")
+	}
+	defer s.making.Unlock()
+	if err := s.list().Fetch(ctx); err != nil {
+		return "", err
+	}
+	return s.list().Fetched(), nil
+}

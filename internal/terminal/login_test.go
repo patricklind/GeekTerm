@@ -229,8 +229,149 @@ func TestLoginStepTimeout(t *testing.T) {
 	x.mu.Lock()
 	x.promptWait, x.auto = 100*time.Millisecond, &auto{ctx: c, cancel: stop, on: true}
 	x.mu.Unlock()
-	x.login([]sessions.LoginStep{{Wait: "never", Send: "text", Text: "x"}})
+	x.login([]sessions.LoginStep{{Wait: "never", Send: "text", Text: "x"}}, false)
 	if x.loginDoubt() || d.text() != "" {
 		t.Error("it went on")
 	}
+}
+
+func pagerSession(t *testing.T, e *Engine, port int, steps ...sessions.LoginStep) *sessions.Session {
+	s := session(t, e, port, steps...)
+	yes, kind := true, "ios"
+	s.Settings.NoPager, s.Settings.DeviceKind = &yes, &kind
+	s.Settings.Maps = []sessions.Key{{Key: "F1", Text: "x"}}
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestNoPager(t *testing.T) {
+	port, got := switchd(t, func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "Welcome #\r\n\r\nUsername: ")
+		line()
+		fmt.Fprint(c, "\r\nsw1>")
+		line()
+		fmt.Fprint(c, "\r\nsw1>")
+		line()
+	})
+	e, _ := setup(t, 0)
+	c, done := e.start(pagerSession(t, e, port, sessions.LoginStep{Wait: "username:", Send: "text", Text: `bo\r`}).ID)
+	look := c.until(t, "look", func(ev event) bool { return ev.Type == "look" })
+	if look.Kind != "ios" || len(look.Keys) != 1 || look.Keys[0].Key != "F1" {
+		t.Errorf("%+v", look)
+	}
+	sent(t, got, "bo\r", "terminal length 0\r")
+	select {
+	case g := <-got:
+		t.Errorf("%q was sent too", g)
+	case <-time.After(settled + 300*time.Millisecond):
+	}
+	c.cancel()
+	<-done
+}
+
+// Nothing is sent to a question, or when the user has begun.
+func TestNoPagerWaits(t *testing.T) {
+	port, got := switchd(t, func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "Password: ")
+		line()
+		fmt.Fprint(c, "\r\nsw1>")
+		line()
+	})
+	e, _ := setup(t, 0)
+	c, done := e.start(pagerSession(t, e, port).ID)
+	c.until(t, "connection", func(ev event) bool { return ev.State == "connected" })
+	time.Sleep(settled + 300*time.Millisecond)
+	select {
+	case g := <-got:
+		t.Fatalf("%q was sent to the question", g)
+	default:
+	}
+	c.in <- append([]byte{frameData}, "pw\r"...)
+	sent(t, got, "pw\r", "terminal length 0\r")
+	c.cancel()
+	<-done
+
+	port, got = switchd(t, func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "sw1>")
+		line()
+		fmt.Fprint(c, "\r\nsw1>")
+		line()
+	})
+	c, done = e.start(pagerSession(t, e, port).ID)
+	c.until(t, "connection", func(ev event) bool { return ev.State == "connected" })
+	time.Sleep(200 * time.Millisecond)
+	c.in <- append([]byte{frameData}, "en\r"...)
+	sent(t, got, "en\r")
+	select {
+	case g := <-got:
+		t.Errorf("%q was sent after the user began", g)
+	case <-time.After(settled + 300*time.Millisecond):
+	}
+	c.cancel()
+	<-done
+	if strings.Contains(c.raw.String()+c.screen.String(), "stopped") {
+		t.Error("the user was told of nothing")
+	}
+}
+
+func TestReady(t *testing.T) {
+	for line, want := range map[string]bool{
+		"sw1>": true, "sw1#": true, "RP/0/RP0/CPU0:r1#": true, "(ctl) #": true, "sw1(config)#": true,
+		"Username>": false, "login>": false, "Response>": false, "Enter your choice>": false, "<--- More --->": false, "[Type ^D to end input]": false, "me@host$": false, "": false,
+	} {
+		if ready("ios", line) != want {
+			t.Error(line)
+		}
+	}
+}
+
+func TestByHand(t *testing.T) {
+	for _, x := range []struct {
+		line, typed string
+		want        bool
+	}{
+		{"Username: ", "b", true}, {"Username: b", "o\r", true}, {"Password: ", "\r", true}, {"", "\r", true}, {"sw1>", "\r", true},
+		{"", "conf t\r", false}, {"sw1>", "s", false}, {"sw1>sh", "ow\r", false}, {"Password: ", "x\rconf t\r", false}, {"%LINK-3-UPDOWN: x", "s", false},
+	} {
+		if a := (&auto{seen: []byte("banner\r\n" + x.line)}); a.byHand("ios", []byte(x.typed)) != x.want {
+			t.Errorf("%+v", x)
+		}
+	}
+	a := &auto{seen: []byte("Password: ")}
+	if !a.byHand("ios", []byte("pw\r")) || a.byHand("ios", []byte("conf t\r")) {
+		t.Error("what comes after the answer was taken for a part of it")
+	}
+	a = &auto{seen: []byte("fw1> ")}
+	if !a.byHand("asa", []byte("enable\r")) || a.byHand("asa", []byte("conf t\r")) {
+		t.Error("enable on ASA")
+	}
+	if ready("asa", "fw1>") || !ready("asa", "fw1#") || ready("junos", "root@r1%") || !ready("junos", "root@r1>") {
+		t.Error("where the command is taken")
+	}
+}
+
+// A shell on this computer is no equipment, whatever its folder says.
+func TestNoPagerLocal(t *testing.T) {
+	e, _ := setup(t, 0)
+	s := &sessions.Session{Name: "shell", Protocol: sessions.ProtocolLocal}
+	yes, kind := true, "ios"
+	s.Settings.NoPager, s.Settings.DeviceKind = &yes, &kind
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	c.until(t, "connection", func(ev event) bool { return ev.State == "connected" })
+	e.mu.Lock()
+	for x := range e.live {
+		x.mu.Lock()
+		if x.auto != nil {
+			t.Error("something would be typed")
+		}
+		x.mu.Unlock()
+	}
+	e.mu.Unlock()
+	c.cancel()
+	<-done
 }

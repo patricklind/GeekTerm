@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,28 +26,13 @@ type localConn struct {
 	closed sync.Once
 }
 
-// Local starts PowerShell on a pseudo console.
-func Local(term string, cols, rows int) (Conn, error) {
-	shell, err := localShell()
+// Local starts a shell on a pseudo console: a chosen one, or PowerShell for "".
+func Local(id, term string, cols, rows int) (Conn, error) {
+	shell, err := shellFor(id)
 	if err != nil {
 		return nil, err
 	}
 	return startConsole(shell, term, cols, rows)
-}
-
-// localShell returns an absolute path, so a program with the same name in the
-// current folder or early in PATH is never started instead.
-func localShell() (string, error) {
-	sys, err := windows.GetSystemDirectory()
-	if err != nil {
-		return "", err
-	}
-	for _, p := range []string{`WindowsPowerShell\v1.0\powershell.exe`, "cmd.exe"} {
-		if p = filepath.Join(sys, p); fileExists(p) {
-			return p, nil
-		}
-	}
-	return "", fmt.Errorf("no shell found in %s", sys)
 }
 
 func fileExists(p string) bool {
@@ -56,7 +40,7 @@ func fileExists(p string) bool {
 	return err == nil && !st.IsDir()
 }
 
-func startConsole(shell, term string, cols, rows int) (_ Conn, err error) {
+func startConsole(shell Shell, term string, cols, rows int) (_ Conn, err error) {
 	var consoleIn, in, out, consoleOut windows.Handle
 	if err := windows.CreatePipe(&consoleIn, &in, nil, 0); err != nil {
 		return nil, fmt.Errorf("create pipe: %w", err)
@@ -82,7 +66,7 @@ func startConsole(shell, term string, cols, rows int) (_ Conn, err error) {
 	if err != nil {
 		close(c.done)
 		c.Close()
-		return nil, fmt.Errorf("start %s: %w", shell, err)
+		return nil, fmt.Errorf("start %s: %w", shell.path, err)
 	}
 	go func() {
 		windows.WaitForSingleObject(proc, windows.INFINITE)
@@ -95,7 +79,7 @@ func startConsole(shell, term string, cols, rows int) (_ Conn, err error) {
 	return c, nil
 }
 
-func spawn(shell, term string, console windows.Handle) (windows.Handle, error) {
+func spawn(shell Shell, term string, console windows.Handle) (windows.Handle, error) {
 	attrs, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
 		return 0, err
@@ -111,11 +95,11 @@ func spawn(shell, term string, console windows.Handle) (windows.Handle, error) {
 	// Empty standard handles, or the shell would write to ours if we have any.
 	si.Flags = windows.STARTF_USESTDHANDLES
 
-	app, err := windows.UTF16PtrFromString(shell)
+	app, err := windows.UTF16PtrFromString(shell.path)
 	if err != nil {
 		return 0, err
 	}
-	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{shell}))
+	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(shell.args))
 	if err != nil {
 		return 0, err
 	}

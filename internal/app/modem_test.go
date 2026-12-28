@@ -55,7 +55,7 @@ func TestModem(t *testing.T) {
 	defer cancel()
 	image := make([]byte, 300_000)
 	rand.New(rand.NewSource(1)).Read(image)
-	dir, got := t.TempDir(), make(chan string, 20)
+	dir, got, sent := t.TempDir(), make(chan string, 20), make(chan error, 20)
 	nothing := func(string, int64, int64) {}
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -93,6 +93,7 @@ func TestModem(t *testing.T) {
 			switch how {
 			case "sz":
 				err = modem.Send(s, p, []modem.File{{Name: "/flash/ios.bin", Size: int64(len(image)), Time: time.Unix(5000, 0), Body: bytes.NewReader(image)}}, nothing)
+				sent <- err
 			case "rz":
 				err = take(p)
 			case "raw":
@@ -149,6 +150,15 @@ func TestModem(t *testing.T) {
 		}
 	}
 	typed := func(b string) { w.in <- append([]byte{0}, b...) }
+	// The device can answer before the terminal has noted that all is sent.
+	ready := func() {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); s.usable(term) != nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(s.usable(term))
+			}
+		}
+	}
 	until("sw1#")
 
 	// Zmodem is noticed, and the file comes with its name and time.
@@ -156,6 +166,7 @@ func TestModem(t *testing.T) {
 	if call := <-calls; !strings.Contains(call, "receive") {
 		t.Fatal(call)
 	}
+	ready()
 	if err := s.receive(term, modem.Z, "", dir); err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +186,7 @@ func TestModem(t *testing.T) {
 	path := filepath.Join(dir, "ios.bin")
 	typed("rz ymodem\r")
 	time.Sleep(50 * time.Millisecond)
+	ready()
 	if err := s.send(term, modem.Y, []string{path}); err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +197,7 @@ func TestModem(t *testing.T) {
 	until("ended <nil>\r\nsw1#")
 	typed("raw\r")
 	time.Sleep(50 * time.Millisecond)
+	ready()
 	if err := s.send(term, raw, []string{path}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +209,7 @@ func TestModem(t *testing.T) {
 	// Stopped: nothing is left behind, and the terminal works again.
 	typed("sz zmodem\r")
 	<-calls
+	ready()
 	s.receive(term, modem.Z, "", dir)
 	s.mu.Lock()
 	var id string
@@ -211,12 +225,24 @@ func TestModem(t *testing.T) {
 	if list, _ := os.ReadDir(dir); len(list) != 1 {
 		t.Error(list)
 	}
+	for len(sent) > 0 {
+		<-sent
+	}
 	typed("sz zmodem\r")
 	<-calls
+	ready()
 	if err := s.Refuse(term); err != nil {
 		t.Fatal(err)
 	}
-	until("ended the other end cancelled")
+	// Not from the screen: what comes at once is thrown away with the call.
+	select {
+	case err := <-sent:
+		if !errors.Is(err, modem.ErrCancelled) {
+			t.Error(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Error("the other end was not told")
+	}
 }
 
 func TestReadText(t *testing.T) {

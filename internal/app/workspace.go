@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/geekterm/geekterm/internal/terminal"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -16,6 +18,8 @@ import (
 // the layouts; the interface makes and checks them.
 type Workspace struct {
 	c *Core
+	// Windows of the program, which only the desktop part knows.
+	Desk Desk
 
 	mu      sync.Mutex
 	waiting []json.RawMessage // from the last run, for windows still to come
@@ -24,6 +28,27 @@ type Workspace struct {
 	opening sync.Mutex
 	began   bool            // the sessions for the start have been read
 	start   []sessions.Item // those that wait for the window that has them
+	making  sync.Mutex      // held while a window is made, until its parcel is there
+	parcels map[uint]string // terminals that a new window was opened for
+	names   map[uint]string // windows that have loaded, and what they show
+}
+
+// Desk moves and names windows.
+type Desk interface {
+	// New opens a window with its title at a place, or beside another one.
+	New(from uint, at *Spot) uint
+	// Give tells a window about terminals that are on their way to it.
+	Give(to uint, parcel string) error
+	// Under finds the window at a place in another one, or 0, and where that is
+	// on the screen. The size is that of the page in it.
+	Under(from uint, x, y, width, height float64) (uint, Spot)
+	Rename(id uint, name string)
+}
+
+// Spot is a place on the screen.
+type Spot struct {
+	X int `json:"x"`
+	Y int `json:"y"`
 }
 
 type window struct {
@@ -39,15 +64,24 @@ const (
 
 func NewWorkspace(ctx context.Context, c *Core) *Workspace {
 	w := &Workspace{c: c}
+	w.Load(ctx)
+	return w
+}
+
+// EmptyWorkspace is for a core that is not loaded yet; Load must follow.
+func EmptyWorkspace(c *Core) *Workspace { return &Workspace{c: c} }
+
+// Load reads what the last run had.
+func (w *Workspace) Load(ctx context.Context) {
+	c := w.c
 	p, err := NewSystemService(c).Preferences(ctx)
 	if err != nil || p.Restore == "off" {
-		return w
+		return
 	}
 	if v, err := c.DB.Setting(ctx, "workspace"); err == nil && v != "" {
 		_ = json.Unmarshal([]byte(v), &w.waiting) // a damaged one starts empty
 	}
 	w.waiting = w.waiting[:min(len(w.waiting), maxWindows)]
-	return w
 }
 
 // Windows is how many windows the last run had, at least one.
@@ -101,6 +135,10 @@ func (w *Workspace) save(ctx context.Context, id uint, layout json.RawMessage) e
 // Closed forgets a window that was closed. The last one that was open is kept,
 // since closing it is how many people quit.
 func (w *Workspace) Closed(ctx context.Context, id uint, last bool) {
+	w.opening.Lock()
+	delete(w.names, id)
+	delete(w.parcels, id)
+	w.opening.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if last {
@@ -146,6 +184,7 @@ type Beginning struct {
 	Layout   string          `json:"layout"`   // JSON, or "" for an empty window
 	Sessions []sessions.Item `json:"sessions"` // to connect, in the layout or beside it
 	Error    string          `json:"error"`    // of the sessions; the layout is whole
+	Parcel   string          `json:"parcel"`   // terminals that come from another window
 }
 
 // Take returns what the window begins with.
@@ -160,9 +199,16 @@ func (s *WorkspaceService) Take(ctx context.Context) (Beginning, error) {
 // open hands out each session for the start once: to the window that has it
 // among its tabs already, and otherwise to the first one that asks.
 func (w *Workspace) open(ctx context.Context, id uint) Beginning {
+	w.making.Lock()
+	defer w.making.Unlock()
 	w.opening.Lock()
 	defer w.opening.Unlock()
 	o := Beginning{Sessions: []sessions.Item{}}
+	if p := w.parcels[id]; p != "" {
+		delete(w.parcels, id)
+		o.Parcel = p
+		return o
+	}
 	first := !w.began
 	if first {
 		w.began = true
@@ -212,4 +258,116 @@ func (s *WorkspaceService) Save(ctx context.Context, layout string) error {
 		return err
 	}
 	return s.w.save(ctx, id, json.RawMessage(layout))
+}
+
+// Place is a window that terminals can be moved to.
+type Place struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+var errNoWindow = errors.New("the window is not there any more")
+
+// Name tells what the window shows, for its title and for the other windows.
+func (s *WorkspaceService) Name(ctx context.Context, name string) error {
+	id, err := caller(ctx)
+	if err != nil {
+		return err
+	}
+	s.w.name(id, name)
+	return nil
+}
+
+func (w *Workspace) name(id uint, name string) {
+	r := []rune(strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return ' '
+		}
+		return r
+	}, terminal.Printable(name))))
+	name = string(r[:min(len(r), 100)])
+	w.opening.Lock()
+	if w.names == nil {
+		w.names = map[uint]string{}
+	}
+	w.names[id] = name
+	w.opening.Unlock()
+	w.Desk.Rename(id, name)
+}
+
+// Others lists the other windows, in the order they were opened.
+func (s *WorkspaceService) Others(ctx context.Context) ([]Place, error) {
+	id, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.w.others(id), nil
+}
+
+func (w *Workspace) others(id uint) []Place {
+	w.opening.Lock()
+	defer w.opening.Unlock()
+	out := []Place{}
+	for x, n := range w.names {
+		if x != id {
+			out = append(out, Place{x, n})
+		}
+	}
+	slices.SortFunc(out, func(a, b Place) int { return int(a.ID) - int(b.ID) })
+	return out
+}
+
+// Under is what lies under a place that is outside the window that asks.
+type Under struct {
+	Window uint `json:"window"` // or 0
+	Spot   Spot `json:"spot"`
+}
+
+func (s *WorkspaceService) Under(ctx context.Context, x, y, width, height float64) (Under, error) {
+	id, err := caller(ctx)
+	if err != nil {
+		return Under{}, err
+	}
+	to, at := s.w.Desk.Under(id, x, y, width, height)
+	if !slices.ContainsFunc(s.w.others(id), func(p Place) bool { return p.ID == to }) {
+		to = 0 // one that has not loaded cannot take anything
+	}
+	return Under{to, at}, nil
+}
+
+// Give passes terminals on, to a window or to a new one when to is 0. The
+// parcel has the tickets and places of the terminals and is not read here.
+func (s *WorkspaceService) Give(ctx context.Context, to uint, at *Spot, parcel string) error {
+	id, err := caller(ctx)
+	if err != nil {
+		return err
+	}
+	return s.w.give(id, to, at, parcel)
+}
+
+func (w *Workspace) give(from, to uint, at *Spot, parcel string) error {
+	if len(parcel) > maxLayout || !json.Valid([]byte(parcel)) {
+		return errors.New("the layout is not valid")
+	}
+	if w.c.Locked() {
+		return errors.New("GeekTerm is locked")
+	}
+	if to != 0 {
+		if !slices.ContainsFunc(w.others(from), func(p Place) bool { return p.ID == to }) {
+			return errNoWindow
+		}
+		return w.Desk.Give(to, parcel)
+	}
+	// Making it needs the main thread, which may be closing another window and
+	// want opening for that.
+	w.making.Lock()
+	defer w.making.Unlock()
+	id := w.Desk.New(from, at)
+	w.opening.Lock()
+	defer w.opening.Unlock()
+	if w.parcels == nil {
+		w.parcels = map[uint]string{}
+	}
+	w.parcels[id] = parcel
+	return nil
 }

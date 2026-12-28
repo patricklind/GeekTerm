@@ -4,44 +4,78 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch: # how the job "tag" builds a new version
   schedule:
     - cron: "17 5 * * 1" # new vulnerabilities appear without any change here
 permissions:
   contents: read
+# A new push to a pull request replaces the build of the old one. Each commit on
+# main has a build of its own, as it may be the one that makes a new version, and
+# a release must not be cut off half way.
 concurrency:
-  group: build-${{ github.ref }}
-  # A release must not be cut off half way.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: build-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  version:
-    if: startsWith(github.ref, 'refs/tags/v')
+  # What can be told at once, before a mistake reaches main or a tag.
+  check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false } # with the tags
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: false }
+      - name: The version is the same everywhere and can be released
+        run: |
+          v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
+          for f in package.json package-lock.json; do test "$v" = "$(jq -r .version "frontend/$f")"; done
+          DRY_RUN=1 sh packaging/release/tag.sh
       - name: The tag matches the version in the program and the changelog
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
           test "v$v" = "$GITHUB_REF_NAME"
           grep -q "^## $v" CHANGELOG.md
+      - name: Go files are formatted
+        run: |
+          out=$(gofmt -l cmd internal packaging)
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
+      - name: Workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint"
+
+  # Stops a pull request that brings in a library with a known vulnerability.
+  dependencies:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env: { GOOS: windows, CGO_ENABLED: 0 } # the Linux build needs system libraries
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
       - name: Known vulnerabilities
         run: |
-          GOOS= go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          GOOS='' go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
           cd frontend && npm audit --omit=dev --package-lock-only
 
   test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -49,11 +83,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - uses: actions/setup-node@v7
-        with: { node-version: 26 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - name: Interface
         working-directory: frontend
         run: |
@@ -61,43 +96,58 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      - name: The receiver of bug reports
+        working-directory: relay
+        run: npm test
       - run: go vet ./...
-      - run: go test ./internal/...
+      # The race detector needs a C compiler, which only the Mac has ready.
+      - run: go test ${{ runner.os == 'macOS' && '-race' || '' }} ./cmd/... ./internal/...
 
   macos:
-    needs: test
+    if: github.event_name != 'schedule'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - uses: actions/setup-node@v7
-        with: { node-version: 26 }
-      - run: make deps dmg sbom scan
-      - uses: actions/upload-artifact@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: make deps pkg sbom scan
+      - name: Install the package
+        run: |
+          sudo installer -pkg build/GeekTerm-*.pkg -target /
+          codesign --verify --deep --strict /Applications/GeekTerm.app
+          /Applications/GeekTerm.app/Contents/MacOS/GeekTerm --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GeekTerm-macos
           if-no-files-found: error
           path: |
             build/*.dmg
+            build/*.pkg
+            build/*-macos.zip
             build/*.cdx.json
 
   windows:
-    needs: test
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - uses: actions/setup-node@v7
-        with: { node-version: 26 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: make deps windows
       - name: Start the program
         shell: pwsh
         run: packaging/windows/smoke.ps1 build/windows/amd64/GeekTerm.exe
+      - name: Update to a new version
+        run: node packaging/windows/update.mjs
       - name: Installer
         shell: pwsh
         run: |
@@ -115,14 +165,45 @@ jobs:
           $setup = (Get-Item build\GeekTerm-*-setup.exe).FullName
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
           if ($p.ExitCode) { throw "setup ended with code $($p.ExitCode)" }
+          # As after an update: the program corrects the version in the list of programs.
+          $listed = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D3E0F0B-5B0C-4E39-9C1E-6A0C3B6E52D1}_is1'
+          $version = (Get-ItemProperty $listed).DisplayVersion
+          Set-ItemProperty $listed DisplayVersion '0.0.1'
           packaging/windows/smoke.ps1 "$dir\GeekTerm.exe"
+          $now = (Get-ItemProperty $listed).DisplayVersion
+          if ($now -ne $version) { throw "the list of programs says $now, not $version" }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-      - uses: actions/upload-artifact@v7
+      # WiX 5 is the last one without a fee.
+      - name: Packages for managed PCs
+        shell: pwsh
+        run: |
+          dotnet tool install --tool-path "$env:RUNNER_TEMP\wix" wix --version 5.0.2
+          if ($LASTEXITCODE) { exit 1 }
+          $version = (Select-String -Path internal/app/services.go -Pattern '^const Version = "(.*)"').Matches[0].Groups[1].Value
+          foreach ($a in @(@('x64', 'amd64'), @('arm64', 'arm64'))) {
+            & "$env:RUNNER_TEMP\wix\wix.exe" build -arch $a[0] -pdbtype none -d "Version=$($version -replace '-.*')" -d "Exe=build\windows\$($a[1])\GeekTerm.exe" -o "build\GeekTerm-$version-$($a[0]).msi" packaging\windows\geekterm.wxs
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Install, start and uninstall the package
+        shell: pwsh
+        run: packaging/windows/msi.ps1 (Get-Item build\GeekTerm-*-x64.msi).FullName
+      - name: Update what is installed for everybody
+        shell: pwsh
+        run: |
+          $new = Join-Path $env:RUNNER_TEMP 'new'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DAppVersion=99.0.0 "/O$new" packaging\windows\geekterm.iss
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:RUNNER_TEMP\wix\wix.exe" build -arch x64 -pdbtype none -d Version=99.0.0 -d Exe=build\windows\amd64\GeekTerm.exe -o "$new\GeekTerm-99.0.0-x64.msi" packaging\windows\geekterm.wxs
+          if ($LASTEXITCODE) { exit 1 }
+          packaging/windows/everybody.ps1 setup (Get-Item build\GeekTerm-*-setup.exe).FullName "$new\GeekTerm-99.0.0-setup.exe" 99.0.0
+          packaging/windows/everybody.ps1 msi (Get-Item build\GeekTerm-*-x64.msi).FullName "$new\GeekTerm-99.0.0-x64.msi" 99.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GeekTerm-windows
           if-no-files-found: error
           path: |
             build/GeekTerm-*-setup.exe
+            build/GeekTerm-*.msi
             build/windows/*/GeekTerm.exe
 
   start-on-arm:
@@ -130,30 +211,70 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: GeekTerm-windows, path: build }
       - shell: pwsh
-        run: packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
+        run: |
+          packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
+          packaging/windows/msi.ps1 (Get-Item build\GeekTerm-*-arm64.msi).FullName
 
-  # The draft is only visible to maintainers until one of them publishes it.
+  # A new version number on main becomes a tag when everything has passed. A tag
+  # made by a workflow starts nothing by itself, so the build is asked for.
+  # Only tags may use the environment "release", so main never sees its key.
+  tag:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [check, test, scan, macos, windows, start-on-arm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 } # and the token, which pushes the tag
+      - name: Tag a new version
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: sh packaging/release/tag.sh
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, scan, macos, windows, start-on-arm]
+    needs: [check, test, scan, macos, windows, start-on-arm]
     runs-on: ubuntu-latest
-    permissions: { contents: write }
+    timeout-minutes: 15
+    permissions: { contents: write, id-token: write, attestations: write }
+    environment: release # holds UPDATE_KEY; only tags for versions may use it
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: false } # nothing from other builds near the key
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out }
-      - name: Draft release
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Files and notes
         run: |
           mkdir files
-          mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe files/
-          (cd files && sha256sum * > SHA256SUMS)
+          mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe out/GeekTerm-windows/*.msi files/
           v=${GITHUB_REF_NAME#v}
+          for a in amd64 arm64; do mv "out/GeekTerm-windows/windows/$a/GeekTerm.exe" "files/GeekTerm-$v-windows-$a.exe"; done
           awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
-          case $v in 0.*|*-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft $pre --title "GeekTerm $v" --notes-file notes.md files/*
+          # A release without an installer for each system is stopped here.
+          sh packaging/release/notes.sh "$v" files > page.md
+      # What installed programs read to update themselves. A version for trying,
+      # such as 1.2.0-test, is not offered to them.
+      - name: Sign for updates
+        if: ${{ !contains(github.ref_name, '-') }}
+        env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}" }
+        run: go run ./packaging/release sign "${GITHUB_REF_NAME#v}" files notes.md
+      # Anybody can check with "gh attestation verify" that a file was built here.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with: { subject-path: files/* }
+      - name: Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          (cd files && sha256sum -- * > SHA256SUMS)
+          # GitHub does not count a prerelease as the latest, which is where
+          # programs look for a new version.
+          case $v in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "GeekTerm $v" --notes-file page.md files/*

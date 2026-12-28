@@ -2,9 +2,9 @@
 //
 // A file is not trusted to decide about security. What a session needs a
 // person's consent for (old algorithms, no encryption, tunnels, a program on
-// this computer, lending out the agent) is left out and listed, and imported
-// sessions get a folder of their own, so they never inherit the logins of
-// folders that were there before.
+// this computer, lending out the agent) is left out and listed. Imported
+// sessions get a folder of their own, or go in one that is there, but then
+// they only inherit its login when the user says so.
 package transfer
 
 import (
@@ -46,9 +46,12 @@ const (
 	NoRoute     = "route"         // sessions whose jump host is missing
 	NoSecret    = "secret"        // a column with passwords
 	NoSteps     = "loginSteps"    // would be sent to the equipment
+	NoPager     = "noPager"       // the same
+	NoKeys      = "maps"          // a key could send something else than the user thinks
 	NoConfig    = "configCommand" // a command for reading the configuration
 	NoIdle      = "antiIdle"      // text that would be sent by itself
 	NoRemote    = "remoteCommand" // would be run on the server
+	NoFirewall  = "firewall"      // sessions that go through a proxy that is not described
 	NoRow       = "invalid"
 
 	// These do come along, and the user should know.
@@ -81,7 +84,7 @@ type login struct {
 
 // Plan is a file that has been read but not imported. IDs are the file's own.
 type Plan struct {
-	Source   string // openssh, geekterm or csv
+	Source   string // openssh, geekterm, putty, typed or csv
 	Name     string // for the new folder
 	Folders  []sessions.Folder
 	Sessions []*sessions.Session
@@ -128,14 +131,22 @@ func readFile(path string) ([]byte, error) {
 
 // Read works out what kind of file it is and reads it. Nothing is changed.
 func Read(path string) (*Plan, error) {
+	if i, err := os.Stat(path); err == nil && i.IsDir() {
+		return ReadFolder(path)
+	}
 	b, err := readFile(path)
 	if err != nil {
 		return nil, err
 	}
 	b = bytes.TrimPrefix(b, []byte("\ufeff"))
+	registry := registryText(b)
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	var p *Plan
-	switch {
+	switch text := xmlText(b); {
+	case text != "":
+		p, err = readXML(text, name)
+	case registry != "":
+		p, err = readRegistry(registry, name)
 	case bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")):
 		p, err = readJSON(b, name)
 	case strings.EqualFold(filepath.Ext(path), ".csv"):
@@ -169,7 +180,7 @@ func (p *Plan) finish() error {
 		switch s.Protocol {
 		case sessions.ProtocolTelnet, sessions.ProtocolTCP:
 			p.left(NoPlaintext, s.Name, "")
-		case sessions.ProtocolSSH:
+		case sessions.ProtocolSSH, sessions.ProtocolTelnetTLS:
 			if set.LegacyAlgorithms {
 				p.left(NoLegacy, s.Name, "")
 			}
@@ -202,6 +213,9 @@ func (p *Plan) finish() error {
 		kept = append(kept, s)
 	}
 	p.Sessions = p.routed(kept)
+	if p.Source == "putty" || p.Source == "typed" {
+		p.prune()
+	}
 	switch {
 	case len(p.Sessions) == 0:
 		return errors.New("no sessions were found in the file")
@@ -242,6 +256,14 @@ func (p *Plan) quiet(name string, s *sessions.Settings) {
 		p.left(NoConfig, name, *s.ConfigCommand)
 	}
 	s.ConfigCommand = nil
+	if s.NoPager != nil && *s.NoPager {
+		p.left(NoPager, name, "")
+	}
+	s.NoPager = nil
+	if len(s.Maps) > 0 {
+		p.left(NoKeys, name, "")
+	}
+	s.Maps = nil
 }
 
 // tell lists settings that come along and that a person may want to know of.
@@ -426,7 +448,9 @@ func byName(ctx context.Context, prof *credentials.Store) (map[string]string, er
 
 // Choices are the user's answers to the preview.
 type Choices struct {
-	Folder       string `json:"folder"`
+	Folder       string `json:"folder"`  // the name of a new one
+	Where        string `json:"where"`   // "" for a new folder, "top", or the ID of a folder that is there
+	Inherit      bool   `json:"inherit"` // the login of that folder
 	SkipExisting bool   `json:"skipExisting"`
 	Profiles     bool   `json:"profiles"` // use profiles with the same name
 	Keys         bool   `json:"keys"`     // make profiles for key files
@@ -522,7 +546,23 @@ func (p *Plan) Apply(ctx context.Context, st *sessions.Store, prof *credentials.
 	if name == "" {
 		name = p.Name
 	}
-	return len(ss), st.Import(ctx, name, fs, ss)
+	into := sessions.Into{Name: name, Inherit: c.Inherit, Nameless: map[string]bool{}}
+	logins, err := prof.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, x := range logins {
+		if x.Username == "" && x.UsernameRef == "" {
+			into.Nameless[x.ID] = true
+		}
+	}
+	if c.Where != "" {
+		into.Name = ""
+		if c.Where != "top" {
+			into.Folder = c.Where
+		}
+	}
+	return len(ss), st.Import(ctx, into, fs, ss)
 }
 
 func profileName(l login) string {

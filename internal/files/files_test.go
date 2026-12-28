@@ -357,6 +357,87 @@ func TestOpenSSH(t *testing.T) {
 	}
 }
 
+// A file that is replaced is whole at every moment, and stays what it was.
+func TestReplaceWhole(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("rights and links of Unix")
+	}
+	o := testssh.Options{}
+	if _, err := os.Stat("/usr/libexec/sftp-server"); err == nil {
+		o.Program = "/usr/libexec/sftp-server"
+	}
+	b := start2(t, o)
+	big := make([]byte, 64<<20)
+	rand.Read(big)
+	send := func(content []byte, name string) Transfer {
+		b.Upload("t", b.dir, b.Pick([]string{write(t, content, b.near, name)}), true)
+		return b.last(t)
+	}
+	old := write(t, []byte("old"), b.far, "f")
+	os.Chmod(old, 0o640)
+	write(t, []byte("target"), b.far, "real")
+	os.Symlink("real", filepath.Join(b.far, "link"))
+	os.Chmod(write(t, []byte("kept"), b.far, "locked"), 0o444)
+
+	// Until the end others see the old one, and nobody reads the new one early.
+	b.Upload("t", b.dir, b.Pick([]string{write(t, big, b.near, "f")}), true)
+	seen := false
+	for l := b.Transfers("t"); !ended(l[len(l)-1].State); l = b.Transfers("t") {
+		if c, _ := os.ReadFile(old); len(c) != 3 && len(c) != len(big) {
+			t.Fatalf("%d bytes were there", len(c))
+		}
+		for _, n := range names(b.far) {
+			if i, err := os.Stat(filepath.Join(b.far, n)); err == nil && strings.HasPrefix(n, ".geekterm-") && i.Size() > 0 && i.Size() < int64(len(big)) {
+				seen = true
+				if i.Mode().Perm() != 0o600 {
+					t.Fatal(i.Mode())
+				}
+			}
+		}
+	}
+	if x := b.last(t); x.State != "done" || x.Done != x.Total || !seen || read(t, old) != string(big) {
+		t.Errorf("%+v seen %v", x, seen)
+	}
+	if i, _ := os.Stat(old); i.Mode().Perm() != 0o640 {
+		t.Error(i.Mode())
+	}
+	// Stopped in the middle, the old one is still there.
+	n := len(b.Transfers("t"))
+	b.Upload("t", b.dir, b.Pick([]string{write(t, make([]byte, 64<<20), b.near, "f")}), true)
+	for {
+		if l := b.Transfers("t"); len(l) > n && l[n].Done > 1<<20 {
+			b.Cancel(l[n].ID)
+			break
+		}
+	}
+	if x := b.last(t); x.State != "cancelled" || read(t, old) != string(big) {
+		t.Errorf("%+v", x)
+	}
+	// A link stays one, and what may not be written is not replaced.
+	if x := send([]byte("through"), "link"); x.State != "done" || read(t, b.far, "real") != "through" {
+		t.Errorf("%+v", x)
+	}
+	if i, _ := os.Lstat(filepath.Join(b.far, "link")); i.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link is gone")
+	}
+	if os.Getuid() != 0 {
+		if x := send([]byte("no"), "locked"); x.State != "failed" || read(t, b.far, "locked") != "kept" {
+			t.Errorf("%+v", x)
+		}
+	}
+	// Where nothing new can be made, the file itself is written.
+	shut := filepath.Dir(write(t, []byte("a"), b.far, "shut", "f"))
+	os.Chmod(shut, 0o555)
+	defer os.Chmod(shut, 0o755)
+	b.Upload("t", b.dir+"/shut", b.Pick([]string{write(t, []byte("b"), b.near, "f")}), true)
+	if x := b.last(t); x.State != "done" || read(t, shut, "f") != "b" {
+		t.Errorf("%+v", x)
+	}
+	if n := names(b.far); len(n) != 5 {
+		t.Error("left behind", n)
+	}
+}
+
 func TestErrorsFromThisComputer(t *testing.T) {
 	if os.Getuid() <= 0 {
 		t.Skip("needs an ordinary user on a Unix system")

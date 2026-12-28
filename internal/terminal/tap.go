@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -45,6 +46,7 @@ type Tap struct {
 	prompt   string    // the last one seen
 	strayed  bool      // a message came after the prompt, so it is not on the last line
 	dropped  bool      // what it had left to send is not sent
+	body     bool      // a text over several lines, with no prompt between them
 }
 
 // Attach gives a script the terminal. Only one at a time can have it.
@@ -64,6 +66,10 @@ func (e *Engine) Attach(ctx context.Context, id string) (*Tap, error) {
 	defer t.mu.Unlock()
 	if t.tap != nil {
 		return nil, errors.New("something is already running in this terminal")
+	}
+	if t.auto != nil && t.auto.on && t.auto.extra { // a script turns the pages itself
+		t.auto.on = false
+		t.auto.cancel()
 	}
 	if t.auto != nil && t.auto.on {
 		return nil, errors.New("the automatic login has not finished")
@@ -149,6 +155,7 @@ var (
 	// nothing else may be sent to: one must not be too wide, the other not too narrow.
 	asksPassword = regexp.MustCompile(`(?i)((^|[^\w.-])` + secretWords + `([ (\[][^:?>#$%]{0,80})?[:?>]|^\W*` + secretWords + `)$`)
 	onlySecret   = regexp.MustCompile(`(?i)^\W*` + secretWords + `\W*$`)
+	menuPrompt   = regexp.MustCompile(`^\[[^\]\s]+@[^\]]+\] /?[\w/ -]*>$`)
 	hostPrompt   = regexp.MustCompile(`^[<\[]?[~*]?[\w.@()/:~*-]+[>\]]$`)
 )
 
@@ -162,7 +169,10 @@ func secretLine(s string, asks *regexp.Regexp) bool {
 	if s == "" || strings.ContainsAny(s[len(s)-1:], "#$%") {
 		return false
 	}
-	// A prompt may have such a word in its name.
+	// A prompt may have such a word in its name, or in its menu as RouterOS.
+	if menuPrompt.MatchString(s) {
+		return false
+	}
 	if hostPrompt.MatchString(s) && !onlySecret.MatchString(s) {
 		return false
 	}
@@ -214,6 +224,9 @@ func (p *Tap) next() error {
 	t.mu.Lock()
 	enter := p.entered >= 0 && time.Since(p.since) < 10*time.Second
 	e := t.eff
+	if p.body {
+		e.PastePrompt = ""
+	}
 	t.mu.Unlock()
 	if !enter {
 		return nil
@@ -437,6 +450,74 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if strings.ContainsAny(cmd, "\r\n") {
 		return "", errors.New("run() takes one line; use it once for each")
 	}
+	return p.run(cmd, limit)
+}
+
+// opensText is what equipment says when it takes the next lines as a text, as
+// in "Enter TEXT message.  End with the character '#'."
+var opensText = regexp.MustCompile(`(?im)^\W*enter\b.*\b(text|message|banner)\b`)
+
+// openLimit is long, as the right to a command may be asked for on a server.
+var openLimit = 30 * time.Second
+
+// Text sends a command that goes on over several lines, as a banner, which has
+// no prompt before its end. The lines after the first are only sent when the
+// equipment says that it waits for a text, since they would be commands
+// otherwise. If it does not, opened is false and out is what it said. Else out
+// is what came after the last line.
+func (p *Tap) Text(lines []string, limit time.Duration) (out string, opened bool, err error) {
+	if len(lines) < 2 {
+		return "", false, errors.New("a text has more than one line")
+	}
+	prompt, err := p.begin(limit)
+	if err != nil {
+		return "", false, err
+	}
+	if err := p.Send(lines[0] + "\n"); err != nil {
+		return "", false, err
+	}
+	if out, opened, err = p.result(lines[0], prompt, min(limit, openLimit), true); errors.Is(err, errNoPrompt) {
+		err = errors.New("the equipment did not say that it waits for the text, so the text was not sent")
+	}
+	if err != nil || !opened {
+		return out, false, err
+	}
+	body := func(on bool) {
+		p.t.mu.Lock()
+		p.body = on
+		p.t.mu.Unlock()
+	}
+	body(true)
+	defer body(false)
+	rest := strings.Join(lines[1:], "\n")
+	if err := p.Send(rest + "\n"); err != nil {
+		return "", true, err
+	}
+	out, _, err = p.result(rest, prompt, limit, false)
+	// What was written must not be taken for an answer.
+	end, all := strings.TrimSpace(lines[len(lines)-1]), strings.Split(out, "\n")
+	for i := len(all) - 1; i >= 0; i-- {
+		if strings.HasSuffix(strings.TrimSpace(all[i]), end) {
+			return strings.Join(all[i+1:], "\n"), true, err
+		}
+	}
+	return out, true, err
+}
+
+func (p *Tap) run(cmd string, limit time.Duration) (string, error) {
+	prompt, err := p.begin(limit)
+	if err != nil {
+		return "", err
+	}
+	if err := p.Send(cmd + "\n"); err != nil {
+		return "", err
+	}
+	out, _, err := p.result(cmd, prompt, limit, false)
+	return out, err
+}
+
+// begin waits for a prompt that a command can be written at, and gives it.
+func (p *Tap) begin(limit time.Duration) (string, error) {
 	t, prompt := p.t, ""
 	err := p.until(min(limit, 5*time.Second), func() bool {
 		prompt = strings.TrimSpace(Render(t.out.line))
@@ -464,11 +545,17 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if secret {
 		return "", errSecret
 	}
-	if err := p.Send(cmd + "\n"); err != nil {
-		return "", err
-	}
-	echo := strings.TrimSpace(cmd)
-	out, last := "", ""
+	return prompt, nil
+}
+
+var errNoPrompt = errors.New("the prompt did not come back")
+
+// result waits until the prompt is back after cmd, and gives what came before
+// it. With text it also ends when the equipment asks for one.
+func (p *Tap) result(cmd, prompt string, limit time.Duration, text bool) (out string, opened bool, err error) {
+	t := p.t
+	echo, _, _ := strings.Cut(strings.TrimSpace(cmd), "\n")
+	last := ""
 	asked, lost, cut, looked, paged := false, false, -1, 0, -1
 	err = p.until(limit, func() bool {
 		if lost = p.lost; lost {
@@ -507,27 +594,32 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 			asked = true
 			return true
 		}
+		at := cut
+		if at < 0 { // the command was not repeated as it was written
+			at = bytes.IndexByte(p.done, '\n') + 1
+		}
+		if text && (last == "" || last == ">") && opensText.Match(p.done[at:]) {
+			opened = true
+			p.reset()
+			return true
+		}
 		stop := len(p.done)
 		switch {
 		case last == prompt:
 		case calm >= settled && promptLike(last, prompt):
-		case calm >= settled+2*time.Second && len(last) <= 64 && !strings.Contains(last, " ") && promptEnd(last):
+		case calm >= settled+2*time.Second && len(last) <= 64 && !strings.Contains(strings.TrimRight(last[:max(0, len(last)-1)], " "), " ") && promptEnd(last):
 			// Another name, as after a change of it.
 		default:
 			// A message from the equipment may have come after the prompt.
-			i := -1
+			i, found := -1, ""
 			if calm >= settled {
-				i = p.promptAbove(prompt, max(cut, 0))
+				i, found = p.promptAbove(prompt, max(cut, 0))
 			}
 			if i < 0 {
 				return false
 			}
 			stop = i
-			last, p.strayed = prompt, true
-		}
-		at := cut
-		if at < 0 { // the command was not repeated as it was written
-			at = bytes.IndexByte(p.done, '\n') + 1
+			last, p.strayed = found, true
 		}
 		out = strings.TrimSuffix(string(p.done[min(at, stop):stop]), "\n")
 		p.prompt = last
@@ -536,37 +628,63 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	})
 	switch {
 	case lost:
-		return "", errLost
+		return "", false, errLost
 	case asked:
-		return "", errSecret
+		return "", false, errSecret
 	case errors.Is(err, ErrLate):
-		return "", errors.New("the prompt did not come back; the last line is: " + Printable(last))
+		return "", false, fmt.Errorf("%w; the last line is: %s", errNoPrompt, Printable(last))
 	case err != nil:
-		return "", err
+		return "", false, err
 	}
 	lines := strings.Split(out, "\n")
 	for i, l := range lines {
 		lines[i] = pagerLeft.ReplaceAllString(l, "")
 	}
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n"), opened, nil
+}
+
+// Line is what the cursor stands at.
+func (p *Tap) Line() string {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	return strings.TrimSpace(Render(p.t.out.line))
+}
+
+// Prompt is the one that stood there after the last command.
+func (p *Tap) Prompt() string {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	return p.prompt
 }
 
 // promptAbove finds the prompt alone on one of the last lines, and gives where
-// that line starts.
-func (p *Tap) promptAbove(prompt string, from int) int {
+// that line starts. One that has changed, as in configuration mode, counts when
+// only messages of the equipment come after it.
+func (p *Tap) promptAbove(prompt string, from int) (int, string) {
 	b := p.done[from:]
+	messages := false
+	if s := strings.TrimSpace(string(p.line)); s != "" {
+		messages = notice.MatchString(s)
+	} else {
+		messages = true
+	}
 	for range 20 {
 		if len(b) == 0 {
-			return -1
+			return -1, ""
 		}
 		i := bytes.LastIndexByte(b[:len(b)-1], '\n') + 1
-		if strings.TrimSpace(string(b[i:])) == prompt {
-			return from + i
+		s := strings.TrimSpace(string(b[i:]))
+		if s == prompt || messages && len(s) <= 128 && promptLike(s, prompt) {
+			return from + i, s
 		}
+		messages = messages && (s == "" || notice.MatchString(s))
 		b = b[:i]
 	}
-	return -1
+	return -1, ""
 }
+
+// notice is a message that equipment writes at any time.
+var notice = regexp.MustCompile(`%[A-Z][\w-]*-\d-\w+:`)
 
 // Some equipment writes on after the page question instead of erasing it.
 var pagerLeft = regexp.MustCompile(`(?i)^\s*<?-{2,}\s*\(?more\b[^\n]{0,20}?-{2,}>?\s*`)

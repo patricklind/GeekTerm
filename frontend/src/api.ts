@@ -27,16 +27,22 @@ export interface Settings {
   charDelayMs?: number; lineDelayMs?: number; pastePrompt?: string;
   antiIdleSec?: number; antiIdleText?: string;
   remoteCommand?: string;
-  deviceKind?: string; configCommand?: string;
+  deviceKind?: string; configCommand?: string; noPager?: boolean;
+  /** What keys do, before those of the folder and of the program. */
+  maps?: KeyMap[];
   /** The colours of the terminal; empty follows the settings. */
   scheme?: string;
+  /** What the equipment writes in; empty is UTF-8. */
+  charset?: string;
+  /** The width of the terminal; 0 follows the window. */
+  columns?: number;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
 export interface KeyInfo { id: string; path: string; type: string; fingerprint: string; comment: string; public: string; encrypted: boolean; putty: boolean; cert: string }
-export interface Inventory { id: string; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string }
+export interface Inventory { id: string; kind: "" | "librenms" | "gns3" | "eveng" | "cml"; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string; user: string; plain: boolean }
 export interface InventoryPreview {
-  id: string; unlock: string; folder: string; same: number; logins: string[];
+  id: string; unlock: string; folder: string; same: number; logins: string[]; plain: boolean;
   certificate: { fingerprint: string; subject: string; issuer: string; until: number; reason: string; changed: boolean; trusted: boolean } | null;
   new: { key: string; name: string; host: string; folder: string; info: string; known: boolean }[];
   changed: { session: string; name: string; host: string; newName: string; newHost: string }[];
@@ -47,7 +53,7 @@ export interface LoginStep { wait: string; send: "text" | "username" | "password
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
 export interface Change { ids: string[]; keys: string[]; settings: Settings; addTags: string[]; removeTags: string[] }
-export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string }
+export interface Serial { baud?: number; dataBits?: number; parity?: string; stopBits?: string; flow?: string }
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
 export interface Item { id: string; folderId: string; name: string; host: string; protocol: string; favorite: boolean }
 export interface Session extends Item { description: string; tags: string[]; meta: Record<string, string>; settings: Settings }
@@ -59,18 +65,21 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
+export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
-  bell: "off" | "mark" | "sound"; activity: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
-  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
+  bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
+  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
+/** A kind of equipment and what suits it. */
+export interface Equipment { id: string; name: string; prompt: string; pager: string; commands: string[]; marks: Highlight[] }
 export interface NamedLayout { name: string; layout: string }
 export interface KeyMap { key: string; menu: string; text: string }
 export interface Left { what: string; count: number; items: { name: string; detail: string }[] }
+export interface Template { id: string; name: string; session: Session }
 export interface Preview { id: string; source: string; name: string; sessions: number; folders: number; existing: number; profiles: string[]; keys: string[]; columns: string[]; left: Left[] }
-export interface Choices { folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
+export interface Choices { where: string; inherit: boolean; folder: string; skipExisting: boolean; profiles: boolean; keys: boolean; columns: boolean }
 export interface Entry { name: string; size: number; mode: string; perm: string; modified: number; dir: boolean; link: boolean }
 export interface Listing { path: string; entries: Entry[]; total: number }
 export interface Transfer { id: string; term: string; name: string; up: boolean; state: "waiting" | "running" | "done" | "failed" | "cancelled"; error: string; total: number; done: number; files: number; skipped: number; to: string; /** It can go on from where it stopped. */ resume: boolean }
@@ -81,11 +90,22 @@ export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
+export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string; through: string }
+export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
+export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
+export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
+export interface DnsRecord { type: string; value: string; error: string }
+export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
+export interface Mac { colons: string; dots: string; hyphens: string; link: string; group: boolean; local: boolean; known: string; number: number; maker: string; block: string }
+export interface Owner { kind: "address" | "as" | "mac"; text: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
 export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
 export interface Device { device: string; name: string; host: string; count: number; at: number; seen: number }
 export interface ConfigVersion { id: string; device: string; name: string; host: string; kind: string; at: number; seen: number; lines: number }
+/** All that is sent to equipment, or why nothing can be. */
+export interface ChangePlan { term: string; prompt: string; error: string; plan: { kind: string; name: string; before: string[]; lines: string[]; after: string[]; whole: boolean; maybe: string; save: string; byHand: boolean; risks: { line: number; why: "cut" | "lose" }[] } | null }
+export interface ConfigChange { run: string; term: string; name: string; state: ScriptEvent["state"]; step: "waiting" | "before" | "sending" | "keeping" | "after"; error: string; total: number; lines: number; undone: boolean; said: string[]; before: ConfigVersion | null; after: ConfigVersion | null; same: boolean }
 export interface DiffRow { op: " " | "-" | "+" | "@"; a: number; b: number; text: string }
 export interface Difference { rows: DiffRow[]; added: number; removed: number; cut: boolean }
 export interface ConfigHit { id: string; device: string; name: string; line: number; text: string; section: string }
@@ -100,7 +120,16 @@ export interface ScheduleResult { session: string; name: string; state: "first" 
 export interface ScheduleRun { due: number; started: number; ended: number; missed: boolean; error: string; results: ScheduleResult[] }
 export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; again: number; last: ScheduleRun | null }
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
-export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
+/** direct: a report can be sent without the browser and an account. */
+export interface ReportState { direct: boolean; version: string; system: string }
+export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
+/** What is needed before the data can be opened: "", "place", "drive" or "key". */
+export interface SetupState { need: string; dir: string; standard: string; language: string }
+export interface SetupResult { need: string; action: string }
+export interface PlaceChoice { dir: string; data: boolean; error: string }
+export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
+export interface Place { kind: string; name: string; path: string }
+export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[] }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -115,8 +144,38 @@ const g = bind("ConfigService");
 const n = bind("InventoryService");
 const m = bind("ModemService");
 const d = bind("TftpService");
+const e = bind("NetService");
+const no = bind("NoticeService");
+const up = bind("UpdateService");
+const rep = bind("ReportService");
+const su = bind("SetupService");
+const da = bind("DataService");
+const sy = bind("SyncService");
 
 export const api = {
+  setup: () => su<SetupState>("State"),
+  setupPick: () => su<PlaceChoice | null>("Pick"),
+  setupUse: (dir: string) => su<SetupResult>("Use", dir),
+  setupAgain: () => su<SetupResult>("Again"),
+  setupUnlock: (password: string) => su<SetupResult>("Unlock", password),
+  data: () => da<DataState>("State"),
+  dataPick: () => da<PlaceChoice | null>("Pick"),
+  moveData: (dir: string) => da<void>("Move", dir),
+  deleteOldData: () => da<void>("DeleteOld"),
+  encryptData: (password: string) => da<void>("Encrypt", password),
+  decryptData: (password: string) => da<void>("Decrypt", password),
+  dataPassword: (now: string, next: string) => da<void>("Password", now, next),
+  welcome: () => da<boolean>("Welcome"),
+  welcomeSeen: () => da<void>("WelcomeSeen"),
+  sync: () => sy<SyncState>("State").then((x) => ({ ...x, skipped: x.skipped ?? [], others: x.others ?? [], missing: x.missing ?? [] })),
+  syncPlaces: () => sy<Place[] | null>("Places"),
+  syncPick: () => sy<string>("Pick"),
+  syncLook: (dir: string) => sy<boolean>("Look", dir),
+  syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
+  syncNow: () => sy<void>("Now"),
+  syncPassword: (password: string) => sy<void>("Password", password),
+  syncStop: (all: boolean) => sy<void>("Stop", all),
+
   tree: () => s<Tree>("Tree"),
   children: (folder: string, offset: number, limit: number) => s<Item[]>("Children", folder, offset, limit),
   search: (q: string) => s<Item[]>("Search", q),
@@ -130,7 +189,7 @@ export const api = {
   below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
-  readImport: (openSSH: boolean) => s<Preview | null>("ReadImport", openSSH),
+  readImport: (from: "file" | "folder" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
   export: (folder: string) => s<string>("Export", folder),
 
@@ -145,8 +204,10 @@ export const api = {
   stopScripts: (runs: string[]) => r<void>("Stop", runs),
   recordScript: (term: string) => r<void>("Record", term),
   stopRecording: (term: string) => r<string>("StopRecording", term),
-  equipment: () => g<{ id: string; name: string }[]>("Kinds"),
+  equipment: () => g<Equipment[]>("Kinds"),
   takeConfigs: (terms: string[]) => g<Record<string, string>>("Take", terms),
+  planChange: (terms: string[], text: string) => g<ChangePlan[]>("PlanChange", terms, text),
+  sendChange: (to: { term: string; kind: string; prompt: string }[], text: string, keep: boolean, risky: boolean) => g<Record<string, string>>("SendChange", to, text, keep, risky),
   stopConfigs: (runs: string[]) => g<void>("Stop", runs),
   devices: () => g<Device[]>("Devices"),
   configVersions: (device: string) => g<ConfigVersion[]>("Versions", device),
@@ -185,7 +246,7 @@ export const api = {
   chooseFiles: (folder: boolean) => f<string>("Choose", folder),
   compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
   upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
-  getScp: (term: string, from: string) => f<boolean>("GetSCP", term, from),
+  getScp: (term: string, from: string[]) => f<boolean>("GetSCP", term, from),
   putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
   cancelTransfer: (id: string) => f<void>("Cancel", id),
@@ -197,12 +258,29 @@ export const api = {
   stopMove: (id: string) => m<void>("Stop", id),
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
+  update: () => up<UpdateState>("State"),
+  report: () => rep<ReportState>("State"),
+  sendReport: (title: string, text: string) => rep<string>("Send", title, text),
+  browseReport: (title: string, text: string) => rep<void>("Browser", title, text),
+  checkUpdate: () => up<void>("Check"),
+  fetchUpdate: () => up<void>("Fetch"),
+  cancelUpdate: () => up<void>("Cancel"),
+  restartUpdate: () => up<void>("Restart"),
+  startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
+  stopNet: (id: string) => e<void>("Stop", id),
+  lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
+  subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
+  tell: (what: string) => no<void>("Tell", what),
+  owner: (text: string) => e<Owner>("Owner", text),
+  makers: () => e<string>("Makers"),
+  fetchMakers: () => e<string>("FetchMakers"),
   tftp: () => d<TftpState>("State"),
   tftpFolder: () => d<string>("Folder"),
   startTftp: (port: number, allow: string, write: boolean) => d<void>("Start", port, allow, write),
   stopTftp: () => d<void>("Stop"),
 
   info: () => y<Info>("Info"),
+  showFolder: (what: "logs" | "data") => y<void>("ShowFolder", what),
   preferences: () => y<Preferences>("Preferences"),
   /** Saves only what is given; the rest stays as it was last saved. */
   changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),
@@ -239,7 +317,10 @@ export const api = {
   saveInventory: (x: Inventory, before: Inventory, follow = false) => n<Inventory>("Save", x, before, follow),
   deleteInventory: (id: string) => n<void>("Delete", id),
   fetchInventory: (id: string, master: string) => n<InventoryPreview>("Fetch", id, master),
-  importInventory: (id: string, c: { add: string[]; change: string[] }) => n<number>("Import", id, c),
+  importInventory: (id: string, c: { add: string[]; change: string[]; plain: boolean }) => n<number>("Import", id, c),
+  templates: () => y<Template[]>("Templates"),
+  saveTemplate: (x: Template) => y<void>("SaveTemplate", x),
+  deleteTemplate: (id: string) => y<void>("DeleteTemplate", id),
   proxies: () => y<Proxy[]>("Proxies"),
   /** before is what the window began with. */
   saveProxy: (p: Proxy, before: Proxy) => y<Proxy>("SaveProxy", p, before),
@@ -250,7 +331,14 @@ export const api = {
   setStartup: (ids: string[], on: boolean) => y<void>("SetStartup", ids, on),
   moveStartup: (id: string, down: boolean) => y<void>("MoveStartup", id, down),
   /** The tabs of the last run, and the sessions to connect at the start. */
-  takeLayout: () => w<{ layout: string; sessions: Item[]; error: string }>("Take"),
+  takeLayout: () => w<{ layout: string; sessions: Item[]; error: string; parcel: string }>("Take"),
+  /** What the window shows, for its title and the other windows. */
+  nameWindow: (name: string) => w<void>("Name", name),
+  otherWindows: () => w<{ id: number; name: string }[]>("Others"),
+  /** What is under a place outside this window: a window or 0, and where it is on the screen. */
+  under: (x: number, y: number) => w<{ window: number; spot: { x: number; y: number } }>("Under", x, y, innerWidth, innerHeight),
+  /** Passes terminals on to a window, or to a new one when it is 0. */
+  give: (to: number, at: { x: number; y: number } | null, parcel: string) => w<void>("Give", to, at, parcel),
   saveLayout: (json: string) => w<void>("Save", json),
   backup: () => y<string>("Backup"),
 };

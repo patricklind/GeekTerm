@@ -7,7 +7,7 @@ import (
 )
 
 func TestLocalShell(t *testing.T) {
-	c, err := Local("xterm-256color", 91, 33)
+	c, err := Local("", "xterm-256color", 91, 33)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,9 +31,34 @@ func TestLocalShell(t *testing.T) {
 	}
 }
 
+// Those that the computer has all start. WSL needs a Linux of its own.
+func TestShells(t *testing.T) {
+	line := map[string]string{"pwsh": "echo \"a$(40+2)b\"\r", "powershell": "echo \"a$(40+2)b\"\r", "cmd": "set /a 40+2 & echo b\r", "gitbash": "echo a$((40+2))b\r"}
+	want := map[string]string{"pwsh": "a42b", "powershell": "a42b", "cmd": "42b", "gitbash": "a42b"}
+	for _, s := range Shells() {
+		t.Log(s.ID, s.path)
+		if line[s.ID] == "" {
+			continue
+		}
+		t.Run(s.ID, func(t *testing.T) {
+			t.Parallel()
+			c, err := Local(s.ID, "xterm-256color", 80, 24)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.Write([]byte(line[s.ID]))
+			expectIn(t, c, want[s.ID], time.Minute)
+		})
+	}
+	if s, err := shellFor("nothing"); err != nil || s.ID != "powershell" {
+		t.Fatal(s, err)
+	}
+}
+
 // Closing a tab must end the shell even when nobody reads its output.
 func TestLocalShellClose(t *testing.T) {
-	c, err := Local("xterm-256color", 80, 24)
+	c, err := Local("", "xterm-256color", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

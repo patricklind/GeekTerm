@@ -21,8 +21,8 @@ test("errors from the core are translated with their values", () => {
 test("every text in the interface has a Danish translation", () => {
   setLanguage("da");
   const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-  const same = new Set(["Log", "1 terminal", "Session", "Port", "Find", "Protocol", "Agent", "Proxy", "Send", "Send Break", "Status", "Tags", "Type", "Start log", "Stop log", "Login", "Script", "Scripts", "Stop", "Menu", "Cyan", "Magenta", "Dansk", "English", "Normal", "Standard", "Terminal", "Version"]);
-  const missing = Object.entries(files).filter(([f]) => !f.includes(".test.") && !f.includes("i18n")).flatMap(([, s]) => [...s.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g), ...s.matchAll(/scheme\("[a-z-]*", "([^"]*)"/g), ...s.matchAll(/\["[a-z-]+", "([A-Z][^"]*)"\]/g)].map((m) => m[1])).filter((k) => t(k) === k && !same.has(k));
+  const same = new Set(["Log", "1 terminal", "Session", "Side", "Port", "Find", "Protocol", "Agent", "Proxy", "Send", "Send Break", "Status", "Tags", "Type", "Start", "Start log", "Stop log", "Login", "Script", "Scripts", "Stop", "Menu", "Cyan", "Magenta", "Dansk", "English", "Normal", "Standard", "Standard ({name})", "Subnet", "Terminal", "Version"]);
+  const missing = Object.entries(files).filter(([f]) => !f.includes(".test.") && !f.includes("i18n")).flatMap(([, s]) => [...s.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g), ...s.matchAll(/scheme\("[a-z-]*", "([^"]*)"/g), ...s.replace(/const CHARSETS[^]*?\n\];/, "").matchAll(/\["[a-z-]+", "([A-Z][^"]*)"\]/g), ...s.matchAll(/^  \["([^"]+)", \[\[/gm)].map((m) => m[1])).filter((k) => t(k) === k && !same.has(k));
   expect(new Set(missing)).toEqual(new Set());
   setLanguage("en");
 });

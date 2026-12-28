@@ -1,5 +1,6 @@
-// Package inventory reads which equipment there is from NetBox. It only ever
-// asks (GET), and only the server that the user has written.
+// Package inventory reads which equipment there is from NetBox and LibreNMS, and
+// which consoles GNS3, EVE-NG and Cisco Modeling Labs have. It only ever asks
+// (GET), apart from logging in, and only the server that the user has written.
 package inventory
 
 import (
@@ -27,20 +28,29 @@ const (
 	mostSize = 32 << 20 // one answer
 	mostAll  = 20000    // devices
 	longest  = 5 * time.Minute
+
+	logoutTime = 5 * time.Second
 )
 
-// Source is a NetBox server and what to ask it for.
+// NMS is the kind of a source that is LibreNMS. "" is NetBox.
+const NMS = "librenms"
+
+// Source is a server and what to ask it for.
 type Source struct {
+	Kind     string
 	URL      string // of its first page
 	Filter   string // as in the address of NetBox's own list: status=active&site=cph
 	Machines bool   // virtual machines too
+	User     string // of a lab; without one the secret is a token
+	Plain    bool   // the user has agreed to a lab without encryption
 	Pin      string // the certificate that the user trusts, if the system does not
 }
 
-// Device is one that NetBox knows.
+// Device is one that the server knows.
 type Device struct {
-	Key      string // its address in NetBox, which stays when it is renamed
+	Key      string // its address on the server, which stays when it is renamed
 	Name     string
+	Host     string // its name on the network
 	Address  string // the primary one, or ""
 	Site     string
 	Rack     string
@@ -50,6 +60,13 @@ type Device struct {
 	Model    string // with the manufacturer
 	Kind     string // of equipment, as in configs, when it can be told
 	Tags     []string
+
+	// Of a node in a lab: how its console is reached, or why it cannot be.
+	Protocol string // "" for SSH to the equipment itself
+	Port     int
+	User     string
+	Command  string
+	Why      string
 }
 
 // Certificate is one that the system does not trust.
@@ -66,16 +83,28 @@ type Certificate struct {
 func (c *Certificate) Error() string { return "the certificate of the server is not trusted" }
 
 // Address tidies the address of a server.
-func Address(text string) (string, error) {
+func Address(text string) (string, error) { return address(text, false) }
+
+// LabAddress does the same for a lab. GNS3 and EVE-NG have no encryption when
+// they are installed, so the user can agree to that with plain.
+func LabAddress(text string, plain bool) (string, error) { return address(text, plain) }
+
+// Open tells whether an address has no encryption on its way over the network.
+func Open(text string) bool {
+	u, err := url.Parse(text)
+	return err == nil && u.Scheme == "http" && !local(u.Hostname())
+}
+
+func address(text string, plain bool) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(text))
 	switch {
 	case err != nil || u.Host == "" || u.Hostname() == "" || len(text) > 500:
-		return "", errors.New("write the address of NetBox, such as https://netbox.example.com")
+		return "", errors.New("write the address of the server, such as https://netbox.example.com")
 	case u.User != nil:
 		return "", errors.New("write no user name or password in the address")
 	case u.RawQuery != "" || u.Fragment != "":
-		return "", errors.New("write the address of the first page of NetBox, without what follows ? or #")
-	case u.Scheme == "http" && !local(u.Hostname()):
+		return "", errors.New("write the address of the first page of the server, without what follows ? or #")
+	case u.Scheme == "http" && !local(u.Hostname()) && !plain:
 		return "", errors.New("the address must begin with https://, or the token could be read by others on the network")
 	case u.Scheme != "https" && u.Scheme != "http":
 		return "", errors.New("the address must begin with https://")
@@ -95,7 +124,13 @@ func local(host string) bool {
 var ours = []string{"limit", "offset", "start", "ordering", "format", "fields", "omit", "brief", "exclude"}
 
 // Filter tidies what is asked for.
-func Filter(text string) (string, error) {
+func Filter(kind, text string) (string, error) {
+	if kind == NMS {
+		return nmsFilter(text)
+	}
+	if Lab(kind) {
+		return labFilter(text)
+	}
 	text = strings.TrimPrefix(strings.TrimSpace(text), "?")
 	v, err := url.ParseQuery(text)
 	if err != nil || len(text) > 1000 || strings.ContainsFunc(text, unicode.IsControl) {
@@ -188,15 +223,20 @@ func clean(s string) string {
 // Fetch reads all that fits the filter. token may be empty for a server that
 // answers anyone.
 func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
-	base, err := Address(src.URL)
+	lab := Lab(src.Kind)
+	base, err := address(src.URL, lab && src.Plain)
 	if err != nil {
 		return nil, err
 	}
-	filter, err := Filter(src.Filter)
+	filter, err := Filter(src.Kind, src.Filter)
 	if err != nil {
 		return nil, err
 	}
-	if len(token) > 512 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if lab && src.User != "" { // a password, which is only put where any text can be
+		if len(token) > 512 || strings.ContainsFunc(token, unicode.IsControl) || len(src.User) > 256 || strings.ContainsFunc(src.User, unicode.IsControl) {
+			return nil, errors.New("a field is too long or contains control characters")
+		}
+	} else if len(token) > 512 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return nil, errors.New("the token has characters that a token cannot have")
 	}
 	ctx, cancel := context.WithTimeout(ctx, longest)
@@ -207,6 +247,12 @@ func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
 	}
 	c := client(at.Hostname(), src.Pin)
 	defer c.CloseIdleConnections()
+	if lab {
+		return readLabs(ctx, c, at.Hostname(), base, filter, src, token)
+	}
+	if src.Kind == NMS {
+		return readNMS(ctx, c, base, filter, token)
+	}
 	paths := []string{"dcim/devices/"}
 	if src.Machines {
 		paths = append(paths, "virtualization/virtual-machines/")
@@ -225,15 +271,16 @@ func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
 		out = append(out, part...)
 	}
 	if len(out) > mostAll {
-		return nil, errMany
+		return nil, tooMany("NetBox")
 	}
 	return out, nil
 }
 
-var (
-	errMoved = errors.New("the equipment in NetBox changes while it is read; try again")
-	errMany  = fmt.Errorf("NetBox has more than %d; use the filter to choose some of them", mostAll)
-)
+var errMoved = errors.New("the equipment in NetBox changes while it is read; try again")
+
+func tooMany(who string) error {
+	return fmt.Errorf("%s has more than %d; use the filter to choose some of them", who, mostAll)
+}
 
 // read reads one kind. Each page begins with the last of the one before. If it
 // does not, something was removed meanwhile, and others could be missed.
@@ -244,12 +291,12 @@ func read(ctx context.Context, c *http.Client, base, path, filter, token string)
 		if filter != "" {
 			q += "&" + filter
 		}
-		a, err := get(ctx, c, base+"/api/"+path+"?"+q, token)
+		a, err := getPage(ctx, c, base+"/api/"+path+"?"+q, token)
 		if err != nil {
 			return nil, err
 		}
 		if *a.Count > mostAll || len(out) > mostAll {
-			return nil, errMany
+			return nil, tooMany("NetBox")
 		}
 		if last != 0 && (len(a.Results) == 0 || a.Results[0].ID != last) {
 			return nil, errMoved
@@ -263,6 +310,7 @@ func read(ctx context.Context, c *http.Client, base, path, filter, token string)
 			if d.Name == "" {
 				d.Name = clean(r.Display)
 			}
+			d.Host = d.Name
 			if d.Role == "" {
 				d.Role = r.OldRole.name()
 			}
@@ -295,7 +343,7 @@ func read(ctx context.Context, c *http.Client, base, path, filter, token string)
 		}
 		now := a.Results[len(a.Results)-1].ID
 		if now == last { // it gives one at a time, or the same for ever
-			return nil, errors.New("the answer does not come from NetBox")
+			return nil, fmt.Errorf("the answer does not come from %s", "NetBox")
 		}
 		last = now
 		offset--
@@ -356,67 +404,91 @@ func trusted(s tls.ConnectionState, host, pin string) error {
 	return &Certificate{Fingerprint: have, Subject: clean(leaf.Subject.String()), Issuer: clean(leaf.Issuer.String()), Until: leaf.NotAfter.Unix(), Reason: clean(err.Error()), Changed: pin != "", Trusted: good}
 }
 
-func get(ctx context.Context, c *http.Client, address, token string) (*answer, error) {
+func getPage(ctx context.Context, c *http.Client, address, token string) (*answer, error) {
+	value := token
+	switch {
+	case strings.HasPrefix(token, "nbt_"): // the kind that NetBox 4.5 brought
+		value = "Bearer " + token
+	case token != "":
+		value = "Token " + token
+	}
+	body, err := get(ctx, c, "NetBox", address, "Authorization", value, mostSize)
+	if err != nil {
+		return nil, err
+	}
+	var a answer
+	if json.Unmarshal(body, &a) != nil || a.Count == nil {
+		return nil, fmt.Errorf("the answer does not come from %s", "NetBox")
+	}
+	return &a, nil
+}
+
+// get asks who, with the token in a header.
+func get(ctx context.Context, c *http.Client, who, address, header, value string, most int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
+	if value != "" {
+		req.Header.Set(header, value)
+	}
+	code, _, body, err := exchange(c, req, who, most)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return nil, fmt.Errorf("%s did not accept the token, or the token may not see devices", who)
+	case code == http.StatusNotFound:
+		return nil, fmt.Errorf("there is no %s at that address", who)
+	case code == http.StatusBadRequest:
+		text := string(body)
+		if value != "" { // before it is cut, or a part could be left
+			text = strings.ReplaceAll(text, value[strings.LastIndexByte(value, ' ')+1:], "…")
+		}
+		text = clean(text[:min(len(text), 300)])
+		return nil, fmt.Errorf("%s does not accept the filter: %s", who, text)
+	case code != http.StatusOK:
+		return nil, fmt.Errorf("%s answered with error %d", who, code)
+	}
+	return body, nil
+}
+
+// exchange sends a question and reads the answer, whatever its code is.
+func exchange(c *http.Client, req *http.Request, who string, most int64) (int, http.Header, []byte, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "GeekTerm")
-	switch {
-	case strings.HasPrefix(token, "nbt_"): // the kind that NetBox 4.5 brought
-		req.Header.Set("Authorization", "Bearer "+token)
-	case token != "":
-		req.Header.Set("Authorization", "Token "+token)
-	}
 	r, err := c.Do(req)
 	if err != nil {
 		var cert *Certificate
 		if errors.As(err, &cert) {
-			return nil, cert
+			return 0, nil, nil, cert
 		}
 		var at *url.Error
 		if errors.As(err, &at) {
 			err = at.Err
 		}
-		return nil, fmt.Errorf("NetBox did not answer: %w", err)
+		return 0, nil, nil, fmt.Errorf("%s did not answer: %w", who, err)
 	}
 	defer r.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(r.Body, mostSize+1))
+	body, err := io.ReadAll(io.LimitReader(r.Body, most+1))
 	if err != nil {
-		return nil, fmt.Errorf("NetBox did not answer: %w", err)
+		return 0, nil, nil, fmt.Errorf("%s did not answer: %w", who, err)
 	}
 	switch {
-	case len(body) > mostSize:
-		return nil, errors.New("the answer from NetBox is too large")
+	case int64(len(body)) > most:
+		return 0, nil, nil, fmt.Errorf("the answer from %s is too large", who)
 	case r.StatusCode >= 300 && r.StatusCode < 400:
-		return nil, errors.New("the server sends GeekTerm on to another address; write the address that NetBox has in the browser")
-	case r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden:
-		return nil, errors.New("NetBox did not accept the token, or the token may not see devices")
-	case r.StatusCode == http.StatusNotFound:
-		return nil, errors.New("there is no NetBox at that address")
-	case r.StatusCode == http.StatusBadRequest:
-		text := string(body)
-		if token != "" { // before it is cut, or a part could be left
-			text = strings.ReplaceAll(text, token, "…")
-		}
-		text = clean(text[:min(len(text), 300)])
-		return nil, fmt.Errorf("NetBox does not accept the filter: %s", text)
-	case r.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("NetBox answered with error %d", r.StatusCode)
+		return 0, nil, nil, fmt.Errorf("the server sends GeekTerm on to another address; write the address that %s has in the browser", who)
 	}
-	var a answer
-	if json.Unmarshal(body, &a) != nil || a.Count == nil {
-		return nil, errors.New("the answer does not come from NetBox")
-	}
-	return &a, nil
+	return r.StatusCode, r.Header, body, nil
 }
 
 var makers = []string{"cisco", "arista", "juniper", "nokia", "huawei", "hpe", "hp", "h3c", "paloaltonetworks", "paloalto", "aruba", "fortinet", "mikrotik"}
 
 // kinds are how platforms begin, the longer before the shorter.
 var kinds = [][2]string{{"iosxr", "iosxr"}, {"xr", "iosxr"}, {"nxos", "nxos"}, {"asa", "asa"}, {"ios", "ios"}, {"eos", "eos"}, {"junos", "junos"}, {"sros", "sros"}, {"timos", "sros"}, {"vrp", "vrp"},
-	{"comware", "comware"}, {"panos", "panos"}, {"aoscx", "aoscx"}, {"arubaoscx", "aoscx"}, {"oscx", "aoscx"}, {"fortios", "fortios"}, {"routeros", "routeros"}}
+	{"comware", "comware"}, {"panos", "panos"}, {"aoscx", "aoscx"}, {"arubaoscx", "aoscx"}, {"oscx", "aoscx"}, {"fortios", "fortios"}, {"fortigate", "fortios"}, {"routeros", "routeros"}}
 
 // kind guesses from the name of the platform. "" lets GeekTerm find out.
 func kind(texts ...string) string {

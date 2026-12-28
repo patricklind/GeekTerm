@@ -52,9 +52,11 @@ type job struct {
 type rest struct {
 	list   []item
 	listed bool
-	at     int   // in list
-	got    int64 // of that one
-	ours   bool  // the file on the server was made by us
+	at     int    // in list
+	got    int64  // of that one
+	ours   bool   // the file on the server was made by us
+	beside string // what is written before it takes the place of the file
+	direct bool   // that cannot be done, so the file itself is written
 
 	mu   sync.Mutex // for what follows, and held in list
 	half string     // the local file that holds this much
@@ -140,7 +142,7 @@ func (m *Manager) Cancel(id string) {
 func ended(s string) bool { return s != "waiting" && s != "running" }
 
 // Clear forgets the finished jobs of a terminal, and removes the local files
-// that are not whole.
+// that are not whole, here and on the server.
 func (m *Manager) Clear(term string) {
 	m.mu.Lock()
 	var old []*job
@@ -151,14 +153,24 @@ func (m *Manager) Clear(term string) {
 		old = append(old, j)
 		return true
 	})
+	ch := m.open[term]
 	m.mu.Unlock()
-	forget(old)
+	m.forget(old)
+	if ch != nil && ch.c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		defer cancel()
+		m.tidy(ctx, term, ch.c)
+	}
 }
 
 // forget removes what ended downloads have kept on this computer: beginnings
-// of files, and empty ones that hold a name.
-func forget(old []*job) {
+// of files, and empty ones that hold a name. What uploads have left on a
+// server is noted for tidy.
+func (m *Manager) forget(old []*job) {
 	for _, j := range old {
+		if l := j.leftover(); l != nil {
+			m.remember(l)
+		}
 		if j.rest == nil || j.t.Up {
 			continue
 		}
@@ -208,7 +220,8 @@ func (m *Manager) update(j *job, now bool, do func(*Transfer)) {
 	}
 }
 
-// begin queues a job. The terminal's jobs run one after the other.
+// begin queues a job. The terminal's jobs run one after the other,
+// in the order they came.
 func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Client, run func(*job, *sftp.Client) error) error {
 	if _, err := m.Client(term); err != nil {
 		return err
@@ -231,40 +244,54 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 		return false
 	})
 	m.jobs = append(m.jobs, j)
-	line := m.line(term)
+	before, after := m.turn(term)
 	m.mu.Unlock()
-	forget(dropped)
+	m.forget(dropped)
 	kind := how + "-download"
 	if up {
 		kind = how + "-upload"
 	}
 	m.audit(kind, name+" -> "+to)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, line, c)
+	go m.work(j, before, after, c)
 	return nil
 }
 
-// line is called with the lock held.
-func (m *Manager) line(term string) *sync.Mutex {
+// turn puts a transfer last in the line of its terminal. It may start when
+// before is closed, and closes after when it has ended. Called with the lock
+// held, so that the order is that of the list.
+func (m *Manager) turn(term string) (before <-chan struct{}, after chan struct{}) {
 	if m.lines == nil {
-		m.lines = map[string]*sync.Mutex{}
+		m.lines = map[string]chan struct{}{}
 	}
-	if m.lines[term] == nil {
-		m.lines[term] = &sync.Mutex{}
+	before, after = m.lines[term], make(chan struct{})
+	if before == nil {
+		free := make(chan struct{})
+		close(free)
+		before = free
 	}
-	return m.lines[term]
+	m.lines[term] = after
+	return before, after
 }
 
-func (m *Manager) work(j *job, line *sync.Mutex, c *sftp.Client) {
+func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c *sftp.Client) {
 	m.mu.Lock()
-	ctx, cancel := j.ctx, j.cancel // Resume makes new ones
+	ctx, cancel, term := j.ctx, j.cancel, j.t.Term // Resume makes new ones
 	m.mu.Unlock()
-	line.Lock()
-	defer line.Unlock()
+	<-before
+	defer close(after)
 	err := ctx.Err()
 	if err == nil {
+		var sweep *sync.RWMutex
+		if j.t.Up && j.place != "" {
+			sweep = m.sweep(j.place)
+			sweep.RLock()
+		}
 		m.update(j, true, func(t *Transfer) { t.State = "running" })
 		err = j.run(j, c)
+		if sweep != nil {
+			sweep.RUnlock()
+		}
 	}
 	keep := false
 	m.update(j, true, func(t *Transfer) {
@@ -295,7 +322,12 @@ func (m *Manager) work(j *job, line *sync.Mutex, c *sftp.Client) {
 	})
 	cancel(nil)
 	if !keep {
-		forget([]*job{j})
+		m.forget([]*job{j})
+	}
+	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
+		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		defer stop()
+		m.tidy(late, term, c)
 	}
 }
 
@@ -314,11 +346,11 @@ func (m *Manager) Resume(term, id string) error {
 	j := m.jobs[i]
 	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	j.t.State, j.t.Error, j.t.Resume = "waiting", "", false
-	line := m.line(term)
+	before, after := m.turn(term)
 	m.mu.Unlock()
 	m.audit("sftp-resumed", j.t.Name+" -> "+j.t.To)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, line, ch.c)
+	go m.work(j, before, after, ch.c)
 	return nil
 }
 
@@ -819,7 +851,7 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 			if err := m.put(j, c, x, replace); err != nil {
 				return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
 			}
-			r.ours, r.got = false, 0
+			r.ours, r.got, r.beside, r.direct = false, 0, "", false
 			if !x.dir {
 				m.update(j, false, func(t *Transfer) { t.Files++ })
 			}
@@ -834,11 +866,109 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 	return err
 }
 
-// put sends one file. After a lost connection the next call goes on from what
-// the server has.
+// put sends one file. One that is there keeps its content until all of the new
+// one has arrived, if the server can do that.
 func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	r := j.rest
-	was, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(x.to) })
+	if x.dir || !replace || r.direct {
+		return m.write(j, c, x, x.to, replace)
+	}
+	if r.beside != "" { // from before the connection was lost
+		_, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Lstat(r.beside) })
+		if errors.Is(err, fs.ErrNotExist) {
+			m.update(j, false, func(t *Transfer) { t.Done -= r.got })
+			r.beside, r.got, r.ours = "", 0, false
+		} else if err != nil {
+			return err
+		}
+	}
+	if r.beside == "" && !r.ours { // ours is a new file that was begun
+		name, err := m.beside(j, c, x.to)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			return m.write(j, c, x, x.to, replace)
+		}
+		r.beside, r.ours = name, true
+	} else if r.beside == "" {
+		return m.write(j, c, x, x.to, replace)
+	}
+	remove := func() {
+		_, _ = wait(context.Background(), m.limit(), func() (none, error) { return none{}, c.Remove(r.beside) })
+		r.beside, r.got, r.ours = "", 0, false
+	}
+	err := m.write(j, c, x, r.beside, true)
+	if err == nil {
+		_, err = wait(j.ctx, m.limit(), func() (none, error) {
+			was, err := c.Stat(x.to) // again, as somebody may have changed it
+			if err == nil {
+				err = c.Chmod(r.beside, was.Mode())
+			} else if errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, c.PosixRename(r.beside, x.to)
+		})
+		if err != nil && j.ctx.Err() == nil && !r.stopped(j, err) {
+			// Such as a file that is mounted by itself. It can still be written.
+			remove()
+			r.direct = true
+			m.update(j, false, func(t *Transfer) { t.Done -= x.size })
+			return m.write(j, c, x, x.to, replace)
+		}
+	}
+	if err != nil && !r.stopped(j, err) {
+		remove()
+	}
+	return err
+}
+
+// beside makes an empty file next to one that is to be replaced. It is ""
+// when the new one could not take over all that the old one is: a link, a file
+// that others own, or one that may not be written.
+func (m *Manager) beside(j *job, c *sftp.Client, to string) (string, error) {
+	if _, ok := c.HasExtension("posix-rename@openssh.com"); !ok {
+		return "", nil
+	}
+	name, err := wait(j.ctx, m.limit(), func() (string, error) {
+		was, err := c.Lstat(to)
+		if err != nil || !was.Mode().IsRegular() {
+			return "", nil
+		}
+		f, err := c.OpenFile(to, os.O_WRONLY)
+		if err != nil {
+			return "", nil // the caller finds the same, and tells
+		}
+		f.Close()
+		name := path.Join(path.Dir(to), ".geekterm-"+newID())
+		if f, err = c.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil {
+			return "", nil
+		}
+		f.Close()
+		// Nobody else may read it before it has the rights of the old one.
+		err = c.Chmod(name, 0o600)
+		is, bad := c.Lstat(name)
+		if err == nil && bad == nil {
+			a, _ := was.Sys().(*sftp.FileStat)
+			b, _ := is.Sys().(*sftp.FileStat)
+			if a != nil && b != nil && a.UID == b.UID && (a.GID == b.GID || c.Chown(name, int(a.UID), int(a.GID)) == nil) {
+				return name, nil
+			}
+		}
+		_ = c.Remove(name)
+		return "", nil
+	})
+	return name, err
+}
+
+// write sends one file to a name. After a lost connection the next call goes
+// on from what the server has.
+func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool) error {
+	r := j.rest
+	was, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(to) })
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -846,7 +976,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if err == nil && was.IsDir() {
 			return nil
 		}
-		_, err = wait(j.ctx, m.limit(), func() (none, error) { return none{}, c.Mkdir(x.to) })
+		_, err = wait(j.ctx, m.limit(), func() (none, error) { return none{}, c.Mkdir(to) })
 		return err
 	}
 	isNew := err != nil
@@ -870,7 +1000,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if n == 0 {
 			n = was.Size() // nobody knows how much of it arrived
 		}
-		fits = m.same(j, c, src, x.to, n, from == 0)
+		fits = m.same(j, c, src, to, n, from == 0)
 	}
 	if err := j.ctx.Err(); err != nil {
 		return err
@@ -894,7 +1024,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if from == 0 {
 			how |= os.O_TRUNC
 		}
-		f, err := c.OpenFile(x.to, how)
+		f, err := c.OpenFile(to, how)
 		if err == nil {
 			_, err = f.Seek(from, io.SeekStart)
 		}
@@ -922,7 +1052,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	_, end := wait(context.Background(), m.limit(), func() (none, error) {
 		end := dst.Close()
 		if drop {
-			_ = c.Remove(x.to)
+			_ = c.Remove(to)
 		}
 		return none{}, end
 	})
@@ -935,47 +1065,48 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	return err
 }
 
-// same compares samples of our file with what the server has of it: the
+// same is compare for a job. When it cannot be told, it is not the same.
+func (m *Manager) same(j *job, c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) bool {
+	ok, err := wait(j.ctx, m.limit(), func() (bool, error) { return compare(c, src, name, to, holes) })
+	return ok && err == nil
+}
+
+// compare compares samples of our file with what the server has of it: the
 // beginning, the end and places in between. Somebody else may have put another
 // file there. With holes, pieces that never arrived may be zero.
-func (m *Manager) same(j *job, c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) bool {
+func compare(c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) (bool, error) {
 	const size, count = 32 << 10, 32
-	theirs, err := wait(j.ctx, m.limit(), func() (map[int64][]byte, error) {
-		f, err := c.Open(name)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		out, last := map[int64][]byte{}, max(0, to-size)
-		for i := range int64(count) {
-			at := last / (count - 1) * i
-			if i == count-1 {
-				at = last
-			}
-			if out[at] != nil || to == 0 {
-				continue
-			}
-			b := make([]byte, min(size, to-at))
-			if _, err := f.ReadAt(b, at); err != nil {
-				return nil, err
-			}
-			out[at] = b
-		}
-		return out, nil
-	})
+	if to == 0 {
+		return true, nil
+	}
+	f, err := c.Open(name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	for at, b := range theirs {
-		ours := make([]byte, len(b))
-		if _, err := src.ReadAt(ours, at); err != nil {
-			return false
+	defer f.Close()
+	last := max(0, to-size)
+	for i, before := int64(0), int64(-1); i < count; i++ {
+		at := last / (count - 1) * i
+		if i == count-1 {
+			at = last
 		}
-		for i := range b {
-			if b[i] != ours[i] && !(holes && b[i] == 0) {
-				return false
+		if at == before {
+			continue
+		}
+		before = at
+		theirs := make([]byte, min(size, to-at))
+		ours := make([]byte, len(theirs))
+		if _, err := f.ReadAt(theirs, at); err != nil {
+			return false, err
+		}
+		if _, err := src.ReadAt(ours, at); err != nil {
+			return false, here(err)
+		}
+		for i := range theirs {
+			if theirs[i] != ours[i] && !(holes && theirs[i] == 0) {
+				return false, nil
 			}
 		}
 	}
-	return true
+	return true, nil
 }

@@ -364,6 +364,7 @@ func TestEditSeveral(t *testing.T) {
 		t.Errorf("a setting that was not chosen was changed: %+v", s)
 	}
 	for name, c := range map[string]Change{
+		"columns":   {IDs: ids, Keys: []string{"columns"}, Settings: Settings{Columns: new(5)}},
 		"legacy":    {IDs: ids, Keys: []string{"legacyAlgorithms"}, Settings: Settings{LegacyAlgorithms: true}},
 		"command":   {IDs: ids, Keys: []string{"remoteCommand"}},
 		"agent":     {IDs: ids, Keys: []string{"agentForwarding"}, Settings: Settings{AgentForwarding: &on}},
@@ -398,5 +399,27 @@ func TestBelow(t *testing.T) {
 	st.Save(ctx, &Session{Name: "1", Protocol: "ssh", Host: "1", FolderID: f.ID}, &Session{Name: "2", Protocol: "ssh", Host: "2", FolderID: g.ID}, &Session{Name: "3", Protocol: "ssh", Host: "3"})
 	if l, err := st.Below(ctx, f.ID, 10); err != nil || len(l) != 2 {
 		t.Errorf("%v %v", l, err)
+	}
+}
+
+func TestTelnetTLS(t *testing.T) {
+	ctx, st, port := context.Background(), newStore(t), 2222
+	f, err := st.SaveFolder(ctx, Folder{Name: "f", Settings: Settings{Port: &port, LegacyAlgorithms: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{FolderID: f.ID, Name: "a", Protocol: ProtocolTelnetTLS, Host: "10.0.0.1", Settings: Settings{AllowPlaintext: true, RemoteCommand: "x"}}
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.Effective(ctx, s); err != nil || e.Port != 992 || e.LegacyAlgorithms || s.Settings.AllowPlaintext || e.RemoteCommand != "" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	s.Settings.Port, s.Settings.LegacyAlgorithms = &port, true
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.Effective(ctx, s); err != nil || e.Port != 2222 || !e.LegacyAlgorithms {
+		t.Fatalf("%+v %v", e, err)
 	}
 }

@@ -22,6 +22,7 @@ const (
 type chunk struct {
 	b     []byte
 	paste bool
+	raw   bool // not text, so not in any character set
 	wipe  bool // may be a secret; cleared when it has been sent
 	tap   *Tap // the script it comes from
 }
@@ -62,10 +63,12 @@ func (t *term) typed(b []byte) {
 	if report.Match(b) {
 		return
 	}
-	if t.auto != nil && t.auto.on {
+	if t.auto != nil && t.auto.on && !(t.auto.extra && t.auto.byHand(t.eff.DeviceKind, b)) {
 		t.auto.on = false
 		t.auto.cancel() // the user has taken over
-		go t.Notice("The automatic login stopped because you typed")
+		if !t.auto.extra {
+			go t.Notice("The automatic login stopped because you typed")
+		}
 	}
 	if t.tap != nil {
 		t.tap.cancel(ErrTaken)
@@ -90,7 +93,7 @@ func (t *term) typed(b []byte) {
 func (t *term) pace(conn connection.Conn, b []byte) bool {
 	e := t.eff
 	if e.CharDelayMs == 0 && e.LineDelayMs == 0 && e.PastePrompt == "" {
-		_, err := conn.Write(b)
+		_, err := conn.Write(t.codec.Encode(b))
 		return err == nil
 	}
 	t.mu.Lock()
@@ -157,7 +160,7 @@ func (t *term) pace(conn connection.Conn, b []byte) bool {
 			if char > 0 {
 				_, k = utf8.DecodeRune(row)
 			}
-			if _, err := conn.Write(row[:k]); err != nil {
+			if _, err := conn.Write(t.codec.Encode(row[:k])); err != nil {
 				return false
 			}
 			if row = row[k:]; !sleep(char) {
@@ -215,7 +218,7 @@ func (t *term) antiIdle(sec int, text string) {
 		wait := every - time.Since(t.lastInput)
 		if wait <= 0 {
 			wait = every
-			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on) && t.tap == nil && !sessions.AsksSecret.MatchString(t.out.text()) {
+			if !t.half && !t.pasting && len(t.input) == 0 && (t.auto == nil || !t.auto.on || t.auto.extra) && t.tap == nil && !sessions.AsksSecret.MatchString(t.out.text()) {
 				t.input = append(t.input, chunk{b: keys})
 				t.inputSize += len(keys)
 				t.cond.Broadcast()

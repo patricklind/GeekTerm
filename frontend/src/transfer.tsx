@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { api, type Left, type Preview } from "./api";
+import { useEffect, useState } from "react";
+import { api, message, type Effective, type Folder, type Left, type Preview } from "./api";
 import { t, terr } from "./i18n";
+import { folderPaths } from "./logic";
 import { Modal, Row } from "./ui";
 
 /** Why something in the file did not come along. */
@@ -15,6 +16,8 @@ const why = (what: string): string => ({
   key: t("Key files that are missing, or more than one for the same host."),
   login: t("Credential profiles that do not exist here."),
   configCommand: t("A command for reading the configuration. Write it yourself."),
+  noPager: t("Long output without pauses. Turn it on yourself."),
+  maps: t("Keys of a session or folder. Add them yourself."),
   antiIdle: t("Text sent when nothing is typed. Turn it on yourself."),
   remoteCommand: t("Commands to run instead of a shell. Add them yourself."),
   loginSteps: t("Automatic login. Add the steps yourself."),
@@ -22,7 +25,8 @@ const why = (what: string): string => ({
   route: t("Left out, because their jump host did not come along."),
   proxy: t("Connects through the proxy from the file."),
   log: t("Writes a log of everything shown."),
-  secret: t("Columns that may hold passwords are not read."),
+  secret: t("Columns and fields that may hold passwords are not read."),
+  firewall: t("Left out, because they go through a proxy or firewall that is not described in the file. They would otherwise connect directly."),
   invalid: t("Not valid, so it is left out."),
 })[what] ?? what;
 
@@ -36,15 +40,49 @@ function Notes({ list }: { list: Left[] }) {
     </details>))}</div>;
 }
 
-export function ImportDialog({ v, onClose, done }: { v: Preview; onClose: () => void; done: (n: number) => void }) {
+/** Where the sessions are. The files of a program say themselves what they are. */
+export function ImportFrom({ onClose, read }: { onClose: () => void; read: (v: Preview) => void }) {
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const from = (what: "file" | "folder" | "openssh" | "putty") => {
+    setErr(""); setBusy(true);
+    api.readImport(what).then((v) => v && read(v), (e) => setErr(message(e))).finally(() => setBusy(false));
+  };
+  const ways: ["file" | "folder" | "openssh" | "putty", string, string][] = [
+    ["file", t("A file…"), t("Settings that another terminal program has exported as XML, a table (CSV), a registry file with PuTTY sessions, or a file from GeekTerm.")],
+    ["folder", t("A folder with .ini files…"), t("For terminal programs that keep each session in an .ini file. Choose the folder named Sessions. Its folders come along.")],
+    ["openssh", "OpenSSH", t("The hosts in ~/.ssh/config.")],
+    ["putty", "PuTTY", t("The sessions that PuTTY or KiTTY has saved on this computer.")],
+  ];
+  return <Modal title={t("Import sessions")} onClose={onClose}>
+    <p>{t("Where are the sessions? You see what is found before anything is added. Passwords never come along.")}</p>
+    {err && <p className="error" role="alert">{err}</p>}
+    <div className="ways">{ways.map(([id, name, about]) => <button key={id} type="button" disabled={busy} onClick={() => from(id)}><b>{name}</b><small>{about}</small></button>)}</div>
+  </Modal>;
+}
+
+export function ImportDialog({ v, folders, onClose, done }: { v: Preview; folders: Folder[]; onClose: () => void; done: (n: number) => void }) {
   const [folder, setFolder] = useState(v.name), [skip, setSkip] = useState(v.existing > 0);
   const [profiles, setProfiles] = useState(false), [keys, setKeys] = useState(v.source !== "geekterm"), [columns, setColumns] = useState(false);
+  const [where, setWhere] = useState(""), [login, setLogin] = useState<Effective | null>(null), [inherit, setInherit] = useState(false), [err, setErr] = useState("");
+  useEffect(() => {
+    setLogin(null); setInherit(false);
+    if (!where || where === "top") return;
+    let live = true;
+    api.inherited(where).then((e) => live && setLogin(e), (e) => live && setErr(message(e)));
+    return () => { live = false; };
+  }, [where]);
+  // Folders with the same name are joined, so logins further in count too.
+  const parent = new Map(folders.map((f) => [f.id, f.parentId])), inside = (id: string) => { for (let at = parent.get(id), n = 0; at !== undefined && n < 64; at = parent.get(at), n++) if (at === (where === "top" ? "" : where)) return true; return false; };
+  const logins = !!where && (!!login && !!(login.credentialId || login.key || login.agentForwarding) || v.folders > 0 && folders.some((f) => (f.settings.credentialId || f.settings.key || f.settings.agentForwarding) && inside(f.id)));
   const along = v.left.filter((l) => comesAlong.has(l.what)), out = v.left.filter((l) => !comesAlong.has(l.what));
   return (
-    <Modal title={t("Import sessions")} submit={t("Import")} disabled={!folder.trim()} onClose={onClose} wide
-      onSubmit={async () => { const n = await api.import(v.id, { folder, skipExisting: skip, profiles, keys, columns }); onClose(); done(n); }}>
-      <p>{t("Found: {n} sessions and {m} folders.", { n: v.sessions, m: v.folders })} {t("They get a folder of their own. Nothing you have is changed.")}</p>
-      <Row label={t("New folder")}><input value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} /></Row>
+    <Modal title={t("Import sessions")} submit={t("Import")} disabled={!where && !folder.trim()} onClose={onClose} wide
+      onSubmit={async () => { const n = await api.import(v.id, { folder, where, inherit, skipExisting: skip, profiles, keys, columns }); onClose(); done(n); }}>
+      <p>{t("Found: {n} sessions and {m} folders.", { n: v.sessions, m: v.folders })} {t("Nothing you have is changed.")}</p>
+      {err && <p className="error" role="alert">{err}</p>}
+      <Row label={t("Put them in")} hint={where ? t("Folders with the same name are used, and their settings count.") : undefined}><select value={where} onChange={(e) => setWhere(e.target.value)}><option value="">{t("A new folder")}</option><option value="top">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
+      {logins && <Row label={t("Use the logins of my folders")} hint={t("The hosts in the file will be sent the login of the folder they end in, and get its agent forwarding. Only do this with a file you trust.")}><input type="checkbox" checked={inherit} onChange={(e) => setInherit(e.target.checked)} /></Row>}
+      {!where && <Row label={t("New folder")}><input value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} /></Row>}
       {v.existing > 0 && <Row label={t("Skip known sessions")} hint={t("{n} have the same name, protocol and host as one you have.", { n: v.existing })}><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} /></Row>}
       {v.keys.length > 0 && <Row label={v.source === "geekterm" ? t("Use the SSH keys the file names") : t("Create credential profiles")} hint={`${v.source === "geekterm" ? t("The hosts in the file will be offered these keys of yours:") : t("For these keys and agents:")} ${v.keys.join(", ")}`}><input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} /></Row>}
       {v.profiles.length > 0 && <Row label={t("Use my credential profiles")} hint={`${t("The hosts in the file will be sent your logins. Only do this with a file you trust.")} ${v.profiles.join(", ")}`}><input type="checkbox" checked={profiles} onChange={(e) => setProfiles(e.target.checked)} /></Row>}

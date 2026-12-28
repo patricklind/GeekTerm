@@ -1,0 +1,572 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/geekterm/geekterm/internal/cloud"
+	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/sessions"
+)
+
+// What is kept alike on several computers, and what is not:
+//
+//   - Sessions, folders, login profiles, templates, proxies, colour schemes,
+//     layouts and scripts, each by itself. Commands, keys, the scratchpad and the
+//     preferences, each as a whole.
+//   - Passwords in the keychain stay where they are, and so does what is allowed
+//     for a session: weak encryption, none, and a program that is started. The
+//     others are told that it exists, and by which computer.
+//   - Host keys are not sent. Each computer sees for itself whom it talks to.
+
+// keptBy says which computers have something of their own that is not sent.
+type keptBy map[string][]string
+
+func (k keptBy) with(what, me string, have bool) {
+	k[what] = slices.DeleteFunc(slices.Clone(k[what]), func(d string) bool { return d == me })
+	if have {
+		k[what] = append(k[what], me)
+		slices.Sort(k[what])
+	}
+	if len(k[what]) == 0 {
+		delete(k, what)
+	}
+}
+
+// elsewhere tells whether another computer than me has it.
+func (k keptBy) elsewhere(what, me string) bool {
+	return slices.ContainsFunc(k[what], func(d string) bool { return d != me })
+}
+
+type sentSession struct {
+	sessions.Session
+	Kept keptBy `json:"kept,omitempty"`
+}
+
+type sentProfile struct {
+	credentials.Profile
+	Kept keptBy `json:"kept,omitempty"`
+}
+
+const (
+	keepLegacy  = "legacy"
+	keepPlain   = "plaintext"
+	keepCommand = "proxyCommand"
+	keepPass    = "password"
+	keepPhrase  = "passphrase"
+)
+
+// The preferences that belong to one computer: its screen, its fonts and disks,
+// what it starts with, and how careful it is.
+var ownPreferences = []string{"logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+
+// lists are settings that hold several things, each with a name of its own.
+var lists = map[string]struct {
+	id    string // the field that tells them apart
+	sort  bool   // by name
+	check func(json.RawMessage) error
+}{
+	"templates": {"id", true, checkAs(func(x *Template) error { return x.clean() })},
+	"proxies":   {"id", true, checkAs(func(x *sessions.Proxy) error { return x.Check() })},
+	"schemes":   {"id", false, checkAs(func(x *Scheme) error { return x.check() })},
+	"scripts":   {"id", false, checkAs(func(x *Script) error { return x.check() })},
+	"layouts": {"name", false, checkAs(func(x *Layout) error {
+		if len(x.Layout) > maxLayout || !json.Valid([]byte(x.Layout)) {
+			return errors.New("the layout is not valid")
+		}
+		return plainText(x.Name, 64, false)
+	})},
+}
+
+func checkAs[T any](check func(*T) error) func(json.RawMessage) error {
+	return func(b json.RawMessage) error {
+		x := new(T)
+		if err := json.Unmarshal(b, x); err != nil {
+			return err
+		}
+		return check(x)
+	}
+}
+
+func readSetting(ctx context.Context, tx *sql.Tx, key string) (v string, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key=?", key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return
+}
+
+func writeSetting(ctx context.Context, tx *sql.Tx, key, v string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, v)
+	return err
+}
+
+// readList reads one of the lists. One that is damaged is an error: it must not look
+// as if everything in it was deleted.
+func readList(ctx context.Context, tx *sql.Tx, name string) (ids []string, by map[string]json.RawMessage, err error) {
+	by = map[string]json.RawMessage{}
+	v, err := readSetting(ctx, tx, name)
+	if err != nil || v == "" {
+		return nil, by, err
+	}
+	var all []json.RawMessage
+	if err := json.Unmarshal([]byte(v), &all); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", name, err)
+	}
+	for _, x := range all {
+		var m map[string]json.RawMessage
+		var id string
+		if json.Unmarshal(x, &m) != nil || json.Unmarshal(m[lists[name].id], &id) != nil || id == "" {
+			return nil, nil, fmt.Errorf("%s: the list is damaged", name)
+		}
+		if by[id] == nil {
+			ids = append(ids, id)
+		}
+		by[id] = x
+	}
+	return ids, by, nil
+}
+
+// homely writes a path in the home folder so that it fits other computers.
+func homely(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(p) {
+		return p
+	}
+	if rel, err := filepath.Rel(home, p); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "~/" + filepath.ToSlash(rel)
+	}
+	return p
+}
+
+func pack(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// localData is what this computer has, as it would be sent.
+func localData(ctx context.Context, tx *sql.Tx, known map[string]cloud.Entry, me string) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	folders, list, err := sessions.AllIn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	key := func(s *sessions.Settings) {
+		if s.Key != nil {
+			k := homely(*s.Key)
+			s.Key = &k
+		}
+	}
+	for _, f := range folders {
+		key(&f.Settings)
+		out["folder/"+f.ID] = pack(f)
+	}
+	for _, s := range list {
+		k := "session/" + s.ID
+		out[k] = pack(sendSession(*s, before(known[k].Value), me, key))
+	}
+	profiles, err := credentials.AllIn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range profiles {
+		k := "profile/" + p.ID
+		x := sentProfile{p, before(known[k].Value)}
+		for what, ref := range map[string]*string{keepPass: &x.PasswordRef, keepPhrase: &x.PassphraseRef} {
+			mine := credentials.InKeychain(*ref)
+			if !mine && *ref != "" { // of a password manager, for everyone
+				delete(x.Kept, what)
+				continue
+			}
+			x.Kept.with(what, me, mine)
+			*ref = ""
+		}
+		x.KeyPath, x.CertPath, x.AgentSocket = homely(x.KeyPath), homely(x.CertPath), homely(x.AgentSocket)
+		out[k] = pack(x)
+	}
+	for name := range lists {
+		_, by, err := readList(ctx, tx, name)
+		if err != nil {
+			return nil, err
+		}
+		for id, v := range by {
+			var one bytes.Buffer
+			if err := json.Compact(&one, v); err != nil {
+				return nil, err
+			}
+			out[name+"/"+id] = one.Bytes()
+		}
+	}
+	// These are never deleted, only emptied.
+	for _, name := range []string{"commands", "keys", "scratchpad", "preferences"} {
+		v, err := readSetting(ctx, tx, name)
+		if err != nil {
+			return nil, err
+		}
+		e, ok := known[name]
+		switch {
+		case name == "scratchpad" && (v != "" || ok):
+			out[name] = pack(v)
+		case v == "" && ok:
+			out[name] = e.Seen
+			if e.Seen == nil {
+				delete(out, name)
+			}
+		case v == "" || name == "scratchpad":
+		case name == "preferences":
+			var m map[string]json.RawMessage
+			if json.Unmarshal([]byte(v), &m) != nil {
+				continue // it is not used here either
+			}
+			for _, k := range ownPreferences {
+				delete(m, k)
+			}
+			out[name] = pack(m)
+		default:
+			if !json.Valid([]byte(v)) {
+				continue
+			}
+			out[name] = pack(json.RawMessage(v))
+		}
+	}
+	return out, nil
+}
+
+// before reads what the record said about who has something of its own.
+func before(v json.RawMessage) keptBy {
+	var x struct {
+		Kept keptBy `json:"kept"`
+	}
+	_ = json.Unmarshal(v, &x)
+	if x.Kept == nil {
+		x.Kept = keptBy{}
+	}
+	return x.Kept
+}
+
+func sendSession(s sessions.Session, k keptBy, me string, key func(*sessions.Settings)) sentSession {
+	set := &s.Settings
+	k.with(keepLegacy, me, set.LegacyAlgorithms)
+	k.with(keepPlain, me, set.AllowPlaintext)
+	k.with(keepCommand, me, set.ProxyCommand != "")
+	set.LegacyAlgorithms, set.AllowPlaintext, set.ProxyCommand = false, false, ""
+	s.Meta = maps.Clone(s.Meta)
+	delete(s.Meta, sessions.InventoryField)
+	key(set)
+	return sentSession{s, k}
+}
+
+// joined puts together what two computers had before they were kept alike.
+func joined(key string, mine, theirs json.RawMessage) json.RawMessage {
+	switch key {
+	case "commands", "keys":
+		var a, b []json.RawMessage
+		if json.Unmarshal(theirs, &a) != nil || json.Unmarshal(mine, &b) != nil {
+			return nil
+		}
+		both := slices.Clone(a)
+		for _, x := range b {
+			if !slices.ContainsFunc(a, func(y json.RawMessage) bool { return bytes.Equal(x, y) }) {
+				both = append(both, x)
+			}
+		}
+		v := pack(both)
+		if len(both) > len(a) && checkWhole(key, v) != nil {
+			return nil // the same key twice, or too many
+		}
+		return v
+	case "scratchpad":
+		var a, b string
+		if json.Unmarshal(theirs, &a) != nil || json.Unmarshal(mine, &b) != nil || b == "" || strings.Contains(a, b) {
+			return nil
+		}
+		if a != "" {
+			b = a + "\n\n" + b
+		}
+		if len(b) > maxScratchpad {
+			return nil
+		}
+		return pack(b)
+	}
+	return nil
+}
+
+func checkWhole(key string, v json.RawMessage) error {
+	switch key {
+	case "commands":
+		return checkAs(func(l *[]Command) error { return checkCommands(*l) })(v)
+	case "keys":
+		return checkAs(func(l *[]Key) error { return sessions.CheckKeys(*l) })(v)
+	case "scratchpad":
+		return checkAs(func(s *string) error {
+			if len(*s) > maxScratchpad || !utf8.ValidString(*s) {
+				return errors.New("the scratchpad is too long")
+			}
+			return nil
+		})(v)
+	}
+	return nil
+}
+
+// written is what came in, and what has to happen after it is saved.
+type written struct {
+	changed []string
+	forget  []string // references in the keychain
+	skipped []error
+}
+
+// writeData carries out what other computers have changed. What cannot be used
+// here is left out and told about.
+func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (w written, err error) {
+	_, list, err := sessions.AllIn(ctx, tx)
+	if err != nil {
+		return w, err
+	}
+	mine := map[string]*sessions.Session{}
+	for _, s := range list {
+		mine[s.ID] = s
+	}
+	profiles, err := credentials.AllIn(ctx, tx)
+	if err != nil {
+		return w, err
+	}
+	have := map[string]credentials.Profile{}
+	for _, p := range profiles {
+		have[p.ID] = p
+	}
+	var tree sessions.Synced
+	var logins []credentials.Profile
+	var goneLogins []string
+	byList := map[string][]cloud.Record{}
+	bad := func(r cloud.Record, err error) {
+		w.skipped = append(w.skipped, fmt.Errorf("%s: %w", r.Key, err))
+	}
+	note := func(what string) {
+		if !slices.Contains(w.changed, what) {
+			w.changed = append(w.changed, what)
+		}
+	}
+	for _, r := range todo {
+		kind, id, _ := strings.Cut(r.Key, "/")
+		switch kind {
+		case "folder":
+			f := sessions.Folder{}
+			if r.Gone {
+				tree.GoneFolders = append(tree.GoneFolders, id)
+			} else if err := errors.Join(json.Unmarshal(r.Value, &f), f.Check()); err != nil || f.ID != id {
+				bad(r, err)
+				continue
+			} else {
+				tree.Folders = append(tree.Folders, f)
+			}
+			note("sessions")
+		case "session":
+			x := sentSession{}
+			if r.Gone {
+				tree.GoneSessions = append(tree.GoneSessions, id)
+			} else if err := json.Unmarshal(r.Value, &x); err != nil || x.ID != id {
+				bad(r, err)
+				continue
+			} else {
+				s := x.Session
+				// Never from outside, whatever the record says.
+				s.Settings.LegacyAlgorithms, s.Settings.AllowPlaintext, s.Settings.ProxyCommand = false, false, ""
+				if s.Meta == nil {
+					s.Meta = map[string]string{}
+				}
+				delete(s.Meta, sessions.InventoryField)
+				if old := mine[id]; old != nil {
+					if v := old.Meta[sessions.InventoryField]; v != "" {
+						s.Meta[sessions.InventoryField] = v
+					}
+					// It was allowed for that host, and for no other.
+					if old.Host == s.Host && old.Protocol == s.Protocol {
+						s.Settings.LegacyAlgorithms, s.Settings.AllowPlaintext, s.Settings.ProxyCommand = old.Settings.LegacyAlgorithms, old.Settings.AllowPlaintext, old.Settings.ProxyCommand
+					}
+				}
+				if err := s.CheckSaved(); err != nil {
+					bad(r, err)
+					continue
+				}
+				tree.Sessions = append(tree.Sessions, &s)
+			}
+			note("sessions")
+		case "profile":
+			x := sentProfile{}
+			old := have[id]
+			if r.Gone {
+				goneLogins = append(goneLogins, id)
+				w.forget = append(w.forget, old.PasswordRef, old.PassphraseRef)
+			} else if err := json.Unmarshal(r.Value, &x); err != nil || x.ID != id {
+				bad(r, err)
+				continue
+			} else {
+				p := x.Profile
+				for _, f := range []struct {
+					ref, mine *string
+				}{{&p.PasswordRef, &old.PasswordRef}, {&p.PassphraseRef, &old.PassphraseRef}} {
+					if credentials.InKeychain(*f.ref) {
+						*f.ref = "" // it would be in another keychain
+					}
+					if !credentials.InKeychain(*f.mine) {
+						continue
+					}
+					if *f.ref == "" { // each computer has its own
+						*f.ref = *f.mine
+					} else {
+						w.forget = append(w.forget, *f.mine)
+					}
+				}
+				if err := c.Profiles.CheckSaved(&p); err != nil {
+					bad(r, err)
+					continue
+				}
+				logins = append(logins, p)
+			}
+			note("credentials")
+		case "commands", "keys", "scratchpad":
+			if r.Gone || id != "" {
+				continue
+			}
+			if err := checkWhole(kind, r.Value); err != nil {
+				bad(r, err)
+				continue
+			}
+			v := string(r.Value)
+			if kind == "scratchpad" {
+				_ = json.Unmarshal(r.Value, &v)
+			}
+			if err := writeSetting(ctx, tx, kind, v); err != nil {
+				return w, err
+			}
+			note(kind)
+		case "preferences":
+			var m map[string]json.RawMessage
+			if r.Gone || json.Unmarshal(r.Value, &m) != nil {
+				continue
+			}
+			for _, k := range ownPreferences {
+				delete(m, k)
+			}
+			v, err := readSetting(ctx, tx, kind)
+			if err != nil {
+				return w, err
+			}
+			p := readPreferences(v)
+			if p, err = p.with(m); err != nil {
+				bad(r, err)
+				continue
+			}
+			if err := writeSetting(ctx, tx, kind, string(pack(p))); err != nil {
+				return w, err
+			}
+			note(kind)
+		default:
+			if _, ok := lists[kind]; !ok {
+				continue // from a newer version; the others get it all the same
+			}
+			if !r.Gone {
+				if err := errors.Join(lists[kind].check(r.Value), named(r.Value, lists[kind].id, id)); err != nil {
+					bad(r, err)
+					continue
+				}
+			}
+			byList[kind] = append(byList[kind], r)
+			note(kind)
+		}
+	}
+	if err := errors.Join(sessions.Sync(ctx, tx, tree), credentials.Sync(ctx, tx, logins, goneLogins)); err != nil {
+		return w, err
+	}
+	for name, rs := range byList {
+		if err := writeList(ctx, tx, name, rs); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+func named(v json.RawMessage, field, id string) error {
+	var m map[string]json.RawMessage
+	var is string
+	if json.Unmarshal(v, &m) != nil || json.Unmarshal(m[field], &is) != nil || is != id {
+		return errors.New("the record is damaged")
+	}
+	return nil
+}
+
+func writeList(ctx context.Context, tx *sql.Tx, name string, rs []cloud.Record) error {
+	ids, by, err := readList(ctx, tx, name)
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(rs, func(a, b cloud.Record) int { return strings.Compare(a.Key, b.Key) })
+	for _, r := range rs {
+		_, id, _ := strings.Cut(r.Key, "/")
+		if r.Gone {
+			delete(by, id)
+			continue
+		}
+		if by[id] == nil {
+			ids = append(ids, id)
+		}
+		by[id] = r.Value
+	}
+	out := []json.RawMessage{}
+	for _, id := range ids {
+		if v := by[id]; v != nil {
+			out = append(out, v)
+			delete(by, id)
+		}
+	}
+	if lists[name].sort {
+		title := func(v json.RawMessage) string {
+			var x struct{ Name string }
+			_ = json.Unmarshal(v, &x)
+			return strings.ToLower(x.Name)
+		}
+		slices.SortStableFunc(out, func(a, b json.RawMessage) int { return strings.Compare(title(a), title(b)) })
+	}
+	return writeSetting(ctx, tx, name, string(pack(out)))
+}
+
+// SyncMissing is something that another computer has for itself, and that must
+// be given here too before it works.
+type SyncMissing struct {
+	Name string `json:"name"`
+	What string `json:"what"` // password, passphrase, proxyCommand, legacy, plaintext
+}
+
+func missing(local map[string]json.RawMessage, me string) []SyncMissing {
+	out := []SyncMissing{}
+	for k, v := range local {
+		kind, _, _ := strings.Cut(k, "/")
+		if kind != "session" && kind != "profile" {
+			continue
+		}
+		var x struct {
+			Name string `json:"name"`
+			Kept keptBy `json:"kept"`
+		}
+		if json.Unmarshal(v, &x) != nil {
+			continue
+		}
+		for _, what := range []string{keepPass, keepPhrase, keepCommand, keepLegacy, keepPlain} {
+			if x.Kept.elsewhere(what, me) && !slices.Contains(x.Kept[what], me) {
+				out = append(out, SyncMissing{x.Name, what})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b SyncMissing) int { return strings.Compare(a.Name+a.What, b.Name+b.What) })
+	return out
+}

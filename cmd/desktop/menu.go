@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/geekterm/geekterm/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -45,7 +46,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "lock-setup", "schemes", "palette", "import", "import-openssh", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome":
 		d.newWindow(action)
 	}
 }
@@ -63,12 +64,37 @@ func (d *desktop) showFolder(dir string) {
 	}
 }
 
+// firstMenu is for the window that is shown before the data is open. It has what
+// is needed to paste a password.
+func (d *desktop) firstMenu() *application.Menu {
+	d.lang.Store(app.SystemLanguage())
+	m := d.app.NewMenu()
+	if runtime.GOOS == "darwin" {
+		m.AddRole(application.AppMenu)
+		d.editRoles(m.AddSubmenu(d.tr("Rediger", "Edit")))
+	}
+	return m
+}
+
+// editRoles adds the system's own items, so they also work in text fields.
+func (d *desktop) editRoles(e *application.Menu) {
+	for _, r := range []struct {
+		role   application.Role
+		en, da string
+	}{
+		{application.Undo, "Undo", "Fortryd"}, {application.Redo, "Redo", "Gentag"}, {application.Cut, "Cut", "Klip"},
+		{application.Copy, "Copy", "Kopiér"}, {application.Paste, "Paste", "Indsæt"}, {application.SelectAll, "Select All", "Vælg alt"},
+	} {
+		e.AddRole(r.role)
+		if it := e.FindByLabel(r.en); it != nil {
+			it.SetLabel(d.tr(r.da, r.en))
+		}
+	}
+}
+
 func (d *desktop) menu() *application.Menu {
 	mac := runtime.GOOS == "darwin"
 	m := d.app.NewMenu()
-	if mac {
-		m.AddRole(application.AppMenu)
-	}
 	item := func(to *application.Menu, da, en, key string, do func()) {
 		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) {
 			if !d.core.Locked() || en == "Quit" {
@@ -81,6 +107,21 @@ func (d *desktop) menu() *application.Menu {
 	}
 	send := func(action string) func() { return func() { d.send(action) } }
 
+	if mac { // these are in the menu of the program there
+		a := m.AddSubmenu("GeekTerm")
+		a.AddRole(application.About)
+		item(a, "Søg efter ny version…", "Check for Updates…", "", send("update"))
+		a.AddSeparator()
+		item(a, "Indstillinger…", "Settings…", "Cmd+,", send("settings"))
+		a.AddSeparator()
+		a.AddRole(application.ServicesMenu)
+		a.AddSeparator()
+		a.AddRole(application.Hide)
+		a.AddRole(application.HideOthers)
+		a.AddRole(application.UnHide)
+		a.AddSeparator()
+		a.AddRole(application.Quit)
+	}
 	f := m.AddSubmenu(d.tr("Arkiv", "File"))
 	item(f, "Ny session…", "New Session…", shortcut("Cmd+N", "Ctrl+Shift+N"), send("new-session"))
 	item(f, "Ny mappe…", "New Folder…", "", send("new-folder"))
@@ -100,14 +141,21 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Værtsnøgler…", "Host Keys…", "", send("hostkeys"))
 	item(f, "Proxyer…", "Proxies…", "", send("proxies"))
 	f.AddSeparator()
+	item(f, "Skabeloner…", "Templates…", "", send("templates"))
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
 	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
-	item(f, "Hent udstyr fra NetBox…", "Get Equipment from NetBox…", "", send("inventory"))
+	item(f, "Importér fra PuTTY…", "Import from PuTTY…", "", send("import-putty"))
+	item(f, "Hent udstyr fra servere og labs…", "Get Equipment from Servers and Labs…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
+	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))
+	item(f, "Synkronisér med andre computere…", "Synchronise with Other Computers…", "", send("sync"))
 	f.AddSeparator()
-	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))
-	f.AddSeparator()
+	if !mac {
+		item(f, "Indstillinger…", "Settings…", "", send("settings")) // Ctrl+, is in the page
+		item(f, "Søg efter ny version…", "Check for Updates…", "", send("update"))
+		f.AddSeparator()
+	}
 	item(f, "Luk terminal", "Close Terminal", shortcut("Cmd+W", "Ctrl+Shift+W"), send("close"))
 	if !mac {
 		item(f, "Afslut", "Quit", "", d.app.Quit)
@@ -115,19 +163,7 @@ func (d *desktop) menu() *application.Menu {
 
 	e := m.AddSubmenu(d.tr("Rediger", "Edit"))
 	if mac {
-		// The system's own items, so they also work in text fields.
-		for _, r := range []struct {
-			role   application.Role
-			en, da string
-		}{
-			{application.Undo, "Undo", "Fortryd"}, {application.Redo, "Redo", "Gentag"}, {application.Cut, "Cut", "Klip"},
-			{application.Copy, "Copy", "Kopiér"}, {application.Paste, "Paste", "Indsæt"}, {application.SelectAll, "Select All", "Vælg alt"},
-		} {
-			e.AddRole(r.role)
-			if it := e.FindByLabel(r.en); it != nil {
-				it.SetLabel(d.tr(r.da, r.en))
-			}
-		}
+		d.editRoles(e)
 	} else {
 		// Not the built-in items: their paste skips the check for commands
 		// that would run at once, and their copy does not see the terminal.
@@ -150,6 +186,7 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Filer (SFTP og SCP)", "Files (SFTP and SCP)", shortcut("Cmd+E", "Ctrl+Shift+U"), send("files"))
 	item(t, "Send eller modtag fil gennem terminalen…", "Send or Receive a File Through the Terminal…", "", send("modem"))
 	item(t, "TFTP-server…", "TFTP Server…", "", send("tftp"))
+	item(t, "Netværksværktøjer…", "Network Tools…", "", send("network"))
 	item(t, "Vis kommandolinje", "Show Command Line", shortcut("Cmd+J", "Ctrl+Shift+J"), send("command-bar"))
 	item(t, "Gemte kommandoer…", "Saved Commands…", "", send("commands"))
 	item(t, "Scripts", "Scripts", "", send("scripts"))
@@ -162,6 +199,22 @@ func (d *desktop) menu() *application.Menu {
 	item(t, "Del til højre", "Split Right", shortcut("Cmd+D", "Ctrl+Shift+D"), send("split-right"))
 	item(t, "Del nedad", "Split Down", shortcut("Cmd+Shift+D", "Ctrl+Shift+E"), send("split-down"))
 	item(t, "Næste rude", "Next Pane", shortcut("Cmd+]", "Ctrl+Shift+O"), send("next-pane"))
+	w := t.AddSubmenu(d.tr("Flyt og stil op", "Move and Arrange"))
+	item(w, "Vis alene, eller alle", "Show Alone, or All", "", send("pane-alone"))
+	item(w, "Egen fane", "Tab of Its Own", "", send("pane-tab"))
+	item(w, "Eget vindue", "Window of Its Own", "", send("pane-window"))
+	w.AddSeparator()
+	item(w, "Flyt til venstre", "Move Left", "", send("pane-left"))
+	item(w, "Flyt til højre", "Move Right", "", send("pane-right"))
+	item(w, "Flyt op", "Move Up", "", send("pane-up"))
+	item(w, "Flyt ned", "Move Down", "", send("pane-down"))
+	w.AddSeparator()
+	item(w, "Gitter", "Grid", "", send("arrange-grid"))
+	item(w, "Ved siden af hinanden", "Side by Side", "", send("arrange-row"))
+	item(w, "Over hinanden", "On Top of Each Other", "", send("arrange-col"))
+	item(w, "Fortryd flytningen", "Undo the Move", "", send("undo-move"))
+	w.AddSeparator()
+	item(w, "Panelet til den anden side", "Panel to the Other Side", "", send("panel-side"))
 
 	v := m.AddSubmenu(d.tr("Vis", "View"))
 	item(v, "Sessionsliste", "Session List", shortcut("Cmd+B", "Ctrl+Shift+B"), send("sidebar"))
@@ -180,5 +233,8 @@ func (d *desktop) menu() *application.Menu {
 	if mac {
 		m.AddRole(application.WindowMenu)
 	}
+	h := m.AddSubmenu(d.tr("Hjælp", "Help"))
+	item(h, "De første trin…", "First Steps…", "", send("welcome"))
+	item(h, "Rapportér en fejl…", "Report a Bug…", "", send("report"))
 	return m
 }

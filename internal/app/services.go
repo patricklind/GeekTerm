@@ -30,10 +30,15 @@ import (
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/terminal"
 	"github.com/geekterm/geekterm/internal/transfer"
+	"github.com/geekterm/geekterm/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.1.0"
+const Version = "0.10.0"
+
+// leftoverSetting holds what uploads that were given up have left on servers.
+// It stays on this computer, as the local files do.
+const leftoverSetting = "upload-leftovers"
 
 // Core wires the components together. It has no dependency on a window.
 type Core struct {
@@ -51,14 +56,17 @@ type Core struct {
 	Scripts  *script.Manager
 	Configs  *configs.Store
 	plans    schedules
+	Sync     *syncer
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
 }
 
-// DataDir is the per-user application data directory.
-func DataDir() (string, error) {
+// DataDir is the per-user application data directory. The data may be in another
+// one; see Home.
+func DataDir() (Home, error) {
 	if d := os.Getenv("GEEKTERM_DATA_DIR"); d != "" {
-		return filepath.Abs(d)
+		d, err := filepath.Abs(d)
+		return Home{d, true}, err
 	}
 	base, err := os.UserConfigDir()
 	if runtime.GOOS == "windows" {
@@ -66,20 +74,27 @@ func DataDir() (string, error) {
 		base, err = os.UserCacheDir()
 	}
 	if err != nil {
-		return "", err
+		return Home{}, err
 	}
-	return filepath.Join(base, "GeekTerm"), nil
+	return Home{filepath.Join(base, "GeekTerm"), false}, nil
 }
 
 func NewCore(ctx context.Context, dir string) (*Core, error) {
-	db, err := database.Open(ctx, filepath.Join(dir, "geekterm.db"))
+	c := &Core{}
+	return c, c.Load(ctx, dir)
+}
+
+// Load opens the data in dir. Until then nothing else may be used, although the
+// services may have the core already.
+func (c *Core) Load(ctx context.Context, dir string) error {
+	db, err := openData(ctx, dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	st, err := sessions.NewStore(ctx, db)
 	if err != nil {
 		db.Close()
-		return nil, err
+		return err
 	}
 	op := credentials.OnePassword{}
 	reg := credentials.NewRegistry(op, credentials.Keychain{}, credentials.NewBitwarden(""), credentials.NewKeePassXC(""), credentials.Vault{})
@@ -87,7 +102,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	if home, err := os.UserHomeDir(); err == nil {
 		hk.ReadOnly = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, Memory: &credentials.Memory{}, HostKeys: hk, Dir: dir}
+	c.DB, c.Sessions, c.Profiles, c.OP, c.Secrets, c.Memory, c.HostKeys, c.Dir = db, st, credentials.NewStore(db, reg), op, reg, &credentials.Memory{}, hk, dir
 	c.Engine = &terminal.Engine{
 		Sessions: st, Profiles: c.Profiles, Secrets: reg, Memory: c.Memory, HostKeys: hk,
 		Audit: func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
@@ -97,6 +112,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 			}
 			return filepath.Join(dir, "logs")
 		},
+		Shell: func() string { return c.prefs.Load().Shell },
 	}
 	p := defaults()
 	c.use(&p)
@@ -109,6 +125,13 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 			a.Event.Emit("transfer", t)
 		}
 	}}
+	if v, err := db.Setting(ctx, leftoverSetting); err == nil && v != "" {
+		_ = json.Unmarshal([]byte(v), &c.Files.Left)
+	}
+	c.Files.Keep = func(l []files.Leftover) {
+		b, _ := json.Marshal(l)
+		_ = db.SetSetting(context.Background(), leftoverSetting, string(b))
+	}
 	c.Engine.Ended = c.Files.End
 	c.Engine.Locked = c.Locked
 	c.Engine.Proxy = c.Proxy
@@ -121,11 +144,13 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	}}
 	if err := c.startLock(ctx); err != nil {
 		db.Close()
-		return nil, err
+		return err
 	}
 	go c.watchLock()
 	c.plans.start(c)
-	return c, nil
+	c.Sync = newSyncer(c)
+	c.Sync.start(ctx)
+	return nil
 }
 
 func (c *Core) use(p *Preferences) {
@@ -134,7 +159,11 @@ func (c *Core) use(p *Preferences) {
 }
 
 func (c *Core) Close() error {
+	if c.Sync == nil { // it was never opened
+		return nil
+	}
 	c.guard.once.Do(func() { close(c.guard.stop) })
+	c.Sync.close()
 	c.plans.close()
 	c.Scripts.Stop()
 	c.Files.Close()
@@ -403,10 +432,30 @@ type Info struct {
 	LogDir  string `json:"logDir"` // when none is chosen
 	// Language is what the interface uses when it follows the system: da or en.
 	Language string `json:"language"`
+	// Shells are those that a local terminal can run.
+	Shells []connection.Shell `json:"shells"`
+	// NoUpdate tells why this copy cannot replace itself with a new version.
+	NoUpdate string `json:"noUpdate"`
 }
 
 func (s *SystemService) Info() Info {
-	return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs"), SystemLanguage()}
+	i := Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs"), SystemLanguage(), connection.Shells(), ""}
+	if err := update.Place(); err != nil {
+		i.NoUpdate = err.Error()
+	}
+	return i
+}
+
+// ShowFolder opens the folder with the logs or the data in the file manager.
+func (s *SystemService) ShowFolder(what string) error {
+	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir}[what]
+	if dir == "" {
+		return errors.New("unknown folder")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return application.Get().Env.OpenFileManager(dir, false)
 }
 
 type Preferences struct {
@@ -427,6 +476,7 @@ type Preferences struct {
 	Highlights   []Highlight `json:"highlights"`
 	Reconnect    bool        `json:"reconnect"` // after a lost connection
 	Restore      string      `json:"restore"`   // at start: off, tabs, connect
+	Updates      string      `json:"updates"`   // of GeekTerm: ask (nothing is chosen, so nothing is done), off, tell, fetch
 
 	// How the terminal looks. A scheme the interface does not know is the
 	// standard one.
@@ -442,6 +492,7 @@ type Preferences struct {
 
 	Bell         string `json:"bell"`     // off, mark, sound
 	Activity     bool   `json:"activity"` // mark hidden tabs with new output
+	Notices      bool   `json:"notices"`  // on the icon, when another program is used
 	ScrollSpeed  int    `json:"scrollSpeed"`
 	Separators   string `json:"separators"` // end a word at a double click
 	Reuse        bool   `json:"reuse"`      // show a session that is already open
@@ -456,12 +507,13 @@ type Preferences struct {
 
 	LockMinutes int               `json:"lockMinutes"` // password managers
 	LogDir      string            `json:"logDir"`      // "" is in the data folder
+	Shell       string            `json:"shell"`       // for local terminals; "" is the standard one
 	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", RightClick: "menu",
-		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
+	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
+		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 			{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
@@ -490,6 +542,8 @@ func (p Preferences) validate() error {
 		return errors.New("unknown choice for the right mouse button")
 	case p.Restore != "off" && p.Restore != "tabs" && p.Restore != "connect":
 		return errors.New("unknown choice for the start")
+	case p.Updates != "ask" && p.Updates != "off" && p.Updates != "tell" && p.Updates != "fetch":
+		return errors.New("unknown choice for updates")
 	case !schemeName.MatchString(p.DarkScheme) || !schemeName.MatchString(p.LightScheme):
 		return errors.New("unknown colour scheme")
 	case p.UISize < 80 || p.UISize > 200:
@@ -514,6 +568,8 @@ func (p Preferences) validate() error {
 		return errors.New("invalid characters between words")
 	case p.LockMinutes < 1 || p.LockMinutes > 24*60:
 		return errors.New("the time before locking must be between 1 and 1440 minutes")
+	case len(p.Shell) > 256 || strings.ContainsFunc(p.Shell, unicode.IsControl):
+		return errors.New("unknown shell")
 	case p.LogDir != "" && !filepath.IsAbs(p.LogDir):
 		return errors.New("the log folder must be a full path")
 	}
@@ -527,17 +583,18 @@ func (p Preferences) validate() error {
 }
 
 func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {
-	p := defaults()
 	v, err := s.c.DB.Setting(ctx, "preferences")
-	if err != nil || v == "" {
-		return p, err
-	}
+	return readPreferences(v), err
+}
+
+func readPreferences(v string) Preferences {
+	p := defaults()
 	var m map[string]json.RawMessage
-	if json.Unmarshal([]byte(v), &m) != nil {
-		return p, nil
+	if v == "" || json.Unmarshal([]byte(v), &m) != nil {
+		return p
 	}
 	if q, err := p.with(m); err == nil {
-		return q, nil
+		return q
 	}
 	// One that cannot be used must not take the others with it.
 	for k, one := range m {
@@ -545,7 +602,7 @@ func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {
 			p = q
 		}
 	}
-	return p, nil
+	return p
 }
 
 // with returns p with some of it replaced.
@@ -642,7 +699,11 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	return p, s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) })
+	if err := s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) }); err != nil || !s.c.DB.Encrypted() {
+		return p, err
+	}
+	// It is encrypted too, and cannot be opened without this.
+	return p, keeper(s.c.Dir).CopyTo(strings.TrimSuffix(p, filepath.Ext(p)) + ".key")
 }
 
 // replace writes a file the user has chosen in a save dialog, which has

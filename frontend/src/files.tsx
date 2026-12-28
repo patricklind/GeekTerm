@@ -1,10 +1,10 @@
-// The file panel: SFTP, or SCP for one file, over the connection of the terminal in use.
+// The file panel: SFTP, or SCP for files whose names are known, over the connection of the terminal in use.
 import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, message, type Entry, type Transfer } from "./api";
 import { locale, t, terr } from "./i18n";
 import { bytes, joinPath, parentPath, showHidden } from "./logic";
-import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
+import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./ui";
 
 type Ask = { k: "mkdir" } | { k: "rename" | "chmod"; e: Entry } | { k: "delete"; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | { k: "scp" } | null;
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
@@ -117,7 +117,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   };
 
   return (
-    <aside className="files" aria-label={`${t("Files")}: ${title}`} data-file-drop-target="" data-files={term}>
+    <aside className="files" aria-label={`${t("Files")}: ${title}`} data-file-drop-target="" data-files={term} data-drop={dir ? t("Upload to {dir}", { dir }) : undefined}>
       <header><strong title={title}>{t("Files")} · {title}</strong><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <form className="where" onSubmit={(e) => { e.preventDefault(); void go(typed); }}>
         <button type="button" title={t("Folder above")} aria-label={t("Folder above")} disabled={parentPath(dir) === dir} onClick={up}><Icon name="up" /></button>
@@ -128,11 +128,11 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button disabled={!dir} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
         <button disabled={!dir} onClick={() => setAsk({ k: "mkdir" })}>{t("New folder")}</button>
-        <button title={t("One file by its name, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
+        <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
-      {err && !dir && <p className="note scp">{t("If the equipment only has SCP, one file can be moved by its name.")}</p>}
+      {err && !dir && <p className="note scp">{t("If the equipment only has SCP, files can be moved by their names.")}</p>}
       <div className="list" ref={list} data-area="" role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
         {shown.map((e, i) => (
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
@@ -144,7 +144,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       </div>
       {jobs.length > 0 && <div className="jobs" aria-label={t("Transfers")}>
         {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} />)}
-        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => setJobs((a) => a.filter((x) => !ended(x))), fail)}>{t("Clear finished")}</button>}
+        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => { setJobs((a) => a.filter((x) => !ended(x))); if (jobs.some((x) => x.up && x.resume)) void go(here.current); }, fail)}>{t("Clear finished")}</button>}
         {running && <small className="note">{t("Transfers stop if the connection is lost, and can go on when it is back.")}</small>}
       </div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
@@ -168,13 +168,14 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
 }
 
 function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
+  const left = usePace(x.done, x.total, x.state === "running");
   const text = { waiting: t("Waiting"), running: "", done: t("Done"), failed: x.resume ? t("Stopped") : t("Failed"), cancelled: t("Cancelled") }[x.state];
   return (
     <div className="job" title={x.to}>
       <span>{x.up ? "↑" : "↓"} {showHidden(x.name)}</span>
       {!ended(x) ? <button aria-label={`${t("Cancel")}: ${x.name}`} title={t("Cancel")} onClick={() => void api.cancelTransfer(x.id)}><Icon name="close" /></button> : <small className={x.state === "failed" ? "error" : ""}>{text}</small>}
       {x.state === "running" && <progress max={Math.max(1, x.total)} value={x.done} aria-label={x.name} />}
-      <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${bytes(x.done)}${ended(x) ? "" : ` / ${bytes(x.total)}`}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
+      <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${ended(x) ? bytes(x.done) : amount(x.done, x.total, left)}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
       {x.resume && <button className="again" title={t("Goes on from where it stopped")} aria-label={`${t("Go on")}: ${x.name}`} onClick={() => resume(x)}>{t("Go on")}</button>}
       <small className="to">→ {showHidden(x.to)}</small>
     </div>
@@ -183,11 +184,13 @@ function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
 
 function ScpDialog({ title, term, onClose }: { title: string; term: string; onClose: () => void }) {
   const [up, setUp] = useState(false), [path, setPath] = useState("");
-  const submit = async () => { if (await (up ? api.putScp : api.getScp)(term, path.trim())) onClose(); };
+  const files = path.split("\n").map((l) => l.trim()).filter(Boolean), to = files[0] ?? "";
+  const submit = async () => { if (await (up ? api.putScp(term, to) : api.getScp(term, files))) onClose(); };
   return (
-    <Modal title={`SCP: ${title}`} submit={up ? t("Choose a file and send…") : t("Download…")} disabled={!path.trim() || (!up && /[/:]$/.test(path.trim()))} onClose={onClose} onSubmit={submit}>
+    <Modal title={`SCP: ${title}`} submit={up ? t("Choose files and send…") : t("Download…")} disabled={!files.length || (!up && files.some((f) => /[/:]$/.test(f)))} onClose={onClose} onSubmit={submit}>
       <Row label={t("Direction")}><select value={up ? "up" : ""} onChange={(e) => setUp(!!e.target.value)}><option value="">{t("From the server to this computer")}</option><option value="up">{t("From this computer to the server")}</option></select></Row>
-      <Row label={t("File on the server")} hint={up ? t("If it ends with / or :, the file keeps its name.") : undefined}><input data-first="" className="mono" value={path} placeholder={up ? "flash:" : "flash:/config.text"} onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>
+      {up ? <Row label={t("Place on the server")} hint={t("If it ends with / or :, the files keep their names. Several files need that.")}><input data-first="" className="mono" value={to} placeholder="flash:" onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>
+        : <Row label={t("Files on the server")} hint={t("One on each line.")}><textarea data-first="" className="mono" rows={4} value={path} placeholder={"flash:/config.text\nflash:/vlan.dat"} onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>}
       {up && <p className="error">{t("A file with the same name is replaced without a question, as SCP cannot tell whether there is one.")}</p>}
     </Modal>
   );

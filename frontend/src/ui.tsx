@@ -1,12 +1,17 @@
 // Small shared building blocks.
-import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { message } from "./api";
 import { whenOpen } from "./shut";
 import { t } from "./i18n";
+import { bytes, pace, type Sample, type Status } from "./logic";
+import { Clipboard } from "@wailsio/runtime";
 
 const paths: Record<string, string> = {
+  undo: "M3 6.5h6.5a3.5 3.5 0 010 7H6M5.5 4L3 6.5 5.5 9", look: "M8 2a6 6 0 100 12c1.2 0 1.4-.9 1-1.6-.5-.9 0-1.9 1.1-1.9H12a2 2 0 002-2C14 4.5 11.3 2 8 2zM5 7.5h.01M7 4.8h.01M10.3 5.3h.01", keyboard: "M1.5 4h13v8h-13zM4 6.5h.01M6.7 6.5h.01M9.3 6.5h.01M12 6.5h.01M5 9.5h6", info: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 7.5V11M8 5h.01",
+  cloud: "M4.5 12.5a3 3 0 01-.3-6 4 4 0 017.7.6 2.7 2.7 0 01-.4 5.4z", lock: "M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2", unlock: "M3.5 7h9v6.5h-9zM5.5 7V4.5a2.5 2.5 0 014.8-1", alert: "M8 2.5l6 11H2zM8 6.5v3.5M8 12h.01",
   plus: "M8 3v10M3 8h10", folder: "M2 4.5h4l1.5 1.5H14v6.5H2z", terminal: "M3 4l4 4-4 4M8.5 12H13", bolt: "M9 2L4 9h4l-1 5 5-7H8z",
-  sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12",
+  sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12", net: "M8 5.5V8M3.5 10.5V8h9v2.5M6 2h4v3.5H6zM1.5 10.5h4V14h-4zM10.5 10.5h4V14h-4z",
+  more: "M3 3h10v10H3zM3 5.5h10", less: "M5.5 5.5V3H13v7.5h-2.5M3 5.5h7.5V13H3z",
   up: "M8 13V3M4 7l4-4 4 4", refresh: "M13 8a5 5 0 11-1.5-3.6M13 2.5V5h-2.5", file: "M4 2h5l3 3v9H4zM9 2v3h3",
   diff: "M3 2h10v12H3zM8 4v4M6 6h4M6 11h4", play: "M5 3l8 5-8 5z", note: "M3 2h10v12H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
   close: "M4 4l8 8M12 4l-8 8", gear: "M8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4", list: "M2.5 4h11M2.5 8h11M2.5 12h11", chevron: "M6 4l4 4-4 4", server: "M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01", search: "M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14",
@@ -14,6 +19,9 @@ const paths: Record<string, string> = {
 export const Icon = ({ name, fill }: { name: string; fill?: boolean }) => (
   <svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d={paths[name]} fill={fill ? "currentColor" : "none"} /></svg>
 );
+
+/** How a terminal is doing, in words. Colour alone never says it. */
+export const statusText = (): Record<Status, string> => ({ wait: t("Waiting for you"), connecting: t("Connecting"), again: t("Connects again by itself"), connected: t("Connected"), closed: t("Disconnected") });
 
 /** Modal built on <dialog>: focus trapping, Escape and inert background are native. */
 export function Modal({ title, children, onClose, onSubmit, submit, danger, disabled, wide, cancel, className = "", extra, guard, describe, also, onPage }: {
@@ -28,8 +36,10 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
   const id = useId();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false), [asking, setAsking] = useState(false);
-  const dirty = useRef(false), led = useRef(false);
-  const leave = () => { if (guard && dirty.current && !asking) setAsking(true); else onClose(); };
+  const dirty = useRef(false), led = useRef(false), at = useRef<HTMLElement | null>(null);
+  const leave = () => { if (guard && dirty.current && !asking) { const el = document.activeElement as HTMLElement; at.current = el !== ref.current && ref.current!.contains(el) ? el : null; setAsking(true); } else onClose(); };
+  const stay = () => { setAsking(false); setTimeout(() => at.current?.isConnected ? at.current.focus() : ref.current?.querySelector<HTMLElement>("footer button")?.focus()); };
+  const escape = () => { if (asking) stay(); else leave(); };
   // The browser cannot point at a field on a page that is not shown.
   const lead = (e: FormEvent) => {
     const el = e.target as HTMLInputElement, page = el.closest<HTMLElement>("[data-page]"), fold = el.closest("details");
@@ -60,16 +70,18 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
     try { await onSubmit(other); } catch (x) { setErr(message(x)); } finally { setBusy(false); }
   };
   return (
-    <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`.trim()} aria-labelledby={id} aria-describedby={describe ? `${id}b` : undefined} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); if (asking) setAsking(false); else leave(); }}>
+    <dialog ref={ref} className={`${wide ? "wide" : ""} ${className}`.trim()} aria-labelledby={id} aria-describedby={describe ? `${id}b` : undefined} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); escape(); }}
+      // Some web views only let a dialog refuse Escape once, so the key is taken before that.
+      onKeyDown={(e) => { if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing) return; e.preventDefault(); e.stopPropagation(); escape(); }}>
       <form onSubmit={go} autoComplete="off" onChange={() => { dirty.current = true; }} onInvalidCapture={lead}>
         <h2 id={id}>{title}</h2>
         <div className="body" id={`${id}b`}>{children}</div>
         {err && <p className="error" role="alert">{err}</p>}
-        {asking ? <footer key="ask" role="alertdialog" aria-label={t("Discard the changes?")}><span className="grow">{t("Discard the changes?")}</span><button type="button" className="danger" onClick={onClose}>{t("Discard")}</button><button type="button" autoFocus className="primary" onClick={() => setAsking(false)}>{t("Keep editing")}</button></footer>
+        {asking ? <footer key="ask" role="alertdialog" aria-label={t("Discard the changes?")}><span className="grow">{t("Discard the changes?")}</span><button type="button" className="danger" onClick={onClose}>{t("Discard")}</button><button type="button" autoFocus className="primary" onClick={stay}>{t("Keep editing")}</button></footer>
         : <footer key="end">{extra}{extra && <span className="grow" />}
           <button type="button" onClick={leave}>{cancel ?? (onSubmit ? t("Cancel") : t("Close"))}</button>
-          {onSubmit && also && <button type="submit" value="also" disabled={disabled || busy}>{also}</button>}
-          {onSubmit && <button type="submit" className={danger ? "danger" : "primary"} disabled={disabled || busy}>{submit ?? t("Save")}</button>}
+          {onSubmit && also && <button type="submit" value="also" disabled={disabled} aria-disabled={busy || undefined}>{also}</button>}
+          {onSubmit && <button type="submit" className={danger ? "danger" : "primary"} disabled={disabled} aria-disabled={busy || undefined}>{submit ?? t("Save")}</button>}
         </footer>}
       </form>
     </dialog>
@@ -96,10 +108,46 @@ export function Pages({ tabs, at, set }: { tabs: [number, string, boolean?][]; a
   return <div className="tabs" role="tablist" onKeyDown={key}>{tabs.map(([i, n, used]) => <button type="button" role="tab" tabIndex={at === i ? 0 : -1} aria-selected={at === i} key={i} onClick={() => set(i)}>{n}{used && <i className="used" role="img" aria-label={t("Has its own settings")} title={t("Has its own settings")} />}</button>)}</div>;
 }
 
-/** A line that can be dragged, or moved with the arrow keys. */
-export function Splitter({ className, label, across, value, style, onPointerDown, move }: { className: string; label: string; across: boolean; value: number; style?: React.CSSProperties; onPointerDown: (e: React.PointerEvent) => void; move: (step: number) => void }) {
-  return <div className={className} role="separator" tabIndex={0} aria-label={label} aria-orientation={across ? "vertical" : "horizontal"} aria-valuenow={Math.round(value)} style={style} onPointerDown={onPointerDown}
-    onKeyDown={(e) => { const step = (across ? { ArrowRight: 1, ArrowLeft: -1 } : { ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[e.key as "ArrowRight"]; if (step) { e.preventDefault(); move(step); } }} />;
+/** A line that can be dragged, or moved with the arrow keys. flip: what it sizes is after it. */
+export function Splitter({ className, label, across, value, min, max, step, flip, unit, style, onPointerDown, set }: { className: string; label: string; across: boolean; value: number; min: number; max: number; step: number; flip?: boolean; unit: string; style?: React.CSSProperties; onPointerDown: (e: React.PointerEvent) => void; set: (v: number) => void }) {
+  const key = (e: React.KeyboardEvent) => {
+    const [less, more] = across ? (flip ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"]) : ["ArrowUp", "ArrowDown"];
+    const v = e.key === less ? value - step : e.key === more ? value + step : e.key === "Home" ? min : e.key === "End" ? max : null;
+    if (v === null) return;
+    e.preventDefault();
+    set(Math.min(max, Math.max(min, v)));
+  };
+  const now = Math.round(value);
+  return <div className={className} role="separator" tabIndex={0} aria-label={label} aria-orientation={across ? "vertical" : "horizontal"} aria-valuenow={now} aria-valuemin={min} aria-valuemax={max} aria-valuetext={`${now} ${unit}`} style={style} onPointerDown={onPointerDown} onKeyDown={key} />;
+}
+
+/** Follows the pointer until it is let go, also when that happens somewhere else. */
+export function drag(e: React.PointerEvent, move: (e: PointerEvent) => void) {
+  const el = e.currentTarget, over = new AbortController(), { signal } = over;
+  el.setPointerCapture(e.pointerId);
+  el.addEventListener("pointermove", (ev) => move(ev as PointerEvent), { signal });
+  for (const k of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(k, () => over.abort(), { signal });
+}
+
+/** How long a transfer has left, or that nothing comes. */
+export function usePace(done: number, total: number, on: boolean): string {
+  const seen = useRef<Sample[]>([]), [, tick] = useState(0);
+  const last = seen.current.at(-1);
+  if (last && done < last.done) seen.current = []; // the next file of several
+  if (on && (!last || last.done !== done)) seen.current = [...seen.current.filter((x) => Date.now() - x.at < 15_000), { at: Date.now(), done }];
+  useEffect(() => { if (!on) { seen.current = []; return; } const h = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(h); }, [on]);
+  if (!on) return "";
+  const { left, still } = pace(seen.current, total, Date.now());
+  return still >= 10 ? t("Nothing for {n} s", { n: still }) : left < 0 ? "" : left < 60 ? t("Less than a minute left") : t("About {n} min left", { n: Math.ceil(left / 60) });
+}
+/** What has come, of how much, and how long it takes. */
+export const amount = (done: number, total: number, left: string) => [`${bytes(done)}${total > 0 ? ` / ${bytes(total)}` : ""}`, left].filter(Boolean).join(" · ");
+
+/** Says on the button itself that it was copied. */
+export function CopyButton({ text, label, disabled, onError }: { text: string; label?: string; disabled?: boolean; onError?: (e: unknown) => void }) {
+  const [done, setDone] = useState(0);
+  useEffect(() => { if (!done) return; const h = setTimeout(() => setDone(0), 1500); return () => clearTimeout(h); }, [done]);
+  return <><button type="button" aria-label={label} disabled={disabled} onClick={() => void Clipboard.SetText(text).then(() => setDone((n) => n + 1), (e) => onError?.(e))}>{done ? t("Copied") : t("Copy")}</button><span className="hear" role="status">{done ? t("Copied") : ""}</span></>;
 }
 
 /** What a window remembers about its own look. */
@@ -120,11 +168,10 @@ export interface MenuItem { label: string; run: () => void; danger?: boolean; of
 export interface MenuAt { x: number; y: number; items: (MenuItem | null)[] }
 export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!;
-    const r = el.getBoundingClientRect();
-    el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - r.width - 4))}px`;
-    el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - r.height - 4))}px`;
+    el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - el.offsetWidth - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - el.offsetHeight - 4))}px`;
     const away = (e: Event) => { if (!el.contains(e.target as Node)) onClose(); };
     addEventListener("pointerdown", away, true);
     addEventListener("blur", onClose);
@@ -132,16 +179,18 @@ export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }
   }, [at, onClose]);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    ref.current!.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     // A command may have moved the focus on purpose; only a lost one is restored.
     return () => { if (!document.activeElement || document.activeElement === document.body) before?.focus?.(); };
   }, []);
+  // Also when one menu leads to another.
+  useEffect(() => { ref.current!.querySelector<HTMLElement>("button:not(:disabled)")?.focus(); }, [at]);
   const key = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+    const all = [...ref.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); all.at(e.key === "Home" ? 0 : -1)?.focus(); }
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const all = [...ref.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus();
   };
   return (

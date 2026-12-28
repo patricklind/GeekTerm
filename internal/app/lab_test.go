@@ -43,17 +43,25 @@ func newLab(t *testing.T) *lab {
 	if pw == "" {
 		t.Skip("needs the containers; run make lab")
 	}
-	keyring.MockInit()
 	if os.Getenv("SSH_AUTH_SOCK") != "" {
 		t.Fatal("not with the keys of whoever runs this; run make lab")
 	}
+	x := newQuiet(t)
+	x.pw = pw
+	x.jump = x.session("server", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
+	return x
+}
+
+// newQuiet makes one that uses no containers.
+func newQuiet(t *testing.T) *lab {
+	keyring.MockInit()
 	ctx, cancel := context.WithCancel(context.Background())
 	c, err := NewCore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cancel(); c.Close() })
-	x := &lab{t: t, c: c, ctx: ctx, pw: pw, events: make(chan ModemEvent, 1000)}
+	x := &lab{t: t, c: c, ctx: ctx, pw: "s3cret", events: make(chan ModemEvent, 1000)}
 	c.Engine.NoDefaultKeys = true
 	x.modem = NewModemService(c, NewFileService(c))
 	x.modem.emit = func(e ModemEvent) {
@@ -61,7 +69,6 @@ func newLab(t *testing.T) *lab {
 			x.events <- e
 		}
 	}
-	x.jump = x.session("server", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
 	return x
 }
 
@@ -518,6 +525,29 @@ func TestLabLogin(t *testing.T) {
 	}
 }
 
+// A Telnet server behind another program's TLS, with a certificate of its own.
+func TestLabTelnetTLS(t *testing.T) {
+	x := newLab(t)
+	id := x.session("tls", sessions.ProtocolTelnetTLS, "127.0.0.1", 22026, nil)
+	for i := range 2 {
+		s := x.open(id)
+		if s.failed != "" {
+			t.Fatal(s.failed)
+		}
+		if (len(s.asked) > 0) != (i == 0) {
+			t.Errorf("time %d: %+v", i, s.asked)
+		}
+		if i == 0 && (s.asked[0].Certificate == nil || s.asked[0].Certificate.Subject != "CN=lab") {
+			t.Errorf("%+v", s.asked[0])
+		}
+		s.login()
+		if got := s.run("stty size; echo $TERM"); !strings.HasPrefix(got, "40 120") {
+			t.Errorf("%q", got)
+		}
+		s.w.in <- []byte("\x00exit\r")
+	}
+}
+
 func TestLabFiles(t *testing.T) {
 	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
 		t.Run(name, func(t *testing.T) {
@@ -572,12 +602,28 @@ func TestLabFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			done(3)
-			if err := m.GetSCP(s.term, "files/scp x.bin", back); err != nil {
+			if err := m.GetSCP(s.term, []string{"files/scp x.bin"}, back); err != nil {
 				t.Fatal(err)
 			}
 			done(4)
 			if b, _ := os.ReadFile(filepath.Join(back, "scp x.bin")); !bytes.Equal(b, body) {
 				t.Error("SCP: not the same", len(b))
+			}
+			// Two at a time, into a folder and back.
+			small := []byte("hostname b\n")
+			os.WriteFile(filepath.Join(dir, "b.cfg"), small, 0o600)
+			if err := m.PutSCP(s.term, "files/sub/", m.Pick([]string{filepath.Join(dir, "up", "æ b.bin"), filepath.Join(dir, "b.cfg")})); err != nil {
+				t.Fatal(err)
+			}
+			done(6)
+			if err := m.GetSCP(s.term, []string{"files/sub/æ b.bin", "files/sub/b.cfg"}, back); err != nil {
+				t.Fatal(err)
+			}
+			done(8)
+			for name, want := range map[string][]byte{"æ b.bin": body, "b.cfg": small} {
+				if b, _ := os.ReadFile(filepath.Join(back, name)); !bytes.Equal(b, want) {
+					t.Errorf("SCP, several: %s is not the same (%d)", name, len(b))
+				}
 			}
 			if err := m.Delete(x.ctx, s.term, "files", []string{"moved", "sub", "scp x.bin"}); err != nil {
 				t.Error(err)
@@ -664,6 +710,81 @@ func TestLabResume(t *testing.T) {
 					}
 				} else if b, _ := os.ReadFile(p); fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
 					t.Error("not the same")
+				}
+				again.run("rm -rf " + far)
+			})
+		}
+	}
+}
+
+// An upload loses its connection, and GeekTerm is closed before there is
+// another one. The next time the half file goes, and nothing else.
+func TestLabGivenUp(t *testing.T) {
+	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
+		for _, replace := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s replace %v", name, replace), func(t *testing.T) {
+				x := newLab(t)
+				id := x.session(name, sessions.ProtocolSSH, "127.0.0.1", port, nil)
+				far, p := fmt.Sprintf("givenup-%v", replace), filepath.Join(t.TempDir(), "big.bin")
+				s := x.open(id)
+				s.run("rm -rf " + far + "; mkdir " + far + "; echo other > " + far + "/other")
+				want := "other"
+				if replace {
+					s.run("echo old > " + far + "/big.bin")
+					want = "big.bin other"
+				}
+				body := make([]byte, 60_000_000)
+				rand.New(rand.NewSource(6)).Read(body)
+				os.WriteFile(p, body, 0o600)
+				m := x.c.Files
+				if err := m.Upload(s.term, far, m.Pick([]string{p}), replace); err != nil {
+					t.Fatal(err)
+				}
+				for {
+					l := m.Transfers(s.term)
+					if f := l[len(l)-1]; f.Done > 6_000_000 {
+						break
+					} else if f.State == "failed" || f.State == "done" {
+						t.Fatalf("%+v", f)
+					}
+				}
+				s.typed("kill -9 $PPID\r")
+				time.Sleep(500 * time.Millisecond)
+				dir := x.c.Dir
+				if err := x.c.Close(); err != nil {
+					t.Fatal(err)
+				}
+				c, err := NewCore(x.ctx, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { c.Close() })
+				c.Engine.NoDefaultKeys = true
+				x.c = c
+				if len(c.Files.Left) != 1 {
+					t.Fatalf("remembered: %+v", c.Files.Left)
+				}
+				again := x.open(id)
+				ls := "ls -A " + far + " | sort | xargs"
+				if got := again.run("ls -A " + far + " | wc -l"); !strings.Contains(got, fmt.Sprint(len(strings.Fields(want))+1)) {
+					t.Errorf("before: %q", got)
+				}
+				l, err := c.Files.List(x.ctx, again.term, far)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var shown []string
+				for _, e := range l.Entries {
+					shown = append(shown, e.Name)
+				}
+				if got := strings.Join(shown, " "); got != want {
+					t.Errorf("shown: %q", got)
+				}
+				if got := again.run(ls); !strings.Contains(got, want) || strings.Contains(got, ".geekterm-") {
+					t.Errorf("afterwards: %q", got)
+				}
+				if v, _ := c.DB.Setting(x.ctx, leftoverSetting); v != "[]" {
+					t.Errorf("still remembered: %s", v)
 				}
 				again.run("rm -rf " + far)
 			})

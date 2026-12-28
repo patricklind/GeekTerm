@@ -4,16 +4,16 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 51 done, 34 partly, 26 not started, of 111.
+Status: 61 done, 34 partly, 21 not started, of 116.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-|  | Local shell | Partly | macOS checked; Windows (PowerShell) written, not tried in the window; Linux untested | 1–2 |
+|  | Local shell, with a choice of which | Partly | macOS checked; Windows (PowerShell, Command Prompt and Git Bash tried by tests, WSL not), not tried in the window; Linux untested | 1–2 |
 |  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
-|  | Telnet over TLS | No |  | 7 |
-|  | Serial ports | Partly | Speed, data bits, parity, stop bits and break. No flow control; tested with a simulated line, not with hardware | 2 |
+|  | Telnet over TLS | Done | Certificates are checked, and unknown ones accepted like host keys; tested against telnetd behind stunnel, not with equipment. No certificate of your own | 7 |
+|  | Serial ports | Partly | Speed, data bits, parity, stop bits, break and flow control (RTS/CTS or XON/XOFF). Tested with a simulated line, not with hardware; RTS/CTS only that it is turned on | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | Done | Off until allowed for each session | 2 |
 |  | SSH1 | No | Broken protocol; decision pending | 7 |
@@ -22,15 +22,16 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | TAPI modem | No |  | 7 |
 |  | IPv6 addresses | Done |  | 1 |
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
-|  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
+|  | RSA, ECDSA, Ed25519 keys | Done | Checked with OpenSSH, from a file and from an agent: RSA 2048 and 3072, P-256, P-384, P-521 and Ed25519 | 1 |
 |  | DSA keys | No | Broken algorithm; decision pending | 7 |
 |  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
 |  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then | 3 |
 |  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
-|  | Agent login | Partly | Windows agent written, never run | 1–3 |
-|  | Agent forwarding | Partly | No test of its own | 1 |
+|  | Agent login | Partly | The agent of the system, of 1Password or the one in `~/.ssh/config`. Windows agent written, never run | 1–3 |
+|  | Keys as in `~/.ssh/config` | Partly | `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` by host. `Match` other than `all`, and `/etc/ssh/ssh_config`, are not used | 3 |
+|  | Agent forwarding | Partly | Checked with OpenSSH on macOS; the Windows agent has not been tried | 1 |
 |  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
 |  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
 |  | Public Key Assistant (upload a key to a server) | Done | Servers with a Unix shell and `~/.ssh/authorized_keys` | 3 |
@@ -52,8 +53,8 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Double width and height characters | No |  | 7 |
 |  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
 |  | Right-to-left text | No |  | 7 |
-|  | Other character sets, national replacement sets | No |  | 2 |
-|  | 80/132 column switching, fixed column count | No |  | 2 |
+|  | Other character sets, national replacement sets | Partly | 23 sets, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. Not ISO 2022, and no national replacement sets | 2 |
+|  | 80/132 column switching, fixed column count | Done | For a session or a folder. Equipment may switch only after it has asked to (`CSI ? 40 h`) | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
 |  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |
@@ -69,7 +70,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Open links | Done | Always shows the real address first | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting of a selected text | Done | From the right-click menu, in all terminals of the window until it closes | 2 |
-| Keyboard | Key mapping per session: text, script, menu, program | Partly | Text and menu, for the whole application; not per session, no scripts or programs | 2 |
+| Keyboard | Key mapping per session: text, script, menu, program | Partly | Text, script and menu, for the application, a folder or a session. A key cannot start another program | 2 |
 |  | Graphical keymap editor | Partly | A list where the keys are pressed; no picture of a keyboard | 2 |
 |  | Alternate Xterm keyboards (216+, R6), keymap files | No |  | 7 |
 | Logging | Session log to file, start on connect | Done | Also from the menu | 2 |
@@ -77,7 +78,7 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Custom text on connect, disconnect and each line | Done |  | 2 |
 | Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
 |  | Quick Connect | Done |  | 1 |
-|  | Connect bar with autocomplete | Partly | Session search opens with Enter | 1 |
+|  | Connect bar with autocomplete | Done | Quick Connect offers saved sessions while typing, and understands a pasted `ssh` command with a port and user name | 1 |
 |  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
@@ -86,8 +87,9 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | List of open sessions with filter and multi-select | Done | Connect, disconnect or close the chosen ones; the terminals of one window | 2 |
 |  | Session lock | Done | A password for the whole application, at once, after a time without use, and at start. Not per session | 2 |
 |  | Automated logon (expect and send) | Done | Steps for each session; tried with simulated equipment only | 2 |
-|  | Import and export, CSV import, conflict choices | Partly | Known sessions are skipped or added again; no merging into existing folders | 6 |
-|  | Import from other terminal programs | Partly | OpenSSH configuration | 6 |
+|  | Import and export, CSV import, conflict choices | Done | Known sessions are skipped or added again. They go in a new folder or join folders that are there | 6 |
+|  | Session templates | Done | Saved from a session, chosen for a new one | 6 |
+|  | Import from other terminal programs | Partly | OpenSSH, PuTTY and KiTTY, and programs that export XML or keep a folder of `.ini` files. All files but those of OpenSSH were written by the tests; the Windows registry has not been tried by hand | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
 |  | 1Password | Partly | Tested with a simulated CLI only | 3 |
@@ -95,8 +97,9 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
 | Interface | Tabs with status | Done |  | 1 |
 |  | Split panes | Done |  | 1 |
-|  | Several windows | Partly | A tab cannot be moved between windows | 2 |
-|  | Tab groups, tile and cascade | No |  | 2 |
+|  | Drag tabs, terminals and sessions to snap in place | Done | Beside, along a side, change places, own tab; preview, undo, and the same from menus and keys | 2 |
+|  | Several windows | Done | Tabs and terminals move between them and stay connected. The drag out of a window was simulated, not made with a mouse | 2 |
+|  | Tab groups, tile and cascade | Partly | Terminals in a tab are arranged as a grid, side by side or on top of each other. No groups, no cascade | 2 |
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |
 |  | Command Manager | Done | Create, edit, order, folders, and variables that are asked for | 2 |
@@ -109,21 +112,31 @@ Status: 51 done, 34 partly, 26 not started, of 111.
 |  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
+|  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
-|  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
+|  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for files whose names are known, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
-| Deployment | Installer for each platform | Partly | macOS disk image (Apple silicon and Intel); Windows installer built, installed and removed by GitHub Actions; nothing for Linux | 8 |
+| Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
-|  | Choose the configuration folder | Partly | Through an environment variable | 8 |
-|  | Update check | No | Must be opt-in | 8 |
+|  | Choose the configuration folder | Done | At the first start and later; also through an environment variable. Tried on macOS | 8 |
+|  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, and is tried on Windows for each change. Also when it is installed for all users on Windows | 8 |
+|  | Report a bug | Partly | Through the browser. The receiver that makes an account unnecessary is built and tested against a simulated GitHub, but not put up | 8 |
 
 ## Beyond the list
 
-Sessions from the equipment in NetBox, which is only read: done, tried against NetBox 4.7.8.
+Encryption of the data, and the same sessions on several computers through iCloud Drive, OneDrive, Google Drive or a shared folder, encrypted: built, tried on macOS with a folder that imitates iCloud Drive, not with the real cloud programs. See [YOUR-DATA.md](YOUR-DATA.md).
+
+Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
+
+Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with a console opened on each. EVE-NG and Cisco Modeling Labs are built from their published interfaces and tried with imitated servers only.
+
+Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
+
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.
 
 ## Also planned
 
-LibreNMS inventory (read-only), vendor profiles and optional AI that is off by default. None of it is started.
+Optional AI that is off by default. It is not started.

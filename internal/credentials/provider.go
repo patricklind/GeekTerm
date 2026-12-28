@@ -134,7 +134,9 @@ func (Keychain) Resolve(_ context.Context, ref string) (*Secret, error) {
 // Store saves value under a new reference.
 func (Keychain) Store(value string) (string, error) {
 	id := uuid.NewString()
-	if err := keyring.Set(keychainService, id, value); err != nil {
+	if err := keyring.Set(keychainService, id, value); errors.Is(err, keyring.ErrSetDataTooBig) {
+		return "", errors.New("this is too long for the password store of the computer; keep it in a password manager instead")
+	} else if err != nil {
 		return "", fmt.Errorf("system credential store: %w", err)
 	}
 	return keychainScheme + "://" + id, nil
@@ -325,6 +327,7 @@ func (o OnePassword) json(ctx context.Context, dst any, args ...string) error {
 }
 
 // AgentPath maps a profile's AgentSocket to a socket path. "" means no agent.
+// "~/" is the home folder.
 func AgentPath(setting string) string {
 	switch setting {
 	case "none":
@@ -343,6 +346,12 @@ func AgentPath(setting string) string {
 			return `\\.\pipe\openssh-ssh-agent`
 		}
 		return filepath.Join(home, ".1password/agent.sock")
+	}
+	// As it comes from another computer, where the home folder has another name.
+	if rest, ok := strings.CutPrefix(setting, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
 	}
 	return setting
 }

@@ -366,20 +366,87 @@ func (st *Store) Known() func(*Session) bool {
 
 const maxDepth = 32
 
-// Import adds folders and sessions below a new folder, all or nothing. Every
-// ID is replaced, and references are followed only within the lists, so
-// nothing that exists is changed or pointed at. Logins must be real IDs.
-func (st *Store) Import(ctx context.Context, name string, folders []Folder, list []*Session) error {
-	root := Folder{ID: uuid.NewString(), Name: name}
-	if err := root.check(); err != nil {
-		return err
+// Into is where an import goes.
+type Into struct {
+	Name   string // of a new folder at the top, or "" to use what is there:
+	Folder string // this one, or "" for the top
+	// Inherit lets the sessions use the login of the folder, and lend out the
+	// agent as it does. A file may name any host, so the user decides.
+	Inherit bool
+	// Nameless are the login profiles that have no user name of their own.
+	Nameless map[string]bool
+}
+
+// notInherited are the settings that only count for the session itself.
+var notInherited = map[string]bool{"legacyAlgorithms": true, "allowPlaintext": true, "forwards": true, "proxyCommand": true, "remoteCommand": true, "loginSteps": true, "serial": true}
+
+// under gives s what it would have inherited from up, whose folder is not made.
+func (into *Into) under(s *Settings, up Settings) {
+	have, from := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	_ = json.Unmarshal([]byte(js(*s)), &have)
+	_ = json.Unmarshal([]byte(js(up)), &from)
+	for k, v := range from {
+		if _, own := have[k]; own || notInherited[k] ||
+			// These belong together; see resolve.
+			s.CredentialID != nil && (k == "key" || k == "username" && *s.CredentialID != "" && !into.Nameless[*s.CredentialID]) || s.Proxy != nil && k == "proxyCredentialId" {
+			continue
+		}
+		have[k] = v
+	}
+	b, err := json.Marshal(have)
+	var out Settings
+	if err == nil && json.Unmarshal(b, &out) == nil {
+		*s = out
+	}
+}
+
+// Import adds folders and sessions, all or nothing. Every ID is replaced, and
+// references are followed only within the lists, so nothing that exists is
+// changed or pointed at. Without a new folder, folders with the same name in the
+// same place are used, and their own settings count. Logins must be real IDs.
+func (st *Store) Import(ctx context.Context, into Into, folders []Folder, list []*Session) error {
+	base, deep := "", 0
+	var add []Folder
+	there := map[string]string{} // folders that exist, by parent and name
+	place := func(parent, name string) string { return parent + "\x00" + strings.ToLower(name) }
+	exists := map[string]bool{}
+	if into.Name != "" {
+		root := Folder{ID: uuid.NewString(), Name: into.Name}
+		if err := root.check(); err != nil {
+			return err
+		}
+		base, add = root.ID, []Folder{root}
+	} else {
+		all, err := st.Folders(ctx)
+		if err != nil {
+			return err
+		}
+		exists[""] = true
+		for _, f := range all {
+			exists[f.ID] = true
+			if k := place(f.ParentID, f.Name); there[k] == "" {
+				there[k] = f.ID
+			}
+		}
+		if base = into.Folder; !exists[base] {
+			return errors.New("the folder is gone; choose another one")
+		}
+		if base != "" {
+			way, err := st.ancestors(ctx, base)
+			if err != nil {
+				return err
+			}
+			deep = len(way)
+		}
 	}
 	ids, parent, jumps := map[string]string{}, map[string]string{}, map[string]string{}
+	jumpOf, nameOf := map[string]*string{}, map[string]*string{}
 	for _, f := range folders {
 		if ids[f.ID] != "" {
 			return errors.New("two folders in the file have the same id")
 		}
-		ids[f.ID], parent[f.ID] = uuid.NewString(), f.ParentID
+		ids[f.ID], parent[f.ID], jumpOf[f.ID] = uuid.NewString(), f.ParentID, f.Settings.JumpHostID
+		nameOf[f.ID] = f.Settings.Username
 	}
 	for _, s := range list {
 		if jumps[s.ID] != "" {
@@ -391,7 +458,7 @@ func (st *Store) Import(ctx context.Context, name string, folders []Folder, list
 		if n := ids[id]; n != "" {
 			return n
 		}
-		return root.ID
+		return base
 	}
 	jump := func(s *Settings) {
 		if j := s.JumpHostID; j != nil && *j != "" {
@@ -401,33 +468,140 @@ func (st *Store) Import(ctx context.Context, name string, folders []Folder, list
 			}
 		}
 	}
-	add := []Folder{root}
+	// guard keeps the login of a folder that was here from a host in the file.
+	logins := map[string]*Effective{}
+	guard := func(s *Settings, folder string) error {
+		if into.Inherit || folder == "" || !exists[folder] {
+			return nil
+		}
+		e := logins[folder]
+		if e == nil {
+			x, err := st.Effective(ctx, &Session{FolderID: folder, Protocol: ProtocolSSH})
+			if err != nil {
+				return err
+			}
+			e = &x
+			logins[folder] = e
+		}
+		if s.CredentialID == nil && (e.CredentialID != "" || e.Key != "") {
+			none := ""
+			s.CredentialID = &none
+		}
+		if s.AgentForwarding == nil && e.AgentForwarding {
+			off := false
+			s.AgentForwarding = &off
+		}
+		return nil
+	}
 	// Parents first, as the database checks them.
 	level := map[int][]Folder{}
 	for _, f := range folders {
 		depth := 0
 		for at := f.ParentID; ids[at] != ""; at = parent[at] {
-			if depth++; depth >= maxDepth {
+			if depth++; depth+deep >= maxDepth {
 				return errors.New("the folders are nested too deeply")
 			}
 		}
-		f.ID, f.ParentID = ids[f.ID], in(f.ParentID)
-		jump(&f.Settings)
+		if deep > 0 && depth+deep >= maxDepth {
+			return errors.New("the folders are nested too deeply")
+		}
 		if err := f.check(); err != nil {
 			return err
 		}
 		level[depth] = append(level[depth], f)
 	}
+	// Folders in the file that were here already, with their settings in the
+	// file and those of the ones around them, innermost first.
+	used := map[string][]Settings{}
+	// outer is the user name that the session has from a folder in the file, if
+	// one of them was here already.
+	outer := func(s *Session) (name *string) {
+		merged := false
+		for at := s.FolderID; ids[at] != ""; at = parent[at] {
+			_, is := used[at]
+			if merged = merged || is; name == nil {
+				name = nameOf[at]
+			}
+		}
+		if !merged {
+			return nil
+		}
+		return name
+	}
+	// further finds the way of a session that is the jump host of its own folder:
+	// the one of a folder further out, as in Effective.
+	further := func(s *Session) (jump *string, own bool) {
+		if s.Settings.JumpHostID != nil {
+			return nil, false
+		}
+		merged := false
+		for at := s.FolderID; ids[at] != ""; at = parent[at] {
+			if _, is := used[at]; is {
+				merged = true
+			}
+			if j := jumpOf[at]; j != nil && *j == s.ID {
+				own = true
+			} else if j != nil && jump == nil {
+				jump = j
+				if !own {
+					return nil, false
+				}
+			}
+		}
+		return jump, own && merged
+	}
 	for i := range maxDepth {
-		add = append(add, level[i]...)
+		for _, f := range level[i] {
+			chain := used[f.ParentID]
+			to := in(f.ParentID)
+			if here := there[place(to, f.Name)]; here != "" && exists[to] {
+				ids[f.ID], used[f.ID] = here, append([]Settings{f.Settings}, chain...)
+				continue
+			}
+			for _, up := range chain {
+				into.under(&f.Settings, up)
+			}
+			if err := guard(&f.Settings, to); err != nil {
+				return err
+			}
+			f.ID, f.ParentID = ids[f.ID], to
+			jump(&f.Settings)
+			add = append(add, f)
+		}
 	}
 	for _, s := range list {
 		if err := s.validate(); err != nil {
 			return fmt.Errorf("%s: %w", s.Name, err)
 		}
+		if j := s.Settings.JumpHostID; j != nil && *j == s.ID {
+			s.Settings.JumpHostID = nil
+		}
+		j, own := further(s)
+		for _, up := range used[s.FolderID] {
+			// A folder's port is meant for SSH.
+			if defaultPort(s.Protocol) != 0 {
+				up.Port = nil
+			}
+			into.under(&s.Settings, up)
+		}
+		// A profile without a name takes the one of a folder, past the profile
+		// of a folder between them.
+		if c := s.Settings.CredentialID; c != nil && (*c == "" || into.Nameless[*c]) && s.Settings.Username == nil {
+			s.Settings.Username = outer(s)
+		}
+		if own {
+			s.Settings.JumpHostID = j
+		}
 		s.ID, s.FolderID = jumps[s.ID], in(s.FolderID)
+		if err := guard(&s.Settings, s.FolderID); err != nil {
+			return err
+		}
 		if jump(&s.Settings); s.Settings.JumpHostID != nil && *s.Settings.JumpHostID == s.ID {
 			s.Settings.JumpHostID = nil
+		}
+		// Again, as a serial line has no use for most of what a folder has.
+		if err := s.validate(); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
 		}
 	}
 	return st.insert(ctx, add, list)
@@ -531,7 +705,7 @@ type Change struct {
 // together lists the settings that Change may touch: those a folder can have.
 // What weakens security is decided for one session at a time.
 var together = strings.Fields(`username port credentialId key jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
-	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand scheme`)
+	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand noPager scheme charset columns`)
 
 // Edit changes several sessions, or none if one of them does not allow it.
 func (st *Store) Edit(ctx context.Context, c Change) error {
@@ -695,8 +869,8 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 		e.Proxy, e.ProxyCredentialID = "", "" // the session's own choice
 	}
 	// A folder's port is meant for SSH.
-	if Plaintext(s.Protocol) && s.Settings.Port == nil {
-		e.Port, e.Origin["port"] = 23, "default"
+	if n := defaultPort(s.Protocol); n != 0 && s.Settings.Port == nil {
+		e.Port, e.Origin["port"] = n, "default"
 	}
 	return e, nil
 }

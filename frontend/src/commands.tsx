@@ -6,15 +6,17 @@ import { variables } from "./logic";
 import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
 
 export type Scope = "pane" | "tab" | "all";
+/** Some come with the kind of equipment, and are not saved. */
+export type Offer = Command & { gear?: boolean };
 /** In the order of their first command. */
 export const commandFolders = (l: Command[]) => [...new Set(l.map((c) => c.folder).filter(Boolean))];
 
-export function CommandBar({ commands, can, send, saved, edit, onClose }: { saved: (c: Command, scope: Scope) => void; commands: Command[]; can: (s: Scope) => boolean; send: (text: string, enter: boolean, confirm: boolean, scope: Scope) => boolean; edit: () => void; onClose: () => void }) {
+export function CommandBar({ commands, count, send, saved, edit, onClose }: { saved: (c: Command, scope: Scope) => void; commands: Command[]; count: (s: Scope) => number; send: (text: string, enter: boolean, confirm: boolean, scope: Scope) => boolean; edit: () => void; onClose: () => void }) {
   const [text, setText] = useState(""), [scope, setScope] = useState<Scope>("pane");
   // Kept in memory only: a password typed here by mistake must not be saved.
   const history = useRef<string[]>([]), at = useRef(0), input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.focus(), []);
-  const off = !can(scope), [menu, setMenu] = useState<MenuAt | null>(null);
+  const off = !count(scope), [menu, setMenu] = useState<MenuAt | null>(null);
   const choose = (c: Command) => { input.current!.focus(); saved(c, scope); };
   const drop = (e: React.MouseEvent, name: string) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -39,7 +41,7 @@ export function CommandBar({ commands, can, send, saved, edit, onClose }: { save
   return (
     <div className="cmdbar" role="region" aria-label={t("Command line")}>
       <select aria-label={t("Send to")} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-        <option value="pane">{t("This terminal")}</option><option value="tab">{t("All in this tab")}</option><option value="all">{t("All open terminals")}</option>
+        <option value="pane">{t("This terminal")}</option><option value="tab">{t("All in this tab")} ({count("tab")})</option><option value="all">{t("All open terminals")} ({count("all")})</option>
       </select>
       <input ref={input} className="mono" value={text} aria-label={t("Command")} placeholder={t("Command")} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => setText(e.target.value)} onKeyDown={key} />
       <button disabled={off} onClick={() => { input.current!.focus(); go(); }}>{t("Send")}</button>

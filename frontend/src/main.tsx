@@ -6,6 +6,7 @@ import { Guard } from "./lock";
 import { setOwn } from "./schemes";
 import { setLanguage, setSystemLanguage } from "./i18n";
 import { setShut } from "./shut";
+import { Gate } from "./welcome";
 import "./style.css";
 
 // A file dropped on the window would otherwise replace the application.
@@ -13,14 +14,23 @@ addEventListener("dragover", (e) => { if (!e.defaultPrevented) { e.preventDefaul
 addEventListener("drop", (e) => e.preventDefault());
 
 const root = createRoot(document.getElementById("root")!);
-Promise.all([api.preferences(), api.lockState(), api.schemes().catch(() => []), api.info()]).then(
-  ([p, lock, own, info]) => {
-    setOwn(own);
-    setShut(lock.locked);
-    setSystemLanguage(info.language);
-    setLanguage(p.language);
-    document.documentElement.dataset.theme = p.theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : p.theme;
-    root.render(<Guard first={lock}><App initial={p} /></Guard>);
-  },
-  (e) => root.render(<p className="fatal">{message(e)}</p>),
-);
+const theme = (want: string) => { document.documentElement.dataset.theme = want === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : want; };
+
+async function start() {
+  const setup = await api.setup();
+  setSystemLanguage(setup.language === "da" ? "da" : "en");
+  if (setup.need) { // nothing else can be asked for yet
+    setLanguage("system");
+    theme("system");
+    return root.render(<Gate first={setup} />);
+  }
+  const [p, lock, own, info, fresh] = await Promise.all([api.preferences(), api.lockState(), api.schemes().catch(() => []), api.info(), api.welcome().catch(() => false)]);
+  setOwn(own);
+  setShut(lock.locked);
+  setSystemLanguage(info.language);
+  setLanguage(p.language);
+  theme(p.theme);
+  // Somebody who has asked for a host at once gets that, and the welcome another day.
+  root.render(<Guard first={lock}><App initial={p} fresh={fresh && !location.hash.slice(1)} /></Guard>);
+}
+start().catch((e) => root.render(<p className="fatal">{message(e)}</p>));

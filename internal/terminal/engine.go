@@ -6,6 +6,8 @@
 //
 //	frontend -> core:  0 typed bytes | 1 JSON control | 2 pasted bytes
 //	core -> frontend:  0 output bytes | 1 JSON event
+//
+// A terminal can go on in another window; see relay.go.
 package terminal
 
 import (
@@ -21,6 +23,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/geekterm/geekterm/internal/charset"
+	"github.com/geekterm/geekterm/internal/configs"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/modem"
@@ -33,6 +37,7 @@ const (
 	frameData    = 0
 	frameControl = 1
 	framePaste   = 2
+	frameRaw     = 3 // reports from the mouse, whose bytes are not text
 
 	// window is how much output may be in flight before the frontend has
 	// drawn it. When it is used up we stop reading from the network, so SSH
@@ -60,15 +65,19 @@ type Engine struct {
 	HostKeys *security.HostKeys
 	Audit    func(kind, detail string)
 	LogDir   func() string
+	Shell    func() string // that was chosen for local terminals
 	// Proxy finds a saved proxy.
 	Proxy func(ctx context.Context, id string) (*sessions.Proxy, error)
 
 	NoDefaultKeys bool // tests
+	// MoveWait is for tests; see moveWait.
+	MoveWait time.Duration
 
 	mu     sync.Mutex
 	closed bool
 	live   map[*term]chan struct{}
 	recs   map[string]*recorder // by terminal, also after it has closed
+	moving map[string]*relay    // by ticket
 
 	// Locked tells that nobody may type, as the windows are locked.
 	Locked func() bool
@@ -171,6 +180,13 @@ type event struct {
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
+	// How it looks and what its keys do.
+	Kind string         `json:"kind,omitempty"`
+	Keys []sessions.Key `json:"keys,omitempty"`
+	// Charset is what the other end writes in, "" for UTF-8.
+	Charset string `json:"charset,omitempty"`
+	// Columns is a fixed width, 0 to follow the window.
+	Columns int `json:"columns,omitempty"`
 }
 
 type term struct {
@@ -192,6 +208,7 @@ type term struct {
 	nextID     int
 
 	eff       sessions.Effective // set before the connection is
+	codec     *charset.Codec     // likewise; nil for UTF-8
 	log       *logger
 	out       watch
 	lastInput time.Time
@@ -287,18 +304,20 @@ func (e *Engine) Serve(s Stream) {
 	}
 	// Before anyone hears of the terminal, so that nothing gets it until the
 	// login is over.
-	if steps := t.eff.LoginSteps; len(steps) > 0 {
+	steps := t.eff.LoginSteps
+	pager := t.eff.NoPager && t.alone == nil && configs.Pager(t.eff.DeviceKind, "") != ""
+	if len(steps) > 0 || pager {
 		c, stop := context.WithCancel(ctx)
 		t.mu.Lock()
-		t.auto = &auto{ctx: c, cancel: stop, on: true}
+		t.auto = &auto{ctx: c, cancel: stop, on: true, extra: len(steps) == 0}
 		t.mu.Unlock()
 	}
 	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
-	if steps := t.eff.LoginSteps; len(steps) > 0 {
-		go t.login(steps)
+	if len(steps) > 0 || pager {
+		go t.login(steps, pager)
 	}
 	go t.write(conn)
 	go t.antiIdle(t.eff.AntiIdleSec, t.eff.AntiIdleText)
@@ -401,11 +420,11 @@ func (t *term) receive() {
 			continue
 		}
 		shut := t.e.Locked != nil && t.e.Locked()
-		if b[0] == frameData || b[0] == framePaste {
+		if b[0] == frameData || b[0] == framePaste || b[0] == frameRaw {
 			if shut && !answer(b[1:]) {
 				continue
 			}
-			t.queue(chunk{b: b[1:], paste: b[0] == framePaste})
+			t.queue(chunk{b: b[1:], paste: b[0] == framePaste, raw: b[0] == frameRaw})
 			continue
 		}
 		var c control
@@ -569,8 +588,13 @@ func (t *term) write(conn connection.Conn) {
 				return
 			}
 		} else {
-			_, err := conn.Write(c.b)
+			b := c.b
+			if !c.raw {
+				b = t.codec.Encode(b)
+			}
+			_, err := conn.Write(b)
 			if c.wipe {
+				clear(b)
 				clear(c.b)
 			}
 			if err != nil {
@@ -598,7 +622,7 @@ func (t *term) pump(conn connection.Conn) {
 		if n > 0 {
 			b[0] = frameData
 			t.route.Lock()
-			ok := t.take(b[1:n+1]) || t.show(b[:n+1])
+			ok := t.take(b[1:n+1]) || t.put(b[:n+1])
 			t.route.Unlock()
 			if !ok {
 				return
@@ -608,6 +632,18 @@ func (t *term) pump(conn connection.Conn) {
 			return
 		}
 	}
+}
+
+// put shows a frame that has just come, after making UTF-8 of it.
+func (t *term) put(b []byte) bool {
+	if t.codec != nil {
+		text := t.codec.Decode(b[1:])
+		if len(text) == 0 { // half a character
+			return true
+		}
+		b = append([]byte{frameData}, text...)
+	}
+	return t.show(b)
 }
 
 // show sends a frame of output to the frontend, and to all that follow it. The
@@ -668,13 +704,25 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	if t.eff, err = t.e.Sessions.Effective(ctx, s); err != nil {
 		return nil, err
 	}
+	if s.Protocol == sessions.ProtocolLocal {
+		t.eff.NoPager = false // from a folder; the shell here is no equipment
+	} else {
+		t.codec = charset.New(t.eff.Charset)
+	}
 	dir := ""
 	if t.e.LogDir != nil {
 		dir = t.e.LogDir()
 	}
 	t.log = newLogger(dir, s, t.eff)
-	t.send(event{Type: "look", Text: t.eff.Scheme})
+	set := t.eff.Charset
+	if t.codec == nil {
+		set = "" // a local shell
+	}
+	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps, Charset: set, Columns: t.eff.Columns})
 	t.mu.Lock()
+	if t.eff.Columns > 0 {
+		t.cols = t.eff.Columns // the window follows when it has heard of it
+	}
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
 	c, err := t.dial(ctx, s)
@@ -693,7 +741,11 @@ func (e *Engine) savedProxy(ctx context.Context, id string) (*sessions.Proxy, er
 
 func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
 	if s.Protocol == sessions.ProtocolLocal {
-		return connection.Local("xterm-256color", t.cols, t.rows)
+		shell := ""
+		if t.e.Shell != nil {
+			shell = t.e.Shell()
+		}
+		return connection.Local(shell, "xterm-256color", t.cols, t.rows)
 	}
 	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: secrets{t}, UI: t, Memory: t.e.Memory, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	if s.Protocol == sessions.ProtocolSerial {
@@ -755,8 +807,9 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		}
 	}
 
-	if sessions.Plaintext(s.Protocol) {
-		return d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
+	kinds := map[string]connection.Kind{sessions.ProtocolTCP: connection.Raw, sessions.ProtocolTelnet: connection.Telnet, sessions.ProtocolTelnetTLS: connection.TelnetTLS}
+	if kind, ok := kinds[s.Protocol]; ok {
+		return d.Plain(ctx, hops[:len(hops)-1], *last, kind, eff.TermType, t.cols, t.rows)
 	}
 	return d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
 }

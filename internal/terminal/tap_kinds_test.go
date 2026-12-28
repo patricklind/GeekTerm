@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/geekterm/geekterm/internal/testssh"
 )
 
 type heard struct {
@@ -99,6 +101,8 @@ func TestRunOnKinds(t *testing.T) {
 		"changes not committed":     {"[~HUAWEI]", "\r\n[*HUAWEI]", ""},
 		"a new name":                {"sw1(config)#", "\r\ncore(config)#", ""},
 		"a log after the prompt":    {"sw1#", "\r\n" + tail + "sw1#\r\n*Mar  1 %SYS-5-CONFIG_I: Configured\r\n", "answer"},
+		"a log after a new prompt":  {"sw1(config)#", "\r\nsw1#\r\n*Mar  1 %SYS-5-CONFIG_I: Configured\r\n", ""},
+		"a menu named secret":       {"[a@MikroTik] /ppp secret>", "\r\n" + tail + "[a@MikroTik] /ppp secret>", "answer"},
 		"a word in the name":        {"token-sw1>", "\r\n" + tail + "token-sw1>", "answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -252,7 +256,7 @@ func TestScreenCost(t *testing.T) {
 			x.write(b)
 		}
 		runtime.ReadMemStats(&z)
-		if d := time.Since(from); d > 5*time.Second || len(x.done)+4*cap(x.line) > 12*maxTap {
+		if d := time.Since(from); d > 5*time.Second*testssh.Slow || len(x.done)+4*cap(x.line) > 12*maxTap {
 			t.Errorf("%s: %v, %d MB kept", name, d, (len(x.done)+4*cap(x.line))>>20)
 		}
 	}

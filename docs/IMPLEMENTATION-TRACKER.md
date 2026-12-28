@@ -15,10 +15,12 @@
 ## Next: phase 2
 
 - [x] Telnet and raw TCP, off until allowed for a session
+- [x] Telnet over TLS
 - [x] Serial
+- [x] Flow control on serial lines, corrected with the rest after a review (5 findings)
 - [ ] Try serial with real hardware
 - [x] SOCKS, HTTP and command proxies
-- [ ] A list of named proxies
+- [x] A list of named proxies
 - [x] Keyword highlighting
 - [x] Log file names with substitutions, rotation, pause
 - [x] Paced paste, anti-idle, a command instead of a shell, editing several sessions
@@ -30,14 +32,25 @@
 - [ ] Try SCP and automatic login on real switches
 - [ ] Try the command line on Windows
 - [x] Resuming a transfer after a lost connection
+- [x] Removing the half file of an upload that is given up
 - [ ] Resuming after a restart, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
-- [x] Automatic reconnection
+- [x] Import from PuTTY and KiTTY, and into folders that are there
+- [x] Session templates
+- [x] Import, joined folders and templates corrected after a review (12 findings)
+- [x] Import from an XML export and from a folder of `.ini` files
+- [ ] Try that import with files from the program itself
+- [ ] Try the import from PuTTY on Windows
+- [x] Automatic reconnection, with the time left and a mark on the tab
+- [x] Drag tabs, terminals, sessions and the panel to snap in place, with menus and keys for the same
+- [x] Move terminals and tabs between windows without losing the connection
+- [x] Quick Connect offers saved sessions while typing
 - [ ] Lower the memory per tab
 - [x] Named layouts, list of open terminals, scratchpad, keys, copy with colours, highlighting of a selection
 - [x] Scripts: editor, send, wait, run with paging, passwords from the profile, files, several terminals
 - [x] Command palette, and variables in saved commands
 - [x] Settings window with search, preview, colour schemes and values for all sessions
+- [x] Settings that suit macOS, Windows and Linux, and a choice of shell for local terminals
 - [x] Simpler interface after a review of usability, design and accessibility
 - [x] Script engine corrected after a security review (21 findings)
 - [x] Script recorder
@@ -49,6 +62,7 @@
 - [x] Named proxies
 - [x] Import and export of host keys
 - [x] Configurations by the clock
+- [x] Send a configuration, with a preview, a yes first and a comparison
 - [x] Scheduled reading, host keys, proxies and Xmodem corrected after a review (9 findings)
 - [x] Sessions that open at the start
 - [x] Kermit
@@ -58,8 +72,36 @@
 - [x] New attempts at a scheduled reading
 - [x] Equipment from NetBox, tried against NetBox 4.7.8
 - [x] Keys, new attempts and NetBox corrected after two reviews (17 findings)
-- [ ] Equipment from LibreNMS
-- [ ] Keyboard keys per session, and keys that run a script or a program
+- [x] Equipment from LibreNMS, tried against LibreNMS 26.12.2
+- [x] Profiles for 13 kinds of equipment
+- [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
+- [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
+- [x] Port check and DNS lookup through the SSH connection of a terminal
+- [x] Ping and traceroute on the server of a terminal
+- [x] Who an IP address, an AS number or a MAC address belongs to
+- [x] Consoles from GNS3, tried against 2.2.54 and 3.0.5
+- [x] Consoles from EVE-NG and Cisco Modeling Labs, with imitated servers
+- [x] Several files at a time with SCP
+- [ ] Try EVE-NG and Cisco Modeling Labs for real
+- [ ] Fetch the real list of makers from GeekTerm
+- [x] The icon shows that something happened while another program is used
+- [ ] Try the icon on Windows and Linux
+- [x] Character sets other than UTF-8
+- [ ] Try the network tools by hand on Windows
+- [x] Updates: choice, signed description, exchange and restart
+- [x] Make the key that signs updates
+- [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download
+- [x] Try an update between two real releases on macOS (0.3.0 to 0.4.0)
+- [ ] Try an update between two real releases on Windows
+- [x] Bug reports through the browser, and a receiver for those without an account
+- [ ] Put the receiver up and try it with the real GitHub
+- [x] First steps, and the choice of folder for the data
+- [x] Encryption of the data with a password
+- [x] Synchronisation through a folder of the user's own cloud
+- [ ] Try the synchronisation with real cloud programs and two computers
+- [ ] Try the equipment profiles with real equipment
+- [x] Keys per session and folder, and keys that run a script
+- [ ] Keys that start another program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)
 
@@ -68,6 +110,7 @@
 - [x] 1Password references through `op`
 - [x] System keychain
 - [x] SSH agent selection
+- [x] The agent and keys of `~/.ssh/config` at login, and passphrases asked for only when the server accepts the key
 - [x] SSH keys: make, convert, add to agent, put on a server
 - [x] OpenSSH certificates
 - [x] Remember a typed password in memory

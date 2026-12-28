@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,8 @@ import (
 )
 
 // SCP is for equipment without SFTP. It has no way to list a folder or to ask
-// whether a file exists, so it moves one named file at a time.
+// whether a file exists, so it moves files whose names
+// are known, each with a run of the program of its own.
 
 var plainPath = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,~-]+$`)
 
@@ -165,7 +167,7 @@ func (x *scp) header() (int64, error) {
 				return 0, x.failed(err)
 			}
 		case 'D':
-			return 0, errors.New("this is a folder; SCP moves one file at a time")
+			return 0, errors.New("this is a folder; SCP moves only files")
 		default:
 			if err := x.out.UnreadByte(); err != nil {
 				return 0, err
@@ -177,16 +179,37 @@ func (x *scp) header() (int64, error) {
 	}
 }
 
-// GetSCP copies one file to a folder on this computer. The name is the one
-// that was asked for, whatever the server calls it.
-func (m *Manager) GetSCP(term, from, to string) error {
-	if err := checkRemote(from); err != nil {
-		return err
+// mostSCP is how many files go at a time. The list of transfers keeps as many,
+// so none that failed goes out of sight.
+const mostSCP = keptPerTerm
+
+var errMostSCP = fmt.Errorf("at most %d files can be moved at a time", mostSCP)
+
+// GetSCP copies files to a folder on this computer, one after the other. The
+// names are those that were asked for, whatever the server calls them. Nothing
+// starts if one of them is not valid.
+func (m *Manager) GetSCP(term string, from []string, to string) error {
+	if len(from) == 0 {
+		return errors.New("nothing is selected")
 	}
+	if len(from) > mostSCP {
+		return errMostSCP
+	}
+	for _, f := range from {
+		if err := errors.Join(checkRemote(f), checkName(remoteBase(f))); err != nil {
+			return fmt.Errorf("%s: %w", clean(f), plain(err))
+		}
+	}
+	for _, f := range from {
+		if err := m.getSCP(term, f, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) getSCP(term, from, to string) error {
 	name := remoteBase(from)
-	if err := checkName(name); err != nil {
-		return err
-	}
 	return m.begin("scp", term, name, to, false, nil, nil, func(j *job, _ *sftp.Client) error {
 		root, err := os.OpenRoot(to)
 		if err != nil {
@@ -252,28 +275,53 @@ func (m *Manager) GetSCP(term, from, to string) error {
 	})
 }
 
-// PutSCP sends one chosen file. A file with that name on the server is
-// replaced; SCP cannot tell whether there is one.
+// PutSCP sends the chosen files, one after the other. Several need a folder to
+// go to. A file with the same name on the server is replaced; SCP cannot tell
+// whether there is one.
 func (m *Manager) PutSCP(term, to, id string) error {
 	paths, err := m.picked(id)
 	if err != nil {
 		return err
 	}
-	if len(paths) != 1 {
-		return errors.New("SCP moves one file at a time")
+	if len(paths) > mostSCP {
+		return errMostSCP
 	}
-	name := filepath.Base(paths[0])
-	if strings.HasSuffix(to, "/") || strings.HasSuffix(to, ":") {
-		to += name
+	folder := strings.HasSuffix(to, "/") || strings.HasSuffix(to, ":")
+	if len(paths) > 1 && !folder {
+		return errors.New("several files need a folder on the server that ends with / or :")
 	}
-	if err := errors.Join(checkRemote(to), checkName(name)); err != nil {
-		return err
+	goal := make([]string, len(paths))
+	for i, p := range paths {
+		name := filepath.Base(p)
+		if goal[i] = to; folder {
+			goal[i] += name
+		}
+		err := errors.Join(checkRemote(goal[i]), checkName(name))
+		if err == nil && strings.ContainsFunc(name, unicode.IsControl) {
+			err = errors.New("the name is not valid")
+		}
+		if err == nil && slices.Contains(goal[:i], goal[i]) {
+			err = errors.New("two of the files have the same name")
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", clean(name), plain(err))
+		}
 	}
-	if strings.ContainsFunc(name, unicode.IsControl) {
-		return errors.New("the name is not valid")
+	for i, p := range paths {
+		if err := m.putSCP(term, p, goal[i]); err != nil {
+			return err
+		}
 	}
-	err = m.begin("scp", term, name, to, true, nil, nil, func(j *job, _ *sftp.Client) error {
-		src, err := os.Open(paths[0])
+	m.mu.Lock()
+	delete(m.picks, id)
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) putSCP(term, from, to string) error {
+	name := filepath.Base(from)
+	return m.begin("scp", term, name, to, true, nil, nil, func(j *job, _ *sftp.Client) error {
+		src, err := os.Open(from)
 		if err != nil {
 			return here(err)
 		}
@@ -283,7 +331,7 @@ func (m *Manager) PutSCP(term, to, id string) error {
 			return here(err)
 		}
 		if !i.Mode().IsRegular() {
-			return errors.New("SCP moves one file at a time")
+			return errors.New("this is not a file")
 		}
 		m.update(j, true, func(t *Transfer) { t.Total = i.Size() })
 		x, err := m.scp(j.ctx, term, "-t "+quoted(to))
@@ -333,10 +381,4 @@ func (m *Manager) PutSCP(term, to, id string) error {
 		}
 		return err
 	})
-	if err == nil {
-		m.mu.Lock()
-		delete(m.picks, id)
-		m.mu.Unlock()
-	}
-	return err
 }

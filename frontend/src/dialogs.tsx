@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings } from "./api";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template } from "./api";
+import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
-import { t } from "./i18n";
+import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { folderPaths, parseQuick, type Quick } from "./logic";
+import { folderPaths, parseQuick, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 
@@ -89,9 +90,9 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }:
   </>;
 }
 
-function Tri({ label, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily"; s: Settings; set: Setter; inh: Effective | null }) {
+function Tri({ label, hint, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k];
-  return <Row k={k} label={label}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
+  return <Row k={k} label={label} hint={hint}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
     <option value="">{inheritedText(inh, k, inh?.[k] ? t("On") : t("Off"))}</option><option value="true">{t("On")}</option><option value="false">{t("Off")}</option></select></Row>;
 }
 
@@ -107,10 +108,10 @@ function AdvancedSettings({ s, set, inh, port, ssh = true, agent = ssh }: { ssh?
 }
 
 /** A text that can be inherited, left out or written. */
-function Own({ label, hint, k, placeholder, s, set, inh }: { label: string; hint?: string; placeholder?: string; k: "logLine" | "logHeader" | "logFooter" | "pastePrompt"; s: Settings; set: Setter; inh: Effective | null }) {
+function Own({ label, hint, k, placeholder, first = "", s, set, inh }: { first?: string; label: string; hint?: string; placeholder?: string; k: "logLine" | "logHeader" | "logFooter" | "pastePrompt"; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k], [own, setOwn] = useState(!!v);
   return <Row k={k} label={label} hint={hint}>
-    <select value={v ? "$set" : v === undefined ? "$inherit" : own ? "$set" : ""} onChange={(e) => { setOwn(e.target.value === "$set"); set({ [k]: e.target.value === "$inherit" ? undefined : "" }); }}>
+    <select value={v ? "$set" : v === undefined ? "$inherit" : own ? "$set" : ""} onChange={(e) => { setOwn(e.target.value === "$set"); set({ [k]: e.target.value === "$inherit" ? undefined : e.target.value === "$set" ? first : "" }); }}>
       <option value="$inherit">{inheritedText(inh, k)}</option><option value="">{t("None")}</option><option value="$set">{t("Own text")}</option></select>
     {(v || (own && v !== undefined)) && <input className="mono" aria-label={label} maxLength={256} value={v} placeholder={placeholder} onChange={(e) => { setOwn(true); set({ [k]: e.target.value }); }} spellCheck={false} autoCapitalize="off" />}
   </Row>;
@@ -128,15 +129,34 @@ function LogSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective
   </>;
 }
 
-/** What the equipment is, for saving its configuration. */
-function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
-  const [kinds, setKinds] = useState<{ id: string; name: string }[]>([]);
+/** The kinds of equipment that GeekTerm knows, and what suits each. */
+function useEquipment() {
+  const [kinds, setKinds] = useState<Equipment[]>([]);
   useEffect(() => { api.equipment().then(setKinds, () => {}); }, []);
+  return kinds;
+}
+
+/** The names are the same in all languages, apart from where they are used. */
+const CHARSETS: [string, [string, string][]][] = [
+  ["Western Europe", [["iso-8859-1", "ISO 8859-1 (Latin 1)"], ["iso-8859-15", "ISO 8859-15 (Latin 9, €)"], ["windows-1252", "Windows-1252"], ["cp437", "CP437 (IBM PC)"], ["cp850", "CP850 (DOS)"], ["cp865", "CP865 (DOS, Nordic)"]]],
+  ["Central Europe", [["iso-8859-2", "ISO 8859-2 (Latin 2)"], ["windows-1250", "Windows-1250"], ["cp852", "CP852 (DOS)"]]],
+  ["Cyrillic", [["koi8-r", "KOI8-R"], ["koi8-u", "KOI8-U"], ["windows-1251", "Windows-1251"], ["cp866", "CP866 (DOS)"], ["iso-8859-5", "ISO 8859-5"]]],
+  ["Greek and Turkish", [["iso-8859-7", "ISO 8859-7"], ["windows-1253", "Windows-1253"], ["iso-8859-9", "ISO 8859-9"], ["windows-1254", "Windows-1254"]]],
+  ["East Asia", [["gb18030", "GB18030 / GBK"], ["big5", "Big5"], ["shift-jis", "Shift JIS"], ["euc-jp", "EUC-JP"], ["euc-kr", "EUC-KR"]]],
+];
+export const charsetName = (id?: string) => CHARSETS.flatMap(([, l]) => l).find(([x]) => x === id)?.[1] ?? (id || "UTF-8");
+
+/** What the equipment is, for saving its configuration and for what suits it. */
+function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const kinds = useEquipment(), kind = kinds.find((k) => k.id === (s.deviceKind ?? inh?.deviceKind));
   const name = (id?: string) => kinds.find((k) => k.id === id)?.name ?? id;
   return <>
-    <Row k="deviceKind" label={t("Kind of equipment")} hint={t("Decides how the configuration is read. GeekTerm finds out by asking for the version if nothing is chosen.")}>
+    <Row k="deviceKind" label={t("Kind of equipment")} hint={kind ? t("Gives commands for {name} in the command line and the command palette, and its own colours if highlighting is on. Decides also how the configuration is read.", { name: kind.name }) : t("Choose it to get commands and colours that suit it. To read the configuration, GeekTerm otherwise finds out by asking for the version.")}>
       <select value={s.deviceKind ?? "$inherit"} onChange={(e) => set({ deviceKind: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "deviceKind", inh?.deviceKind ? name(inh.deviceKind) : t("Find out"))}</option><option value="">{t("Find out")}</option>{s.deviceKind && !name(s.deviceKind) && <option value={s.deviceKind}>{s.deviceKind}</option>}{kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Row>
+    <Tri k="noPager" label={t("Long output without pauses")} hint={kind && !kind.pager ? t("{name} has no command that does this for one login only.", { name: kind.name }) : kind ? t("Sends {command} when the first prompt comes. It only counts for that login.", { command: kind.pager }) : t("Needs the kind of equipment to be chosen.")} s={s} set={set} inh={inh} />
+    <Row k="charset" label={t("Character set")} hint={t("Choose another if letters such as æ, ø and å, or lines and frames, are shown wrong. Used from the next time it connects.")}><select value={s.charset ?? "$inherit"} onChange={(e) => set({ charset: e.target.value === "$inherit" ? undefined : e.target.value })}>
+      <option value="$inherit">{inheritedText(inh, "charset", charsetName(inh?.charset))}</option><option value="">UTF-8</option>{CHARSETS.map(([g, l]) => <optgroup key={g} label={t(g)}>{l.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>)}</select></Row>
     <Row k="configCommand" label={t("Command that shows the configuration")} hint={t("Only if the usual one does not fit. It is sent as it is written.")}><input className="mono" maxLength={256} value={s.configCommand ?? ""} placeholder={inh?.configCommand || "show running-config"} onChange={(e) => set({ configCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
   </>;
 }
@@ -144,15 +164,17 @@ function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effect
 function LookSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
   const name = (id?: string) => { const x = id && allSchemes().find((y) => y.id === id); return x ? schemeName(x) : t("As in Settings"); };
   const group = (dark: boolean) => allSchemes().filter((x) => x.id && x.dark === dark).map((x) => <option key={x.id} value={x.id}>{schemeName(x)}</option>);
-  return <Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
-    <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>;
+  return <><Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
+    <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>
+    <Row k="columns" label={t("Columns")} hint={t("A fixed width, such as 80 or 132, for equipment that needs it. 0 follows the window. Used from the next time it connects.")}><input type="number" min={0} max={500} value={s.columns ?? ""} placeholder={inh?.columns ? inheritedText(inh, "columns") : t("As the window")} onChange={(e) => set({ columns: num(e.target.value) })} /></Row></>;
 }
 
 function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settings; set: Setter; inh: Effective | null }) {
+  const kind = useEquipment().find((k) => k.id === (s.deviceKind ?? inh?.deviceKind));
   return <>
     <Row k="lineDelayMs" label={t("Pause after each pasted line (ms)")}><input type="number" min={0} max={60000} value={s.lineDelayMs ?? ""} placeholder={inheritedText(inh, "lineDelayMs")} onChange={(e) => set({ lineDelayMs: num(e.target.value) })} /></Row>
     <Row k="charDelayMs" label={t("Pause after each pasted character (ms)")}><input type="number" min={0} max={1000} value={s.charDelayMs ?? ""} placeholder={inheritedText(inh, "charDelayMs")} onChange={(e) => set({ charDelayMs: num(e.target.value) })} /></Row>
-    <Own label={t("Wait for the prompt between pasted lines")} hint={t("The characters a prompt can end with, such as #>. If none comes in 30 seconds, the rest is dropped. Esc stops a slow paste.")} k="pastePrompt" placeholder="#>" s={s} set={set} inh={inh} />
+    <Own label={t("Wait for the prompt between pasted lines")} hint={t("The characters a prompt can end with, such as #>. If none comes in 30 seconds, the rest is dropped. Esc stops a slow paste.")} k="pastePrompt" placeholder="#>" first={kind?.prompt} s={s} set={set} inh={inh} />
     {idle && <><Row k="antiIdleSec" label={t("Anti-idle (seconds)")} hint={t("Sends the text when nothing has been typed for this long. 0 is off. Not while a line is half written or a password is asked for.")}><input type="number" min={0} max={86400} value={s.antiIdleSec ?? ""} placeholder={inheritedText(inh, "antiIdleSec")} onChange={(e) => set({ antiIdleSec: num(e.target.value) })} /></Row>
     <Row k="antiIdleText" label={t("Anti-idle text")} hint={String.raw`\r = Enter, \e = Esc, \x00 = NUL`}><input className="mono" maxLength={256} value={s.antiIdleText ?? ""} placeholder={inheritedText(inh, "antiIdleText")} onChange={(e) => set({ antiIdleText: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row></>}
   </>;
@@ -191,6 +213,7 @@ function SerialSettings({ x, up, set }: { x: Session; up: (p: Partial<Session>) 
     <Row label={t("Data bits")}><select value={v.dataBits ?? 8} onChange={(e) => line({ dataBits: Number(e.target.value) })}>{[8, 7, 6, 5].map((n) => <option key={n}>{n}</option>)}</select></Row>
     <Row label={t("Parity")}><select value={v.parity || "none"} onChange={(e) => line({ parity: e.target.value })}>{["none", "odd", "even", "mark", "space"].map((p) => <option key={p} value={p}>{t(PARITY[p])}</option>)}</select></Row>
     <Row label={t("Stop bits")}><select value={v.stopBits || "1"} onChange={(e) => line({ stopBits: e.target.value })}>{["1", "1.5", "2"].map((n) => <option key={n}>{n}</option>)}</select></Row>
+    <Row label={t("Flow control")} hint={v.flow === "hardware" ? t("Needs a cable with RTS and CTS connected. Without them nothing can be sent.") : v.flow === "software" ? t("Ctrl+S and Ctrl+Q then stop and start the output. It is off while a file is transferred.") : undefined}><select value={v.flow || "none"} onChange={(e) => line({ flow: e.target.value === "none" ? undefined : e.target.value })}><option value="none">{t("None")}</option><option value="hardware">RTS/CTS</option><option value="software">XON/XOFF</option></select></Row>
   </>;
 }
 const PARITY: Record<string, string> = { none: "No parity", odd: "Odd", even: "Even", mark: "Mark", space: "Space" };
@@ -227,7 +250,7 @@ const checkChosen = (s: Settings) => { if (s.jumpHostId === "?") throw new Error
 const META = ["platform", "site", "environment", "rack", "vrf"] as const;
 const META_LABEL = { platform: "Platform", site: "Site", environment: "Environment", rack: "Rack", vrf: "VRF" };
 
-export function SessionDialog({ initial, page = 0, folders, connect, onClose }: { initial: Session; page?: number; connect: (s: Session) => void; folders: Folder[]; onClose: () => void }) {
+export function SessionDialog({ initial, from = "", page = 0, folders, connect, onClose }: { initial: Session; from?: string; page?: number; connect: (s: Session) => void; folders: Folder[]; onClose: () => void }) {
   const [x, setX] = useState(initial);
   const [tab, setTab] = useState(page), [making, setMaking] = useState(false);
   const [tags, setTags] = useState(initial.tags.join(", "));
@@ -236,13 +259,29 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   // From what is there when it happens: a file is chosen while the rest can change.
   const up = (p: Partial<Session>) => setX((o) => ({ ...o, ...p }));
   const set: Setter = (p) => setX((o) => ({ ...o, settings: { ...o.settings, ...p } }));
-  const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
+  const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", tls = x.protocol === "telnets", net = ssh || plain || tls, serial = x.protocol === "serial";
+  const [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState(from);
+  useEffect(() => { if (!initial.id) api.templates().then(setTemplates, fail); }, []);
   // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
   const otherHost = useRef("");
   const setProtocol = (protocol: string) => {
-    if ((protocol === "serial") === serial) return up({ protocol });
-    up({ protocol, host: otherHost.current });
+    // Permission for old algorithms is given to one protocol, not to the next.
+    const settings = { ...x.settings, legacyAlgorithms: undefined };
+    if ((protocol === "serial") === serial) return up({ protocol, settings });
+    up({ protocol, settings, host: otherHost.current });
     otherHost.current = x.host;
+  };
+  // What was typed since the last choice stays; only what came from a template goes.
+  const base = useRef(initial);
+  const begin = (id: string) => {
+    const y = templates.find((z) => z.id === id)?.session, was = base.current, next = { ...x, protocol: "ssh", host: "", description: "", tags: [], meta: {}, settings: {}, ...y };
+    const typed = <T extends object>(now: T, then: T) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== "?" && k !== "allowPlaintext" && k !== "legacyAlgorithms" && JSON.stringify(v) !== JSON.stringify(then[k as keyof T])));
+    const protocol = y || x.protocol === was.protocol ? next.protocol : x.protocol, same = (protocol === "serial") === serial;
+    const mine = x.host !== was.host ? x.host : "", other = otherHost.current;
+    if (!same) otherHost.current = mine;
+    base.current = next; setTemplate(id);
+    setX({ ...x, protocol, host: (same ? mine : other) || next.host, description: x.description !== was.description ? x.description : next.description, meta: { ...next.meta, ...typed(x.meta, was.meta) }, settings: { ...next.settings, ...typed(x.settings, was.settings) } });
+    if (tags === was.tags.join(", ")) setTags(next.tags.join(", "));
   };
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
   // A new session is most often wanted at once, one that is changed is not.
@@ -256,38 +295,42 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.configCommand, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
+    [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
   return <>
     <Modal title={x.id ? t("Edit session") : t("New session")} submit={x.id ? t("Save") : t("Save and connect")} also={x.id ? t("Save and connect") : t("Save")} guard onPage={setTab} onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
       <Pages tabs={tabs} at={tab} set={setTab} />
       <div data-page={0} hidden={tab !== 0}>
-        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
+        {!x.id && templates.length > 0 && <Row label={t("Template")}><select value={template} onChange={(e) => begin(e.target.value)}><option value="">{t("(none)")}</option>{templates.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Row>}
+        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="telnets">Telnet over TLS</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
         {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
-          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
-        {serial && <SerialSettings x={x} up={up} set={set} />}
+          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={tls ? "992" : plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
+        {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
-        {net && <BasicSettings login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
+        {net && <BasicSettings key={`basic${template}`} login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
       </div>
-      <div data-page={1} hidden={tab !== 1}>
+      <div key={`1${template}`} data-page={1} hidden={tab !== 1}>
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
         <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
-      <div data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
-      <div data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
-      <div data-page={2} hidden={tab !== 2}>
+      <div key={`4${template}`} data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
+      <div key={`3${template}`} data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
+      <div key={`5${template}`} data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
+      <div key={`2${template}`} data-page={2} hidden={tab !== 2}>
       {net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
         {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
       </>}
-      {plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
+      {(plain || tls) && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
+      {tls && <Row label={t("Allow old TLS versions")} hint={t("Allows TLS 1.0 and 1.1 and broken ciphers for this session only. Use it for equipment that cannot be upgraded.")}><input type="checkbox" checked={!!x.settings.legacyAlgorithms} onChange={(e) => set({ legacyAlgorithms: e.target.checked })} /></Row>}
       {ssh && <>
         <AdvancedSettings s={x.settings} set={set} inh={inh} />
         <Row label={t("Command instead of a shell")} hint={t("Runs on the server. The connection ends when it is done.")}><input className="mono" value={x.settings.remoteCommand ?? ""} onChange={(e) => set({ remoteCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
@@ -300,7 +343,17 @@ export function SessionDialog({ initial, page = 0, folders, connect, onClose }: 
   </>;
 }
 
-const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "configCommand"] as const;
+/** Keys of the session or folder itself, and which come from further out. */
+function KeySettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const own = s.maps ?? [], more = (inh?.maps ?? []).filter((x) => !own.some((y) => y.key === x.key));
+  return <>
+    <p className="note">{t("Keys that do something else here than in other terminals. They count from the next time it connects.")}</p>
+    <KeyList own list={own} set={(l) => set({ maps: l.length ? l : undefined })} />
+    {more.length > 0 && <p className="note">{t("From the folder: {keys}", { keys: more.map((x) => keyText(x.key)).join(", ") })}</p>}
+  </>;
+}
+
+const LOG = ["logEnabled", "logName", "logAppend", "logDaily", "logLine", "logHeader", "logFooter"] as const, INPUT = ["lineDelayMs", "charDelayMs", "pastePrompt", "antiIdleSec", "antiIdleText"] as const, EQUIPMENT = ["deviceKind", "noPager", "charset", "configCommand"] as const;
 /** Settings that are out of the way until they are wanted; open when some are set. */
 function Fold({ name, s, keys, open, children }: { name: string; s?: Settings; keys?: readonly (keyof Settings)[]; open?: boolean; children: ReactNode }) {
   const n = s && keys ? keys.filter((k) => s[k] !== undefined).length : 0;
@@ -321,9 +374,10 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "key", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
-      <Fold name={t("Colours")} s={initial.settings} keys={["scheme"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Appearance")} s={initial.settings} keys={["scheme", "columns"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Own keys")} s={initial.settings} keys={["maps"]}><KeySettings s={f.settings} set={set} inh={inh} /></Fold>
     </Modal>
   );
 }
@@ -351,7 +405,7 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
         <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
         <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
         <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>
-        <Fold name={t("Colours")}><LookSettings s={s} set={set} inh={MIXED} /></Fold>
+        <Fold name={t("Appearance")}><LookSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Equipment")}><DeviceSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Pasting and anti-idle")}><InputSettings s={s} set={set} inh={MIXED} /></Fold>
       </Several.Provider>
@@ -499,12 +553,32 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
 }
 
 // ---- the rest ----
-export function QuickDialog({ onClose, onConnect }: { onClose: () => void; onConnect: (q: Quick) => void }) {
-  const [v, setV] = useState("");
-  const q = parseQuick(v);
+/** The address is typed; what is saved already is offered while typing. */
+export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item[]; onClose: () => void; onConnect: (q: Quick) => void; open: (i: Item) => void }) {
+  const [v, setV] = useState(""), [at, setAt] = useState(-1), [found, setFound] = useState<{ want: string; list: Item[] }>({ want: "", list: [] });
+  const id = useId(), ul = useRef<HTMLUListElement>(null), q = parseQuick(v), want = q?.host ?? v.trim();
+  useEffect(() => {
+    if (!want) return;
+    let on = true;
+    // An address can be connected to without them, so a search that fails says nothing.
+    const wait = setTimeout(() => api.search(want).then((list) => { if (on) setFound({ want, list }); }, () => {}), 120);
+    return () => { on = false; clearTimeout(wait); };
+  }, [want]);
+  const list = (want ? (found.want === want ? found.list : []) : recent).slice(0, 6), now = Math.min(at, list.length - 1);
+  useEffect(() => { ul.current?.children[now]?.scrollIntoView({ block: "nearest" }); }, [now]);
+  const key = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!step || !list.length || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    // Above the first one is what was typed.
+    setAt((now + 1 + step + list.length + 1) % (list.length + 1) - 1);
+  };
+  const pick = (i: Item) => { onClose(); open(i); };
   return (
-    <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!q} onClose={onClose} onSubmit={() => { onClose(); onConnect(q!); }}>
-      <input data-first="" className="big" value={v} aria-label={t("Host, user@host or host:port")} placeholder={t("Host, user@host or host:port")} onChange={(e) => setV(e.target.value)} spellCheck={false} autoCapitalize="off" />
+    <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!q && now < 0} onClose={onClose} onSubmit={() => { if (now >= 0) return pick(list[now]); onClose(); onConnect(q!); }}>
+      <input data-first="" className="big" role="combobox" aria-expanded={list.length > 0} aria-controls={id} aria-autocomplete="list" aria-activedescendant={now >= 0 ? `${id}-${now}` : undefined} autoComplete="off" value={v} aria-label={t("Host, user@host or host:port")} placeholder={t("Host, user@host or host:port")} onKeyDown={key} onChange={(e) => { setV(e.target.value); setAt(-1); }} spellCheck={false} autoCapitalize="off" />
+      {list.length > 0 && <p className="note">{want ? t("Saved sessions. Use the arrow keys to choose one.") : t("Used last. Use the arrow keys to choose one.")}</p>}
+      <ul ref={ul} id={id} role="listbox" aria-label={t("Saved sessions")} className="palette quick" hidden={!list.length}>{list.map((x, i) => <li key={x.id} id={`${id}-${i}`} role="option" aria-selected={i === now} onClick={() => pick(x)}><span>{x.name}</span><small className="clip">{x.host}</small></li>)}</ul>
     </Modal>
   );
 }
@@ -515,7 +589,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
   const no = () => reply(false);
   if (q.kind === "auth") return (
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
-      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text}</p>}
+      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{terr(q.text)}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
       {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
     </Modal>
@@ -527,9 +601,13 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
       <Row label={t("Master password")} hint={t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}><input data-first="" type="password" autoComplete="off" value={v[0]} onChange={(e) => setV([e.target.value])} /></Row>
     </Modal>
   );
+  const cert = q.certificate && <><p>{t("The server identifies itself with a certificate:")}</p>
+    <dl><dt>{t("Issued to")}</dt><dd>{q.certificate.subject || "–"}</dd><dt>{t("Issued by")}</dt><dd>{q.certificate.issuer || "–"}</dd><dt>{t("Valid until")}</dt><dd>{q.certificate.until}</dd><dt>SHA-256</dt><dd className="mono">{q.certificate.sha256.replace(/(..)(?=.)/g, "$1:")}</dd></dl>
+    {q.certificate.why && <p className="note">{t("This computer does not trust it by itself: {why}", { why: q.certificate.why })}</p>}</>;
   if (q.kind === "hostkey") return (
     <Modal title={t("Unknown host key")} submit={t("Trust and connect")} describe cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
       <p>{t("You are connecting to {host} for the first time. Compare the fingerprint with one you trust.", { host: q.host })}</p>
+      {cert}
       <p className="mono finger">{q.fingerprint}</p>
     </Modal>
   );
@@ -537,6 +615,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
     <Modal title={t("The host key has changed")} submit={t("Replace key and connect")} describe danger disabled={v[0].trim() !== q.host} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true, v)} wide>
       <p>{t("{host} presented a different key than last time. Someone may be intercepting the connection, or the device was replaced or reinstalled. Do not continue until you know which.", { host: q.host })}</p>
       <dl><dt>{t("Recorded")}</dt>{q.recorded?.map((r) => <dd key={r} className="mono">{r}</dd>)}<dt>{t("Presented")}</dt><dd className="mono">{q.fingerprint}</dd></dl>
+      {cert}
       <Row label={t("Type {host} to replace the recorded key", { host: q.host })}><input value={v[0]} onChange={(e) => setV([e.target.value])} spellCheck={false} /></Row>
     </Modal>
   );
