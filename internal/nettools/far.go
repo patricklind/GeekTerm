@@ -81,8 +81,33 @@ func Far(ctx context.Context, cl *ssh.Client, tool, host string, p Probe, line f
 	return nil
 }
 
+// session opens a channel, and does not wait longer for the server than ctx
+// lasts. The connection belongs to the terminal, so it is left alone.
+func session(ctx context.Context, cl *ssh.Client) (*ssh.Session, error) {
+	type opened struct {
+		s   *ssh.Session
+		err error
+	}
+	c := make(chan opened, 1)
+	go func() {
+		s, err := cl.NewSession()
+		c <- opened{s, err}
+	}()
+	select {
+	case o := <-c:
+		return o.s, o.err
+	case <-ctx.Done():
+		go func() {
+			if o := <-c; o.err == nil {
+				o.s.Close() // it came too late
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
 func farRun(ctx context.Context, cl *ssh.Client, cmd string, line func(string)) (int, error) {
-	s, err := cl.NewSession()
+	s, err := session(ctx, cl)
 	if err != nil {
 		return 0, fmt.Errorf("the server does not allow one more session on this connection: %w", err)
 	}

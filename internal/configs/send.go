@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -298,8 +299,9 @@ func ending(s, mark string) (bool, error) {
 type Console interface {
 	Runner
 	Prompt() string
-	// Text sends lines that have no prompt between them.
-	Text(lines []string, limit time.Duration) (string, error)
+	// Text sends lines that have no prompt between them. Those after the first
+	// are only sent if the equipment waits for a text; otherwise opened is false.
+	Text(lines []string, limit time.Duration) (out string, opened bool, err error)
 }
 
 // Sent tells how a change went.
@@ -445,8 +447,10 @@ func Send(c Console, p *Plan, tell func(line int, answer string)) (done Sent, er
 		l, n := p.Lines[i], max(p.texts[i], 1)
 		var out string
 		var err error
+		opened := true
 		if n > 1 {
-			out, err = look(c.Text(p.Lines[i:i+n], textLimit))
+			out, opened, err = c.Text(p.Lines[i:i+n], textLimit)
+			_, _ = look(out, err)
 		} else {
 			out, err = run(l, lineLimit)
 		}
@@ -455,6 +459,9 @@ func Send(c Console, p *Plan, tell func(line int, answer string)) (done Sent, er
 		}
 		if s := answer(out); s != "" {
 			return back(fmt.Errorf("refused at line %d: %s", i+1, s))
+		}
+		if !opened {
+			return back(fmt.Errorf("refused at line %d: %s", i+1, cmp.Or(said(out), "the equipment did not ask for the text")))
 		}
 		i += n
 		done.Lines = i

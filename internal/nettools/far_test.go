@@ -2,7 +2,9 @@ package nettools
 
 import (
 	"context"
+	"crypto/ed25519"
 	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -92,5 +94,72 @@ func TestFar(t *testing.T) {
 	case <-gone:
 	case <-time.After(5 * time.Second):
 		t.Error("the program on the server was not ended")
+	}
+}
+
+// A server that never answers must not keep the tool from being stopped.
+func TestFarStopsWhileOpening(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	asked, closed := make(chan ssh.NewChannel, 1), make(chan bool, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		conf := &ssh.ServerConfig{NoClientAuth: true}
+		conf.AddHostKey(signer)
+		_, channels, requests, err := ssh.NewServerConn(c, conf)
+		if err != nil {
+			return
+		}
+		go ssh.DiscardRequests(requests)
+		for n := range channels {
+			asked <- n
+		}
+	}()
+	cl, err := ssh.Dial("tcp", l.Addr().String(), &ssh.ClientConfig{User: "a", HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Far(ctx, cl, "ping", "sw1", Probe{}, func(string) {}) }()
+	n := <-asked
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it waited for the server")
+	}
+	// The session that comes too late is closed, and the connection is not.
+	ch, requests, err := n.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ssh.DiscardRequests(requests)
+	go func() { io.Copy(io.Discard, ch); closed <- true }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Error("the late session was left open")
+	}
+	if _, _, err := cl.SendRequest("still there", true, nil); err != nil {
+		t.Error("the connection of the terminal was closed:", err)
 	}
 }

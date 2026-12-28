@@ -64,6 +64,8 @@ func ios(c net.Conn, _ func() string) {
 			prompt = "sw1(config)#"
 		case "hang":
 			continue
+		case "banner login ^C":
+			fmt.Fprint(c, "% Authorization failed.\r\n")
 		case "banner motd ^C":
 			fmt.Fprint(c, "Enter TEXT message.  End with the character '^'.\r\n")
 			text = true
@@ -142,10 +144,16 @@ func TestTap(t *testing.T) {
 	p.t.mu.Lock()
 	p.t.eff.PastePrompt = "#"
 	p.t.mu.Unlock()
-	if got, err := p.Text([]string{"banner motd ^C", "% Invalid input", "", " sw1#", "^C"}, 5*time.Second); err != nil || got != "% Note: it is set" {
+	if got, opened, err := p.Text([]string{"banner motd ^C", "% Invalid input", "", " sw1#", "^C"}, 5*time.Second); err != nil || !opened || got != "% Note: it is set" {
 		t.Errorf("%q %v", got, err)
 	}
 	run("vlan 20", "")
+	// Nothing of a text is sent when the command for it was refused, or when
+	// the equipment does not say anything.
+	if got, opened, err := p.Text([]string{"banner login ^C", "enable", "^C"}, 5*time.Second); err != nil || opened || got != "% Authorization failed." {
+		t.Errorf("%q %v %v", got, opened, err)
+	}
+	run("vlan 30", "")
 	if _, _, err := p.Wait([]*regexp.Regexp{regexp.MustCompile("never")}, 50*time.Millisecond); !errors.Is(err, ErrLate) {
 		t.Error(err)
 	}
@@ -154,6 +162,16 @@ func TestTap(t *testing.T) {
 	}
 	if _, err := p.Run("hang", 300*time.Millisecond); err == nil || !strings.Contains(err.Error(), "did not come back") {
 		t.Error(err)
+	}
+}
+
+func TestTextWithoutAnAnswer(t *testing.T) {
+	_, p, _, _ := attach(t)
+	if _, opened, err := p.Text([]string{"hang", "show secret", "^C"}, time.Second); opened || err == nil || !strings.Contains(err.Error(), "the text was not sent") {
+		t.Error(opened, err)
+	}
+	if s, _, err := p.Wait([]*regexp.Regexp{regexp.MustCompile("secret")}, 300*time.Millisecond); !errors.Is(err, ErrLate) {
+		t.Errorf("%q %v", s, err)
 	}
 }
 

@@ -1075,6 +1075,7 @@ const da: Record<string, string> = {
   "the equipment did not open its configuration: {0}": "Udstyret åbnede ikke sin konfiguration: {0}",
   "after line {0}: {1}": "Efter linje {0}: {1}",
   "refused at line {0}: {1}": "Afvist ved linje {0}: {1}",
+  "the equipment did not say that it waits for the text, so the text was not sent": "udstyret svarede ikke, at det venter på teksten, så teksten blev ikke sendt", "the equipment did not ask for the text": "udstyret bad ikke om teksten",
   "line {0} left the configuration, so the rest was not sent": "Linje {0} forlod konfigurationen, så resten blev ikke sendt",
   "the equipment is still inside a config, so it was left without the last part": "Udstyret stod stadig inde i en config, så den sidste del blev forladt uden at blive gemt",
   "the equipment did not accept the change: {0}": "Udstyret accepterede ikke ændringen: {0}",
