@@ -3,6 +3,7 @@
 package connection
 
 import (
+	"bytes"
 	"io"
 	"syscall"
 	"testing"
@@ -24,6 +25,18 @@ func TestLocalShell(t *testing.T) {
 	}
 }
 
+// answering tells where the cursor is when the shell asks, as a terminal does.
+// PowerShell waits for it.
+type answering struct{ Conn }
+
+func (a answering) Read(b []byte) (int, error) {
+	n, err := a.Conn.Read(b)
+	for range bytes.Count(b[:n], []byte("\x1b[6n")) {
+		a.Write([]byte("\x1b[1;1R"))
+	}
+	return n, err
+}
+
 // Every shell in the list starts, with an environment of the user's own.
 func TestShells(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -39,7 +52,7 @@ func TestShells(t *testing.T) {
 			}
 			defer c.Close()
 			c.Write([]byte("echo re''ady\n"))
-			expect(t, c, "ready")
+			expect(t, answering{c}, "ready")
 			if got := c.(*localConn).cmd.Path; got != s.ID {
 				t.Fatal(got)
 			}

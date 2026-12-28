@@ -1,6 +1,7 @@
 package update
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -26,10 +27,13 @@ func listed(key, dir, version string) {
 	defer k.Close()
 	at, _, err := k.GetStringValue("InstallLocation")
 	was, _, err2 := k.GetStringValue("DisplayVersion")
-	if real, e := filepath.EvalSymlinks(at); e == nil {
-		at = real
+	if err != nil || err2 != nil || was == version {
+		return
 	}
-	if err != nil || err2 != nil || was == version || !strings.EqualFold(filepath.Clean(at), filepath.Clean(dir)) {
+	// A folder can be written in more than one way, such as with a short name.
+	a, err := os.Stat(at)
+	b, err2 := os.Stat(dir)
+	if err != nil || err2 != nil || !os.SameFile(a, b) {
 		return
 	}
 	if name, _, err := k.GetStringValue("DisplayName"); err == nil && was != "" && strings.Contains(name, was) {
