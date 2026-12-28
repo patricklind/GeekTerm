@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.4.1
 
 - Your SSH keys are tried before a password is asked for, also when they are in 1Password or another agent that only `~/.ssh/config` names. `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` are followed. Before, a program opened from the Finder saw only the empty agent of macOS.
 - With many keys in the agent, more of them are tried: when a server hangs up after some, GeekTerm connects again with the next ones.
