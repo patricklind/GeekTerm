@@ -26,6 +26,7 @@ const why = (what: string): string => ({
   proxy: t("Connects through the proxy from the file."),
   log: t("Writes a log of everything shown."),
   secret: t("Columns and fields that may hold passwords are not read."),
+  firewall: t("Left out, because they go through a proxy or firewall that is not described in the file. They would otherwise connect directly."),
   invalid: t("Not valid, so it is left out."),
 })[what] ?? what;
 
@@ -37,6 +38,26 @@ function Notes({ list }: { list: Left[] }) {
       <summary>{why(l.what)} <b>{l.count}</b></summary>
       <ul>{l.items.map((x, i) => <li key={i}>{x.name}{x.detail && <span className="mono"> {terr(x.detail)}</span>}</li>)}{l.count > l.items.length && <li>{t("and {n} more", { n: l.count - l.items.length })}</li>}</ul>
     </details>))}</div>;
+}
+
+/** Where the sessions are. The files of a program say themselves what they are. */
+export function ImportFrom({ onClose, read }: { onClose: () => void; read: (v: Preview) => void }) {
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const from = (what: "file" | "folder" | "openssh" | "putty") => {
+    setErr(""); setBusy(true);
+    api.readImport(what).then((v) => v && read(v), (e) => setErr(message(e))).finally(() => setBusy(false));
+  };
+  const ways: ["file" | "folder" | "openssh" | "putty", string, string][] = [
+    ["file", t("A file…"), t("Settings that another terminal program has exported as XML, a table (CSV), a registry file with PuTTY sessions, or a file from GeekTerm.")],
+    ["folder", t("A folder with .ini files…"), t("For terminal programs that keep each session in an .ini file. Choose the folder named Sessions. Its folders come along.")],
+    ["openssh", "OpenSSH", t("The hosts in ~/.ssh/config.")],
+    ["putty", "PuTTY", t("The sessions that PuTTY or KiTTY has saved on this computer.")],
+  ];
+  return <Modal title={t("Import sessions")} onClose={onClose}>
+    <p>{t("Where are the sessions? You see what is found before anything is added. Passwords never come along.")}</p>
+    {err && <p className="error" role="alert">{err}</p>}
+    <div className="ways">{ways.map(([id, name, about]) => <button key={id} type="button" disabled={busy} onClick={() => from(id)}><b>{name}</b><small>{about}</small></button>)}</div>
+  </Modal>;
 }
 
 export function ImportDialog({ v, folders, onClose, done }: { v: Preview; folders: Folder[]; onClose: () => void; done: (n: number) => void }) {

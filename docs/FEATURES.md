@@ -89,7 +89,7 @@ Status: 60 done, 34 partly, 21 not started, of 115.
 |  | Automated logon (expect and send) | Done | Steps for each session; tried with simulated equipment only | 2 |
 |  | Import and export, CSV import, conflict choices | Done | Known sessions are skipped or added again. They go in a new folder or join folders that are there | 6 |
 |  | Session templates | Done | Saved from a session, chosen for a new one | 6 |
-|  | Import from other terminal programs | Partly | OpenSSH, PuTTY and KiTTY. The files of PuTTY were written by the tests; the Windows registry has not been tried by hand | 6 |
+|  | Import from other terminal programs | Partly | OpenSSH, PuTTY and KiTTY, and programs that export XML or keep a folder of `.ini` files. All files but those of OpenSSH were written by the tests; the Windows registry has not been tried by hand | 6 |
 | Credentials | Reusable credential profiles | Done |  | 1 |
 |  | Operating system keychain | Partly | Not checked with the real keychain in the running application | 3 |
 |  | 1Password | Partly | Tested with a simulated CLI only | 3 |

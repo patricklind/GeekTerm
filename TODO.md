@@ -37,7 +37,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 A lookup of who an address or a MAC address belongs to
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
 - [ ] 💻 Send texts over several lines other than banners, such as certificates
-- [ ] 💻 Import sessions from more terminal programs than OpenSSH and PuTTY
+- [ ] 💻 Import sessions from more terminal programs than OpenSSH, PuTTY and those with XML or `.ini` files
+- [ ] 👤 Import of an XML export and a folder of `.ini` files that a terminal program has written itself, through the file dialogs
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved
 - [ ] 💻 FIDO2 security keys for SSH
 - [ ] 💻 Smart cards: PIV, PKCS #11, PKCS #12 and X.509

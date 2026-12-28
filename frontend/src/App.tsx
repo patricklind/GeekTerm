@@ -29,7 +29,7 @@ import { ConfigPanel, useReads } from "./configs";
 import { useChanges } from "./send";
 import { ScriptsPanel, useRuns } from "./scripts";
 import { Term, type LogState, type Mark, type Question, type Retry, type Spec, type State } from "./term";
-import { ImportDialog } from "./transfer";
+import { ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
@@ -39,7 +39,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
-type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -772,7 +772,8 @@ export function App({ initial }: { initial: Preferences }) {
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
       case "backup": return void api.backup().then((p) => { if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
-      case "import": case "import-openssh": case "import-putty": return void api.readImport(a === "import" ? "file" : a === "import-openssh" ? "openssh" : "putty").then((v) => v && setDialog({ k: "import", v }), fail);
+      case "import": return setDialog({ k: "import-from" });
+      case "import-openssh": case "import-putty": return void api.readImport(a === "import-openssh" ? "openssh" : "putty").then((v) => v && setDialog({ k: "import", v }), fail);
       case "export": return void exportFolder("");
       case "close": return tab ? close(tab.focus) : void Window.Close();
       case "find": return setFind((n) => (pane ? n + 1 : 0));
@@ -1023,6 +1024,7 @@ export function App({ initial }: { initial: Preferences }) {
         land={(at, side) => { const l = live.current, to = l.tabs.find((x) => leaves(x.layout).includes(at)), ids = leaves(dialog.what); if (to && ids.every((id) => l.panes[id])) putAt(dialog.what, { at, side }, dialog.focus, to.id); }} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
+      {dialog?.k === "import-from" && <ImportFrom onClose={() => setDialog(null)} read={(v) => setDialog({ k: "import", v })} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
       {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}

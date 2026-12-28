@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- Import sessions from another terminal program that exports its settings as XML, or that keeps each session in an `.ini` file. Folders, addresses, ports, user names, descriptions, serial lines, key files and jump hosts come along. Passwords do not. File > Import Sessions now asks where the sessions are.
 - Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.
 - The title of a window says what it shows, also in the menu for choosing a window.
 - Quick Connect offers your saved sessions while you type, and those used last before you do. Choose one with the arrow keys.
