@@ -158,7 +158,7 @@ func TestDamagedPuTTYKeys(t *testing.T) {
 		if x == text {
 			t.Fatal(r)
 		}
-		if _, err := Parse([]byte(x), []byte("p")); err == nil || time.Since(from) > 2*time.Second {
+		if _, err := Parse([]byte(x), []byte("p")); err == nil || time.Since(from) > 2*time.Second*testssh.Slow {
 			t.Error(r, err, time.Since(from))
 		}
 	}

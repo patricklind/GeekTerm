@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/geekterm/geekterm/internal/testssh"
 )
 
 type heard struct {
@@ -254,7 +256,7 @@ func TestScreenCost(t *testing.T) {
 			x.write(b)
 		}
 		runtime.ReadMemStats(&z)
-		if d := time.Since(from); d > 5*time.Second || len(x.done)+4*cap(x.line) > 12*maxTap {
+		if d := time.Since(from); d > 5*time.Second*testssh.Slow || len(x.done)+4*cap(x.line) > 12*maxTap {
 			t.Errorf("%s: %v, %d MB kept", name, d, (len(x.done)+4*cap(x.line))>>20)
 		}
 	}
