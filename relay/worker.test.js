@@ -77,6 +77,9 @@ test("the key is never told", async () => {
 
 test("a user with IPv6 is a network", () => {
   assert.equal(sender("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2");
-  assert.equal(sender("2001:db8::1"), "2001:db8");
+  for (const ip of ["2001:db8::1", "2001:db8:0:0:1::", "2001:0DB8:0000:0000:1:2:3:4", "2001:db8::1:2:3:4"]) assert.equal(sender(ip), "2001:db8:0:0");
+  assert.equal(sender("2001:db8::5:1:2:3:4"), "2001:db8:0:5");
+  assert.equal(sender("::1"), "0:0:0:0");
+  assert.equal(sender("::ffff:192.0.2.1"), "192.0.2.1");
   assert.equal(sender("192.0.2.1"), "192.0.2.1");
 });

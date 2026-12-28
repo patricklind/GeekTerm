@@ -186,7 +186,6 @@ export function readLayout(json: string, uid: () => string): Saved {
 
 /** How many terminals a saved layout has. */
 export const layoutSize = (json: string) => Object.keys(readLayout(json, (() => { let n = 0; return () => `${n++}`; })()).panes).length;
-/** Whether every word is somewhere in the text. */
 /** What in a text ought not to be read by everyone. It finds the usual, not all. */
 export function risks(text: string): ("address" | "secret")[] {
   const out: ("address" | "secret")[] = [];
@@ -196,6 +195,7 @@ export function risks(text: string): ("address" | "secret")[] {
   return out;
 }
 
+/** Whether every word is somewhere in the text. */
 export const matches = (q: string, text: string) => q.toLowerCase().split(/\s+/).every((w) => text.toLowerCase().includes(w));
 
 // ---- keys ----

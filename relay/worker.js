@@ -44,7 +44,14 @@ export function issue(r) {
 }
 
 /** The part of an address that one user has: with IPv6, a whole network. */
-export const sender = (ip) => (ip.includes(":") ? ip.split("::")[0].split(":").slice(0, 4).join(":") : ip);
+export function sender(ip) {
+  const v4 = /^::ffff:([\d.]+)$/i.exec(ip);
+  if (v4 || !ip.includes(":")) return v4 ? v4[1] : ip;
+  // "::" stands for as many zeros as are missing, which may be in the network.
+  const [a, b] = ip.split("::").map((x) => (x ? x.split(":") : []));
+  const all = b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
+  return all.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":");
+}
 
 async function read(request) {
   if (Number(request.headers.get("content-length")) > MAX_BYTES) return null;
