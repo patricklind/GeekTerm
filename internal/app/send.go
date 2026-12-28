@@ -69,12 +69,12 @@ func (s *ConfigService) PlanChange(ctx context.Context, terms []string, text str
 		} else {
 			var kind string
 			if kind, err = s.kindOf(ctx, tap); err == nil {
-				p.Plan, err = configs.Prepare(kind, text)
-			}
-			if err == nil {
 				err = tap.AtPrompt()
 			}
-			if p.Prompt = steady(tap.Line()); err == nil && configs.Inside(kind, p.Prompt) {
+			if p.Prompt = steady(tap.Line()); err == nil {
+				p.Plan, err = configs.Prepare(kind, p.Prompt, text)
+			}
+			if err == nil && configs.Inside(kind, p.Prompt) {
 				err = configs.ErrInside
 			}
 			// The same equipment may be open in two terminals.
@@ -125,7 +125,7 @@ func (s *ConfigService) SendChange(ctx context.Context, to []ChangeTo, text stri
 }
 
 func (s *ConfigService) send(to ChangeTo, text string, keep, risky bool, prior <-chan bool, next chan<- bool) error {
-	plan, err := configs.Prepare(to.Kind, text)
+	plan, err := configs.Prepare(to.Kind, to.Prompt, text)
 	if err != nil {
 		return err
 	}
@@ -208,7 +208,7 @@ func (s *ConfigService) send(to ChangeTo, text string, keep, risky bool, prior <
 		}
 		if err == nil && keep && plan.Save != "" {
 			emit(func() { c.Step = "keeping" })
-			err = configs.Keep(tap, plan.Kind)
+			err = configs.Keep(tap, plan)
 		}
 		// Also after a refusal: some of it may be in effect.
 		emit(func() { c.Step = "after" })

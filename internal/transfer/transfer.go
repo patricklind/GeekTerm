@@ -174,7 +174,7 @@ func (p *Plan) finish() error {
 		switch s.Protocol {
 		case sessions.ProtocolTelnet, sessions.ProtocolTCP:
 			p.left(NoPlaintext, s.Name, "")
-		case sessions.ProtocolSSH:
+		case sessions.ProtocolSSH, sessions.ProtocolTelnetTLS:
 			if set.LegacyAlgorithms {
 				p.left(NoLegacy, s.Name, "")
 			}

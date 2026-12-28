@@ -18,7 +18,8 @@ const (
 )
 
 // NetService runs the network tools. They work from this computer, unless the
-// user has chosen the SSH connection of a terminal, which carries only TCP.
+// user has chosen the SSH connection of a terminal. That carries only TCP, so
+// ping and traceroute are programs that are run on the server.
 type NetService struct {
 	c    *Core
 	emit func(NetEvent)
@@ -42,7 +43,7 @@ type NetAsk struct {
 	Size   int    `json:"size"`
 	Whole  bool   `json:"whole"`
 	Ports  string `json:"ports"`
-	// Through is the terminal whose server connects to the ports, or "".
+	// Through is the terminal whose server does it, or "".
 	Through string `json:"through"`
 }
 
@@ -82,9 +83,6 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 		}
 	default:
 		return errors.New("unknown request")
-	}
-	if ask.Through != "" && ask.Tool != "ports" {
-		return errors.New("an SSH connection carries only TCP; ping and traceroute work from this computer")
 	}
 	far, err := s.through(ask.Through)
 	if err != nil {
@@ -147,6 +145,10 @@ func answers(cl *ssh.Client) func(context.Context) bool {
 
 func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int, far *ssh.Client) error {
 	port := func(p nettools.Port) { s.emit(NetEvent{ID: id, Port: &p}) }
+	line := func(l string) { s.emit(NetEvent{ID: id, Line: l}) }
+	if far != nil && ask.Tool != "ports" {
+		return nettools.Far(ctx, far, ask.Tool, ask.Host, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)
+	}
 	if far != nil {
 		host := strings.Trim(strings.TrimSpace(ask.Host), "[]")
 		if host == "" {
@@ -165,7 +167,6 @@ func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int
 	if s.c.Locked() { // while the name was looked up
 		return errLocked
 	}
-	line := func(l string) { s.emit(NetEvent{ID: id, Line: l}) }
 	switch ask.Tool {
 	case "ping":
 		return nettools.Ping(ctx, a, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)

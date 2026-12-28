@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 111 functions, 51 are done, 35 partly and 25 not started.
+Of 111 functions, 52 are done, 35 partly and 24 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -14,7 +14,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Certificate for Windows: sign the program, the installer and the `.msi` packages
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
-- [ ] 💻 Test an upgrade with the installers. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
+- [ ] 💻 Test an upgrade with the installers, and an update from one release to the next on Windows. The update from 0.3.0 to 0.4.0 was tried on macOS. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
 - [ ] 💻 Automated tests of the interface in the packaged program
 
 ## 2. Built, but not tried with the real thing
@@ -34,8 +34,9 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
-- [ ] 💻 Ping and traceroute from a jump host, and a lookup of who an address or a MAC address belongs to
-- [ ] 💻 Send configurations to Nokia SR OS, Palo Alto PAN-OS and Huawei equipment that waits for a commit, and texts over several lines such as banners
+- [ ] 💻 A lookup of who an address or a MAC address belongs to
+- [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
+- [ ] 💻 Send texts over several lines other than banners, such as certificates
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH and PuTTY
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved
 - [ ] 💻 FIDO2 security keys for SSH
@@ -43,7 +44,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Kerberos login (GSSAPI)
 - [ ] 💻 A profile for Cisco ACI
 - [ ] 💻 SSH compression, and key exchange group15 and group17
-- [ ] 💻 Telnet over TLS
+- [ ] 👤 Telnet over TLS with real equipment
 - [ ] 💻 Use the proxy settings of the operating system, and proxies with Kerberos or NTLM
 
 ## 4. Terminal and keyboard

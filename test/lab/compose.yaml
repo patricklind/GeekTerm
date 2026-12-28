@@ -10,7 +10,7 @@ services:
   small:
     build: {context: ., target: small}
     environment: [LAB_PASSWORD]
-    ports: ["127.0.0.1:22024:22", "127.0.0.1:22025:23"]
+    ports: ["127.0.0.1:22024:22", "127.0.0.1:22025:23", "127.0.0.1:22026:992"]
     networks: [outside]
     init: true
   inner: # can only be reached through server

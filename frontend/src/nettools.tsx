@@ -44,7 +44,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
     return () => { on = false; };
   }, [v.at, v.net, v.split]);
 
-  const can = v.at === PORTS || v.at === DNS, far = can && v.through, through = far ? term : ""; // SSH carries only TCP
+  const can = v.at !== NET, far = can && v.through, through = far ? term : "";
   const clear = () => { setErr(""); setLines([]); setPorts([]); setRecords(null); low.current = true; };
   const go = async () => {
     if (live) return void api.stopNet(live);
@@ -60,7 +60,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
         const found = await api.lookup(v.host, v.kind, v.server, through);
         if (id.current === mine) { setRecords(found); over(); }
       } else {
-        await api.startNet(mine, { tool: TOOLS[v.at], host: v.host, family: v.family, count: Number(v.count), size: Number(v.size) || 0, whole: v.whole, ports: v.ports, through });
+        await api.startNet(mine, { tool: TOOLS[v.at], host: v.host, family: v.family, count: Number(v.count), size: Number(v.size) || 0, whole: v.whole && !far, ports: v.ports, through });
         if (gone.current) void api.stopNet(mine); // the panel was closed meanwhile
       }
     } catch (e) { if (id.current === mine) { setErr(message(e)); over(); } }
@@ -94,7 +94,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
           {v.at === PING && <>
             <label><span>{t("How many")}</span><select value={v.count} disabled={!!live} onChange={(e) => set({ count: e.target.value })}><option value="0">{t("Until I stop it")}</option>{[5, 20, 100].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span>{t("Bytes in each")}</span><input type="number" min={0} max={65000} value={v.size} placeholder={t("Automatic")} disabled={!!live} onChange={(e) => set({ size: e.target.value })} /></label>
-            <label className="check"><input type="checkbox" checked={v.whole} disabled={!!live} onChange={(e) => set({ whole: e.target.checked })} />{t("Do not divide the packets (finds the MTU)")}</label>
+            {!far && <label className="check"><input type="checkbox" checked={v.whole} disabled={!!live} onChange={(e) => set({ whole: e.target.checked })} />{t("Do not divide the packets (finds the MTU)")}</label>}
           </>}
         </>}
         <div className="acts">{v.at !== NET && (live && of !== DNS ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !v.host.trim() || (far && !term)}>{v.at === DNS ? t("Look up") : t("Start")}</button>)}<button type="button" disabled={!text} onClick={() => void copy()}>{copied ? t("Copied") : t("Copy")}</button></div>
@@ -108,7 +108,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
         {v.at === NET && net && <><table><tbody>{facts.filter(([, x]) => x).map(([k, x]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{x}</td></tr>)}</tbody></table>
           {net.parts.length > 0 && <><p className="note">{net.parts.length < Number(net.total) ? t("The first {n} of {total} parts:", { n: net.parts.length, total: net.total }) : t("{n} parts:", { n: net.total })}</p><pre tabIndex={0} aria-label={t("Divide into")}>{net.parts.join("\n")}</pre></>}</>}
         {live && here && !lines.length && !records && <p className="note" role="status">{t("Loading…")}</p>}
-        {v.at !== NET && !live && !(here && (lines.length || records)) && !err && <p className="note">{far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}{!far && term && !can && v.at !== NET && ` ${t("Ports and DNS can go through the terminal's SSH connection.")}`}</p>}
+        {v.at !== NET && !live && !(here && (lines.length || records)) && !err && <p className="note">{far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
       </div>
     </aside>
   );

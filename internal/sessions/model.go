@@ -22,12 +22,26 @@ const (
 	// Telnet and raw TCP send everything, passwords included, in the clear.
 	ProtocolTelnet = "telnet"
 	ProtocolTCP    = "tcp"
+	// Telnet inside TLS.
+	ProtocolTelnetTLS = "telnets"
 	// Host is the name of the port.
 	ProtocolSerial = "serial"
 )
 
 // Plaintext reports whether a protocol has no encryption.
 func Plaintext(protocol string) bool { return protocol == ProtocolTelnet || protocol == ProtocolTCP }
+
+// defaultPort is the port of a protocol when the session has none. A folder's
+// port is meant for SSH, which has 0 here.
+func defaultPort(protocol string) int {
+	switch protocol {
+	case ProtocolTelnet, ProtocolTCP:
+		return 23
+	case ProtocolTelnetTLS:
+		return 992
+	}
+	return 0
+}
 
 // Settings are the inheritable options. nil means "inherit".
 type Settings struct {
@@ -494,7 +508,7 @@ func (s *Session) Check() error { return s.validate() }
 func (s *Session) validate() error {
 	s.Name = strings.TrimSpace(s.Name)
 	switch s.Protocol {
-	case ProtocolSSH, ProtocolTelnet, ProtocolTCP:
+	case ProtocolSSH, ProtocolTelnet, ProtocolTCP, ProtocolTelnetTLS:
 		h, err := NormalizeHost(s.Host)
 		if err != nil {
 			return err
@@ -509,6 +523,9 @@ func (s *Session) validate() error {
 			s.Settings.LegacyAlgorithms, s.Settings.Forwards, s.Settings.RemoteCommand = false, nil, ""
 		} else {
 			s.Settings.AllowPlaintext = false
+		}
+		if s.Protocol == ProtocolTelnetTLS {
+			s.Settings.Forwards, s.Settings.RemoteCommand = nil, ""
 		}
 		s.Settings.Serial = nil
 	case ProtocolLocal:

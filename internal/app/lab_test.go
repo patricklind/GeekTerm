@@ -518,6 +518,29 @@ func TestLabLogin(t *testing.T) {
 	}
 }
 
+// A Telnet server behind another program's TLS, with a certificate of its own.
+func TestLabTelnetTLS(t *testing.T) {
+	x := newLab(t)
+	id := x.session("tls", sessions.ProtocolTelnetTLS, "127.0.0.1", 22026, nil)
+	for i := range 2 {
+		s := x.open(id)
+		if s.failed != "" {
+			t.Fatal(s.failed)
+		}
+		if (len(s.asked) > 0) != (i == 0) {
+			t.Errorf("time %d: %+v", i, s.asked)
+		}
+		if i == 0 && (s.asked[0].Certificate == nil || s.asked[0].Certificate.Subject != "CN=lab") {
+			t.Errorf("%+v", s.asked[0])
+		}
+		s.login()
+		if got := s.run("stty size; echo $TERM"); !strings.HasPrefix(got, "40 120") {
+			t.Errorf("%q", got)
+		}
+		s.w.in <- []byte("\x00exit\r")
+	}
+}
+
 func TestLabFiles(t *testing.T) {
 	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
 		t.Run(name, func(t *testing.T) {

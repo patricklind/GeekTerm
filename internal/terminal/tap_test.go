@@ -17,7 +17,7 @@ import (
 func ios(c net.Conn, _ func() string) {
 	prompt, page := "sw1>", ""
 	fmt.Fprint(c, "\r\n"+prompt)
-	line, b := "", make([]byte, 1)
+	line, b, text := "", make([]byte, 1), false
 	for {
 		if _, err := c.Read(b); err != nil {
 			return
@@ -63,6 +63,17 @@ func ios(c net.Conn, _ func() string) {
 		case "conf t":
 			prompt = "sw1(config)#"
 		case "hang":
+			continue
+		case "banner login ^C":
+			fmt.Fprint(c, "% Authorization failed.\r\n")
+		case "banner motd ^C":
+			fmt.Fprint(c, "Enter TEXT message.  End with the character '^'.\r\n")
+			text = true
+		case "^C":
+			text = false
+			fmt.Fprint(c, "% Note: it is set\r\n")
+		}
+		if text {
 			continue
 		}
 		fmt.Fprint(c, prompt)
@@ -129,6 +140,20 @@ func TestTap(t *testing.T) {
 	}
 	run("conf t", "") // the prompt changes
 	run("vlan 10", "")
+	// Also when lines wait for a prompt, which there is none of here.
+	p.t.mu.Lock()
+	p.t.eff.PastePrompt = "#"
+	p.t.mu.Unlock()
+	if got, opened, err := p.Text([]string{"banner motd ^C", "% Invalid input", "", " sw1#", "^C"}, 5*time.Second); err != nil || !opened || got != "% Note: it is set" {
+		t.Errorf("%q %v", got, err)
+	}
+	run("vlan 20", "")
+	// Nothing of a text is sent when the command for it was refused, or when
+	// the equipment does not say anything.
+	if got, opened, err := p.Text([]string{"banner login ^C", "enable", "^C"}, 5*time.Second); err != nil || opened || got != "% Authorization failed." {
+		t.Errorf("%q %v %v", got, opened, err)
+	}
+	run("vlan 30", "")
 	if _, _, err := p.Wait([]*regexp.Regexp{regexp.MustCompile("never")}, 50*time.Millisecond); !errors.Is(err, ErrLate) {
 		t.Error(err)
 	}
@@ -137,6 +162,16 @@ func TestTap(t *testing.T) {
 	}
 	if _, err := p.Run("hang", 300*time.Millisecond); err == nil || !strings.Contains(err.Error(), "did not come back") {
 		t.Error(err)
+	}
+}
+
+func TestTextWithoutAnAnswer(t *testing.T) {
+	_, p, _, _ := attach(t)
+	if _, opened, err := p.Text([]string{"hang", "show secret", "^C"}, time.Second); opened || err == nil || !strings.Contains(err.Error(), "the text was not sent") {
+		t.Error(opened, err)
+	}
+	if s, _, err := p.Wait([]*regexp.Regexp{regexp.MustCompile("secret")}, 300*time.Millisecond); !errors.Is(err, ErrLate) {
+		t.Errorf("%q %v", s, err)
 	}
 }
 

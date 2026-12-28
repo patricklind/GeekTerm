@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -45,6 +46,7 @@ type Tap struct {
 	prompt   string    // the last one seen
 	strayed  bool      // a message came after the prompt, so it is not on the last line
 	dropped  bool      // what it had left to send is not sent
+	body     bool      // a text over several lines, with no prompt between them
 }
 
 // Attach gives a script the terminal. Only one at a time can have it.
@@ -222,6 +224,9 @@ func (p *Tap) next() error {
 	t.mu.Lock()
 	enter := p.entered >= 0 && time.Since(p.since) < 10*time.Second
 	e := t.eff
+	if p.body {
+		e.PastePrompt = ""
+	}
 	t.mu.Unlock()
 	if !enter {
 		return nil
@@ -445,6 +450,74 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if strings.ContainsAny(cmd, "\r\n") {
 		return "", errors.New("run() takes one line; use it once for each")
 	}
+	return p.run(cmd, limit)
+}
+
+// opensText is what equipment says when it takes the next lines as a text, as
+// in "Enter TEXT message.  End with the character '#'."
+var opensText = regexp.MustCompile(`(?im)^\W*enter\b.*\b(text|message|banner)\b`)
+
+// openLimit is long, as the right to a command may be asked for on a server.
+var openLimit = 30 * time.Second
+
+// Text sends a command that goes on over several lines, as a banner, which has
+// no prompt before its end. The lines after the first are only sent when the
+// equipment says that it waits for a text, since they would be commands
+// otherwise. If it does not, opened is false and out is what it said. Else out
+// is what came after the last line.
+func (p *Tap) Text(lines []string, limit time.Duration) (out string, opened bool, err error) {
+	if len(lines) < 2 {
+		return "", false, errors.New("a text has more than one line")
+	}
+	prompt, err := p.begin(limit)
+	if err != nil {
+		return "", false, err
+	}
+	if err := p.Send(lines[0] + "\n"); err != nil {
+		return "", false, err
+	}
+	if out, opened, err = p.result(lines[0], prompt, min(limit, openLimit), true); errors.Is(err, errNoPrompt) {
+		err = errors.New("the equipment did not say that it waits for the text, so the text was not sent")
+	}
+	if err != nil || !opened {
+		return out, false, err
+	}
+	body := func(on bool) {
+		p.t.mu.Lock()
+		p.body = on
+		p.t.mu.Unlock()
+	}
+	body(true)
+	defer body(false)
+	rest := strings.Join(lines[1:], "\n")
+	if err := p.Send(rest + "\n"); err != nil {
+		return "", true, err
+	}
+	out, _, err = p.result(rest, prompt, limit, false)
+	// What was written must not be taken for an answer.
+	end, all := strings.TrimSpace(lines[len(lines)-1]), strings.Split(out, "\n")
+	for i := len(all) - 1; i >= 0; i-- {
+		if strings.HasSuffix(strings.TrimSpace(all[i]), end) {
+			return strings.Join(all[i+1:], "\n"), true, err
+		}
+	}
+	return out, true, err
+}
+
+func (p *Tap) run(cmd string, limit time.Duration) (string, error) {
+	prompt, err := p.begin(limit)
+	if err != nil {
+		return "", err
+	}
+	if err := p.Send(cmd + "\n"); err != nil {
+		return "", err
+	}
+	out, _, err := p.result(cmd, prompt, limit, false)
+	return out, err
+}
+
+// begin waits for a prompt that a command can be written at, and gives it.
+func (p *Tap) begin(limit time.Duration) (string, error) {
 	t, prompt := p.t, ""
 	err := p.until(min(limit, 5*time.Second), func() bool {
 		prompt = strings.TrimSpace(Render(t.out.line))
@@ -472,11 +545,17 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if secret {
 		return "", errSecret
 	}
-	if err := p.Send(cmd + "\n"); err != nil {
-		return "", err
-	}
-	echo := strings.TrimSpace(cmd)
-	out, last := "", ""
+	return prompt, nil
+}
+
+var errNoPrompt = errors.New("the prompt did not come back")
+
+// result waits until the prompt is back after cmd, and gives what came before
+// it. With text it also ends when the equipment asks for one.
+func (p *Tap) result(cmd, prompt string, limit time.Duration, text bool) (out string, opened bool, err error) {
+	t := p.t
+	echo, _, _ := strings.Cut(strings.TrimSpace(cmd), "\n")
+	last := ""
 	asked, lost, cut, looked, paged := false, false, -1, 0, -1
 	err = p.until(limit, func() bool {
 		if lost = p.lost; lost {
@@ -515,6 +594,15 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 			asked = true
 			return true
 		}
+		at := cut
+		if at < 0 { // the command was not repeated as it was written
+			at = bytes.IndexByte(p.done, '\n') + 1
+		}
+		if text && (last == "" || last == ">") && opensText.Match(p.done[at:]) {
+			opened = true
+			p.reset()
+			return true
+		}
 		stop := len(p.done)
 		switch {
 		case last == prompt:
@@ -533,10 +621,6 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 			stop = i
 			last, p.strayed = found, true
 		}
-		at := cut
-		if at < 0 { // the command was not repeated as it was written
-			at = bytes.IndexByte(p.done, '\n') + 1
-		}
 		out = strings.TrimSuffix(string(p.done[min(at, stop):stop]), "\n")
 		p.prompt = last
 		p.reset()
@@ -544,19 +628,19 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	})
 	switch {
 	case lost:
-		return "", errLost
+		return "", false, errLost
 	case asked:
-		return "", errSecret
+		return "", false, errSecret
 	case errors.Is(err, ErrLate):
-		return "", errors.New("the prompt did not come back; the last line is: " + Printable(last))
+		return "", false, fmt.Errorf("%w; the last line is: %s", errNoPrompt, Printable(last))
 	case err != nil:
-		return "", err
+		return "", false, err
 	}
 	lines := strings.Split(out, "\n")
 	for i, l := range lines {
 		lines[i] = pagerLeft.ReplaceAllString(l, "")
 	}
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n"), opened, nil
 }
 
 // Line is what the cursor stands at.

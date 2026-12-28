@@ -13,9 +13,18 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Plain connects without encryption: Telnet (RFC 854) or a raw TCP stream.
-// jumps are SSH servers on the way; the last stretch is always in the clear.
-func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet bool, term string, cols, rows int) (_ Conn, err error) {
+// Kind is what Plain connects with.
+type Kind int
+
+const (
+	Raw       Kind = iota // a TCP stream
+	Telnet                // RFC 854
+	TelnetTLS             // the same inside TLS, from the first byte
+)
+
+// Plain connects without SSH. jumps are SSH servers on the way; the last
+// stretch is in the clear, unless it has TLS.
+func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, kind Kind, term string, cols, rows int) (_ Conn, err error) {
 	life, cancel := context.WithCancel(context.Background())
 	hops := &sshConn{cancel: cancel}
 	defer func() {
@@ -35,14 +44,23 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, telnet boo
 	if c, ok := nc.(*commandConn); ok {
 		c.upOnData = true
 	}
-	d.UI.Notice("This connection is not encrypted")
+	telnet, how := kind != Raw, "telnet.connected"
+	if kind == TelnetTLS {
+		// Nothing else interrupts it when the way there goes away.
+		if nc, err = d.secure(ctx, nc, &t); err != nil {
+			return nil, err
+		}
+		how = "telnet-tls.connected"
+	} else {
+		d.UI.Notice("This connection is not encrypted")
+	}
 	if via != nil {
 		hops.down = make(chan error, 1)
 		go func() { hops.down <- via.Wait() }()
 	}
 	c := &plainConn{nc: nc, hops: hops, term: term, cols: cols, rows: rows, telnet: telnet}
 	if telnet {
-		d.audit("telnet.connected", addr)
+		d.audit(how, addr)
 		c.pr, c.pw = io.Pipe()
 		c.out, c.kick, c.dead = make(chan []byte, 16), make(chan struct{}, 1), make(chan struct{})
 		go c.receive()

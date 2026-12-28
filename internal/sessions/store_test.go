@@ -400,3 +400,25 @@ func TestBelow(t *testing.T) {
 		t.Errorf("%v %v", l, err)
 	}
 }
+
+func TestTelnetTLS(t *testing.T) {
+	ctx, st, port := context.Background(), newStore(t), 2222
+	f, err := st.SaveFolder(ctx, Folder{Name: "f", Settings: Settings{Port: &port, LegacyAlgorithms: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{FolderID: f.ID, Name: "a", Protocol: ProtocolTelnetTLS, Host: "10.0.0.1", Settings: Settings{AllowPlaintext: true, RemoteCommand: "x"}}
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.Effective(ctx, s); err != nil || e.Port != 992 || e.LegacyAlgorithms || s.Settings.AllowPlaintext || e.RemoteCommand != "" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	s.Settings.Port, s.Settings.LegacyAlgorithms = &port, true
+	if err := st.Save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.Effective(ctx, s); err != nil || e.Port != 2222 || !e.LegacyAlgorithms {
+		t.Fatalf("%+v %v", e, err)
+	}
+}

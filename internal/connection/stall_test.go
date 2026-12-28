@@ -26,7 +26,7 @@ func TestTelnetNegotiatesDuringALargeWrite(t *testing.T) {
 			c.Write(make([]byte, 16<<20))
 			io.Copy(io.Discard, c)
 		})
-		c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, true, "xterm", 80, 24)
+		c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, Telnet, "xterm", 80, 24)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func TestCloseThroughAStalledJumpHost(t *testing.T) {
 	srv := testssh.Start(t, testssh.Options{Password: "pw"})
 	j := stallingProxy(t, srv.Addr, st)
 	j.Username = "admin"
-	c, err := passwordDialer(t).Plain(context.Background(), []Target{j}, tg, true, "xterm", 80, 24)
+	c, err := passwordDialer(t).Plain(context.Background(), []Target{j}, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestLostJumpHostIsReported(t *testing.T) {
 		io.Copy(a, o)
 	}()
 	j := Target{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, Username: "admin", TimeoutSec: 5}
-	c, err := passwordDialer(t).Plain(context.Background(), []Target{j}, tg, true, "xterm", 80, 24)
+	c, err := passwordDialer(t).Plain(context.Background(), []Target{j}, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

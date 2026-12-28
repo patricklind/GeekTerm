@@ -98,6 +98,7 @@ type lines struct {
 	mu   sync.Mutex
 	buf  []byte
 	line func(string)
+	text bool // UTF-8, and not in the character set of this computer
 }
 
 func (l *lines) Write(b []byte) (int, error) {
@@ -125,7 +126,11 @@ func (l *lines) end() {
 }
 
 func (l *lines) give(b []byte) {
-	if s := strings.TrimRight(clean(decode(b)), " "); s != "" {
+	s := string(b)
+	if !l.text {
+		s = decode(b)
+	}
+	if s = strings.TrimRight(clean(s), " "); s != "" {
 		l.line(s)
 	}
 }

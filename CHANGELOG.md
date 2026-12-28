@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- Telnet over TLS, for equipment and gateways that offer it, on port 992 unless you choose another. An unknown certificate is shown before anything is sent, and one that has changed stops the connection. Old TLS versions need your permission for each session.
+- Ping and traceroute can run on the server of a terminal, so that you can see what it reaches. Tick it under Terminal > Network Tools.
+- A change can be sent to Nokia SR OS, with the classic or the newer (MD-CLI) command line, and to Huawei equipment that waits for a commit. If a line is refused there, the change is thrown away.
+- Banners over several lines can be sent to Cisco, Arista and Aruba equipment.
+
 ## 0.4.0
 
 - Packages for computers that an IT department manages: `.pkg` for Mac and `.msi` for Windows, Intel/AMD and ARM. They install for everybody and do not update themselves.

@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 51 done, 35 partly, 25 not started, of 111.
+Status: 52 done, 35 partly, 24 not started, of 111.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ Status: 51 done, 35 partly, 25 not started, of 111.
 |  | Local shell | Partly | macOS checked; Windows (PowerShell) written, not tried in the window; Linux untested | 1–2 |
 |  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
-|  | Telnet over TLS | No |  | 7 |
+|  | Telnet over TLS | Done | Certificates are checked, and unknown ones accepted like host keys; tested against telnetd behind stunnel, not with equipment. No certificate of your own | 7 |
 |  | Serial ports | Partly | Speed, data bits, parity, stop bits, break and flow control (RTS/CTS or XON/XOFF). Tested with a simulated line, not with hardware; RTS/CTS only that it is turned on | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | Done | Off until allowed for each session | 2 |
@@ -128,7 +128,7 @@ Sessions from the equipment in NetBox and LibreNMS, which are only read: done, t
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
-Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute work from this computer only.
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs.
 
 ## Also planned
 

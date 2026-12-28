@@ -341,7 +341,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		Config:            ssh.Config{KeyExchanges: alg.KeyExchanges, Ciphers: alg.Ciphers, MACs: alg.MACs},
 		HostKeyAlgorithms: d.HostKeys.Prefer(addr, alg.HostKeys),
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			if err := d.verify(ctx, addr, key, w); err != nil {
+			if err := d.verify(ctx, addr, key, w, nil); err != nil {
 				return err
 			}
 			accepted, d.key = true, ssh.FingerprintSHA256(key)
@@ -430,12 +430,12 @@ func (w *watchdog) pause() func() {
 	return func() { w.timer.Reset(w.limit) }
 }
 
-func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey, w *watchdog) error {
+func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey, w *watchdog, cert *Certificate) error {
 	v, old, err := d.HostKeys.Check(addr, key)
 	if err != nil {
 		return err
 	}
-	q := Question{Kind: "hostkey", Host: addr, Fingerprint: key.Type() + " " + ssh.FingerprintSHA256(key)}
+	q := Question{Kind: "hostkey", Host: addr, Fingerprint: key.Type() + " " + ssh.FingerprintSHA256(key), Certificate: cert}
 	switch v {
 	case security.Trusted:
 		return nil

@@ -52,17 +52,20 @@ More than one device is taken one at a time, and the rest are left alone when it
 | Cisco NX-OS | `configure terminal` … `end` | `copy running-config startup-config`, if you choose it |
 | Cisco IOS XR | `configure exclusive` … `commit`, `end` | Kept by the commit |
 | Juniper Junos | `configure exclusive` … `commit`, `exit configuration-mode` | Kept by the commit |
-| Huawei VRP | `system-view` … `return` | Save it yourself; it asks questions |
+| Nokia SR OS, classic | `/configure` … `exit all` | `admin save`, if you choose it |
+| Nokia SR OS, MD-CLI | `edit-config exclusive`, `/configure` … `commit`, `quit-config` | `admin save`, if you choose it |
+| Huawei VRP | `system-view` … `commit` where the equipment waits for it, `return` | Save it yourself; it asks questions |
 | HPE Comware | `system-view` … `return` | `save force`, if you choose it |
 | Fortinet FortiOS | The lines as they are, each `config` with its `end` | Kept at once |
 | MikroTik RouterOS | `/`, then the lines | Kept at once |
 
-- On IOS XR and Junos the equipment takes all of the change or nothing. GeekTerm throws the change away when a line or the commit is refused. On the others each line takes effect at once, and is not taken back.
+- On IOS XR, Junos, Nokia with MD-CLI, and Huawei equipment that waits for a commit, the equipment takes all of the change or nothing. GeekTerm throws the change away when a line or the commit is refused. On the others each line takes effect at once, and is not taken back.
 - If the equipment does not say that it saved, GeekTerm tells you so.
 - An answer that starts with `%` counts as a refusal unless GeekTerm knows it as a warning, so it may stop too early.
 - A change that is not kept after a restart can be a way back: if you lose the connection, a restart undoes it.
-- Nokia SR OS and Palo Alto PAN-OS cannot be sent to yet, nor can Huawei equipment that waits for a commit.
-- A text over several lines, such as a banner or a certificate, cannot be sent, and neither can a line with a question mark.
+- GeekTerm sees from the prompt which command line a Nokia has, and whether a Huawei waits for a commit. If a Huawei already has changes that wait, nothing is sent, so that those of others are not used or thrown away.
+- Palo Alto PAN-OS cannot be sent to. A change there is shared with other administrators, and the public documentation does not say how to throw away only one's own.
+- A banner over several lines can be sent to Cisco, Arista and Aruba equipment, but not to ASA, which takes one `banner` command for each line. Write it as in the terminal: `banner motd ^C`, the text, and `^C` last. The mark may not be in the text. On Arista write `banner motd`, the text, and `EOF` on a line of its own. The text is only sent when the equipment says that it waits for one (`Enter TEXT message` or the like). If it refuses the command or says something else, GeekTerm stops there, since the text would be run as commands. Other texts over several lines, such as certificates, cannot be sent, and neither can a command with a question mark.
 - GeekTerm must know what the equipment is: from the session, or because its configuration was saved before.
 - This has been tried with simulated equipment and with FRRouting, which has commands like Cisco's. It has not been tried with equipment from these makers. Try it first on something that may fail.
 - A log of the session also holds what you send, and is not encrypted.
