@@ -146,6 +146,8 @@ jobs:
       - name: Start the program
         shell: pwsh
         run: packaging/windows/smoke.ps1 build/windows/amd64/GeekTerm.exe
+      - name: Update to a new version
+        run: node packaging/windows/update.mjs
       - name: Installer
         shell: pwsh
         run: |
@@ -163,7 +165,13 @@ jobs:
           $setup = (Get-Item build\GeekTerm-*-setup.exe).FullName
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
           if ($p.ExitCode) { throw "setup ended with code $($p.ExitCode)" }
+          # As after an update: the program corrects the version in the list of programs.
+          $listed = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D3E0F0B-5B0C-4E39-9C1E-6A0C3B6E52D1}_is1'
+          $version = (Get-ItemProperty $listed).DisplayVersion
+          Set-ItemProperty $listed DisplayVersion '0.0.1'
           packaging/windows/smoke.ps1 "$dir\GeekTerm.exe"
+          $now = (Get-ItemProperty $listed).DisplayVersion
+          if ($now -ne $version) { throw "the list of programs says $now, not $version" }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
       # WiX 5 is the last one without a fee.
       - name: Packages for managed PCs

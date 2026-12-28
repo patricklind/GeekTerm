@@ -68,7 +68,7 @@ export interface OPField { label: string; purpose: string; type: string; ref: st
 export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
-  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
+  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
@@ -122,7 +122,7 @@ export interface ScheduleState extends Schedule { names: Record<string, string>;
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
-export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
+export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
 /** What is needed before the data can be opened: "", "place", "drive" or "key". */
 export interface SetupState { need: string; dir: string; standard: string; language: string }
 export interface SetupResult { need: string; action: string }
@@ -280,6 +280,7 @@ export const api = {
   stopTftp: () => d<void>("Stop"),
 
   info: () => y<Info>("Info"),
+  showFolder: (what: "logs" | "data") => y<void>("ShowFolder", what),
   preferences: () => y<Preferences>("Preferences"),
   /** Saves only what is given; the rest stays as it was last saved. */
   changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),

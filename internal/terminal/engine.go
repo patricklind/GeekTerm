@@ -65,6 +65,7 @@ type Engine struct {
 	HostKeys *security.HostKeys
 	Audit    func(kind, detail string)
 	LogDir   func() string
+	Shell    func() string // that was chosen for local terminals
 	// Proxy finds a saved proxy.
 	Proxy func(ctx context.Context, id string) (*sessions.Proxy, error)
 
@@ -740,7 +741,11 @@ func (e *Engine) savedProxy(ctx context.Context, id string) (*sessions.Proxy, er
 
 func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
 	if s.Protocol == sessions.ProtocolLocal {
-		return connection.Local("xterm-256color", t.cols, t.rows)
+		shell := ""
+		if t.e.Shell != nil {
+			shell = t.e.Shell()
+		}
+		return connection.Local(shell, "xterm-256color", t.cols, t.rows)
 	}
 	d := &connection.Dialer{HostKeys: t.e.HostKeys, Secrets: secrets{t}, UI: t, Memory: t.e.Memory, Audit: t.e.Audit, NoDefaultKeys: t.e.NoDefaultKeys}
 	if s.Protocol == sessions.ProtocolSerial {

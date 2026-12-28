@@ -197,6 +197,26 @@ func TestPlace(t *testing.T) {
 	}
 }
 
+func TestSweepOld(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"GeekTerm.exe", "GeekTerm.exe.old.1798477456867507900", "GeekTerm.exe.old.", "GeekTerm.exe.old.1.txt", "Other.exe.old.12", "GeekTerm.exe.bak"} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "GeekTerm.exe.old.5"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sweepOld(filepath.Join(dir, "GeekTerm.exe"))
+	list, _ := os.ReadDir(dir)
+	if len(list) != 6 {
+		t.Fatal(list)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "GeekTerm.exe.old.1798477456867507900")); err == nil {
+		t.Fatal("the old program is still there")
+	}
+}
+
 func TestSweep(t *testing.T) {
 	dir, old := t.TempDir(), time.Now().Add(-48*time.Hour)
 	for _, n := range []string{"wails-update-12", "wails-update-34", "wails-update-notes", "GeekTerm.app"} {

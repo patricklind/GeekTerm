@@ -9,7 +9,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-|  | Local shell | Partly | macOS checked; Windows (PowerShell) written, not tried in the window; Linux untested | 1–2 |
+|  | Local shell, with a choice of which | Partly | macOS checked; Windows (PowerShell, Command Prompt and Git Bash tried by tests, WSL not), not tried in the window; Linux untested | 1–2 |
 |  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | Done | Certificates are checked, and unknown ones accepted like host keys; tested against telnetd behind stunnel, not with equipment. No certificate of your own | 7 |

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -224,4 +224,15 @@ test("finds what ought not to be in a public report", () => {
   for (const s of ["ssh to 10.0.0.1 stops", "at 192.168.1.254:22.", "ping 172.31.1.5"]) expect(risks(s)).toEqual(["address"]);
   for (const s of ["password: hunter2", "enable secret 5 $1$abcd", "snmp-server community pub1ic RO", "-----BEGIN OPENSSH PRIVATE KEY-----", "Token=abc"]) expect(risks(s)).toEqual(["secret"]);
   for (const s of ["", "GeekTerm 0.4.1 on 127.0.1.1", "1.2.3.4.5", "999.1.1.1", "it asks for a password twice", "the key does not work", "the password dialog closes"]) expect(risks(s)).toEqual([]);
+});
+
+test("how a network can be divided", () => {
+  const d = divisions(24, 32);
+  expect(d.map((x) => x.bits)).toEqual([25, 26, 27, 28, 29, 30, 31, 32]);
+  expect(d[1]).toEqual({ bits: 26, parts: 4n, hosts: 62n });
+  expect(d.slice(-2).map((x) => x.hosts)).toEqual([2n, 1n]);
+  expect(divisions(0, 32).at(-1)!.parts).toBe(4294967296n);
+  expect(divisions(32, 32)).toEqual([]);
+  expect(divisions(48, 128).at(-1)).toEqual({ bits: 64, parts: 65536n, hosts: 2n ** 64n });
+  expect(divisions(64, 128)).toHaveLength(64);
 });

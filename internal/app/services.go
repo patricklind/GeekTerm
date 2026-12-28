@@ -30,10 +30,11 @@ import (
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/terminal"
 	"github.com/geekterm/geekterm/internal/transfer"
+	"github.com/geekterm/geekterm/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.8.1"
+const Version = "0.9.0"
 
 // leftoverSetting holds what uploads that were given up have left on servers.
 // It stays on this computer, as the local files do.
@@ -111,6 +112,7 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 			}
 			return filepath.Join(dir, "logs")
 		},
+		Shell: func() string { return c.prefs.Load().Shell },
 	}
 	p := defaults()
 	c.use(&p)
@@ -430,10 +432,30 @@ type Info struct {
 	LogDir  string `json:"logDir"` // when none is chosen
 	// Language is what the interface uses when it follows the system: da or en.
 	Language string `json:"language"`
+	// Shells are those that a local terminal can run.
+	Shells []connection.Shell `json:"shells"`
+	// NoUpdate tells why this copy cannot replace itself with a new version.
+	NoUpdate string `json:"noUpdate"`
 }
 
 func (s *SystemService) Info() Info {
-	return Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs"), SystemLanguage()}
+	i := Info{Version, runtime.GOOS, runtime.GOARCH, s.c.Dir, filepath.Join(s.c.Dir, "logs"), SystemLanguage(), connection.Shells(), ""}
+	if err := update.Place(); err != nil {
+		i.NoUpdate = err.Error()
+	}
+	return i
+}
+
+// ShowFolder opens the folder with the logs or the data in the file manager.
+func (s *SystemService) ShowFolder(what string) error {
+	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir}[what]
+	if dir == "" {
+		return errors.New("unknown folder")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return application.Get().Env.OpenFileManager(dir, false)
 }
 
 type Preferences struct {
@@ -485,6 +507,7 @@ type Preferences struct {
 
 	LockMinutes int               `json:"lockMinutes"` // password managers
 	LogDir      string            `json:"logDir"`      // "" is in the data folder
+	Shell       string            `json:"shell"`       // for local terminals; "" is the standard one
 	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
 }
 
@@ -545,6 +568,8 @@ func (p Preferences) validate() error {
 		return errors.New("invalid characters between words")
 	case p.LockMinutes < 1 || p.LockMinutes > 24*60:
 		return errors.New("the time before locking must be between 1 and 1440 minutes")
+	case len(p.Shell) > 256 || strings.ContainsFunc(p.Shell, unicode.IsControl):
+		return errors.New("unknown shell")
 	case p.LogDir != "" && !filepath.IsAbs(p.LogDir):
 		return errors.New("the log folder must be a full path")
 	}

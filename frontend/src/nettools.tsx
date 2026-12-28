@@ -2,8 +2,8 @@
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
 import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type Subnet } from "./api";
-import { t, terr } from "./i18n";
-import { hostOf, pingTime } from "./logic";
+import { locale, t, terr } from "./i18n";
+import { divisions, hostOf, pingTime } from "./logic";
 import { CopyButton, Icon, Pages } from "./ui";
 
 const LINES = 1000, CLOSED = 20; // that are shown; and closed ports, before they are only counted
@@ -12,6 +12,11 @@ const TOOLS = ["ping", "trace", "ports"] as const;
 const TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"];
 // What was written is kept while the panel is closed.
 const wrote = { at: PING, host: "", family: "", count: "0", size: "", whole: false, ports: "22, 23, 80, 443", kind: "", server: "", net: "", split: "", who: "", through: false };
+
+const IP = /^\d{1,3}(\.\d{1,3}){3}$/;
+const lengthOf = (x: Subnet) => Number(x.network.split("/")[1]);
+const widthOf = (x: Subnet) => (x.mask ? 32 : 128);
+const maskOf = (n: number) => [0, 8, 16, 24].map((i) => 256 - 2 ** (8 - Math.min(8, Math.max(0, n - i)))).join(".");
 
 const uses = (): Record<string, string> => ({ private: t("Private"), shared: t("Shared by providers (CGNAT)"), loopback: t("This computer itself"), link: t("Only on the same link"), multicast: "Multicast", special: t("Reserved"), public: t("Public"), mixed: t("Several kinds") });
 
@@ -26,7 +31,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   const [v, setV] = useState({ ...wrote, host: wrote.host || hostOf(detail) });
   const set = (x: Partial<typeof wrote>) => setV((old) => ({ ...old, ...x }));
   Object.assign(wrote, v);
-  const [lines, setLines] = useState<string[]>([]), [ports, setPorts] = useState<NetPort[]>([]), [records, setRecords] = useState<DnsRecord[] | null>(null), [net, setNet] = useState<Subnet | null>(null);
+  const [lines, setLines] = useState<string[]>([]), [ports, setPorts] = useState<NetPort[]>([]), [records, setRecords] = useState<DnsRecord[] | null>(null), [net, setNet] = useState<Subnet | null>(null), [asked, setAsked] = useState(false); // asked: not only written, so a mistake is told as one
   const [live, setLive] = useState(""), [err, setErr] = useState(""), [owner, setOwner] = useState<Owner | null>(null), [makers, setMakers] = useState(""), [fetching, setFetching] = useState(false), [of, setOf] = useState(0), [from, setFrom] = useState(""); // of: whose results are shown
   const [answer, setAnswer] = useState<{ ms: string; at: number } | null>(null), [, tick] = useState(0);
   const id = useRef(""), gone = useRef(false), pre = useRef<HTMLPreElement>(null), low = useRef(true);
@@ -45,11 +50,20 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   }, []);
   useEffect(() => { if (low.current && pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [lines]);
   useEffect(() => { if (!live) return; const h = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(h); }, [live]);
+  // The answer comes while it is written. The button is for whoever looks for one.
+  const calculate = async (on: () => boolean) => {
+    try {
+      let x = await api.subnet(v.net, 0);
+      const n = Number(v.split), bits = lengthOf(x);
+      if (divisions(bits, widthOf(x)).some((d) => d.bits === n)) x = await api.subnet(v.net, n);
+      if (on()) { setNet(x); setErr(""); }
+    } catch (e) { if (on()) { setNet(null); setErr(message(e)); } }
+  };
   useEffect(() => {
     if (v.at !== NET) return;
     let on = true;
     if (!v.net.trim()) { setNet(null); setErr(""); return; }
-    api.subnet(v.net, Number(v.split.replace("/", "")) || 0).then((x) => { if (on) { setNet(x); setErr(""); } }, (e) => { if (on) { setNet(null); setErr(message(e)); } });
+    void calculate(() => on);
     return () => { on = false; };
   }, [v.at, v.net, v.split]);
 
@@ -58,8 +72,9 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   const can = v.at !== NET && v.at !== WHO, far = can && v.through, through = far ? term : "";
   const clear = () => { setErr(""); setAnswer(null); setLines([]); setPorts([]); setRecords(null); setOwner(null); low.current = true; };
   const go = async () => {
+    if (v.at === NET) { setAsked(true); return void calculate(() => true); }
     if (live) return void api.stopNet(live);
-    if (v.at === NET || (far && !term)) return; // never from this computer instead
+    if (far && !term) return; // never from this computer instead
     clear();
     if (v.at === PING) setAnswer({ ms: "", at: Date.now() }); // so that silence from the start is seen too
     setFrom(far ? title : "");
@@ -103,15 +118,19 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   const text = v.at === NET ? [...facts.filter(([, x]) => x).map((x) => x.join("\t")), ...(net?.parts ?? [])].join("\n")
     : !here ? "" : [...(from ? [t("From {name}", { name: from })] : []), ...lines, ...about.map((x) => x.join("\t")), ...ports.map((p) => `${p.port}\t${states[p.state]}\t${p.name}`), ...(records ?? []).map((r) => `${r.type}\t${r.error ? terr(r.error) : r.value}`)].join("\n");
   const quiet = answer ? Math.floor((Date.now() - answer.at) / 1000) : 0, silent = quiet >= 3;
-  const terminal = hostOf(detail);
+  const terminal = hostOf(detail), choices = net ? divisions(lengthOf(net), widthOf(net)) : [];
   return (
     <aside className="files network" aria-label={t("Network tools")}>
       <header><strong>{t("Network tools")}</strong><button data-area="" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
       <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
         {v.at === NET ? <>
-          <label><span>{t("Network")}</span><input className="mono" value={v.net} placeholder="10.1.2.0/24" spellCheck={false} onChange={(e) => set({ net: e.target.value })} /></label>
-          <label><span>{t("Divide into")}</span><input className="mono" value={v.split} placeholder="/26" onChange={(e) => set({ split: e.target.value })} /></label>
+          <label><span>{t("Address or network")}</span><input className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); set({ net: e.target.value }); }} /></label>
+          {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => set({ net: terminal + "/24" })}>{t("Use {host} from the terminal", { host: terminal })}</button>}
+          {net && <>
+            <label><span>{net.mask ? t("Mask") : t("Prefix length")}</span><select className="mono" value={lengthOf(net)} onChange={(e) => set({ net: `${net.address}/${e.target.value}` })}>{Array.from({ length: widthOf(net) + 1 }, (_, n) => <option key={n} value={n}>/{n}{net.mask && ` ${maskOf(n)}`}</option>)}</select></label>
+            {choices.length > 0 && <label><span>{t("Divide into")}</span><select value={choices.some((d) => String(d.bits) === v.split) ? v.split : ""} onChange={(e) => set({ split: e.target.value })}><option value="">{t("Not divided")}</option>{choices.map((d) => <option key={d.bits} value={d.bits}>{net.mask && d.bits < 32 ? t("{n} × /{bits}, {hosts} addresses in each", { n: d.parts.toLocaleString(locale()), bits: d.bits, hosts: d.hosts.toLocaleString(locale()) }) : `${d.parts.toLocaleString(locale())} × /${d.bits}`}</option>)}</select></label>}
+          </>}
         </> : v.at === WHO ? <label><span>{t("Address")}</span><input className="mono" value={v.who} placeholder={t("IP, AS or MAC")} spellCheck={false} autoCapitalize="off" disabled={!!live} onChange={(e) => set({ who: e.target.value })} /></label> : <>
           <label><span>{v.at === DNS ? t("Name or address") : t("Host")}</span><input className="mono" value={v.host} spellCheck={false} autoCapitalize="off" disabled={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
           {terminal && terminal !== v.host && !live && <button type="button" className="link" onClick={() => set({ host: terminal })}>{t("Use {host} from the terminal", { host: terminal })}</button>}
@@ -128,9 +147,9 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
             {!far && <label className="check"><input type="checkbox" checked={v.whole} disabled={!!live} onChange={(e) => set({ whole: e.target.checked })} />{t("Do not divide the packets (finds the MTU)")}</label>}
           </>}
         </>}
-        <div className="acts">{v.at !== NET && (live && of !== DNS && of !== WHO ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>
+        <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>
       </form>
-      {err && <p className="error" role="alert">{err}</p>}
+      {err && (v.at === NET && !asked ? <p className="note" role="status">{err}</p> : <p className="error" role="alert">{err}</p>)}
       <p className="hear" role="status">{!here ? "" : live ? (v.at === PING && answer ? (silent ? t("No answer") : answer.ms ? t("Answers") : "") : "") : lines.length || records || owner ? t("Finished") : ""}</p>
       <div className="found" aria-busy={!!live}>
         {here && from && (lines.length > 0 || records) && <p className="note">{t("From {name}", { name: from })}</p>}
@@ -138,6 +157,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
         {here && (v.at === PING || v.at === TRACE) && lines.length > 0 && <pre ref={pre} tabIndex={0} aria-label={t("Result")} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 30; }}>{lines.join("\n")}</pre>}
         {here && v.at === PORTS && lines.length > 0 && <><p className="note mono">{lines[0]}</p><table><tbody>{ports.filter((p) => few || p.state !== "closed").map((p) => <tr key={p.port}><td className="mono">{p.port}</td><td>{p.name}</td><td className={p.state}>{states[p.state]}</td><td>{p.state === "open" ? `${p.ms} ms` : ""}</td></tr>)}</tbody></table>{!few && <p className="note">{t("{n} ports are closed.", { n: closed.length })}</p>}</>}
         {here && v.at === DNS && records && <table><tbody>{records.map((r, i) => <tr key={i}><td>{r.type}</td>{r.error ? <td className="blocked">{terr(r.error)}</td> : <td className="mono">{r.value}</td>}</tr>)}</tbody></table>}
+        {v.at === NET && !net && !err && <p className="note">{t("Write an address with a length or a mask, such as {a} or {b}. Then you see the network, the addresses in it and how it can be divided.", { a: "10.1.2.0/24", b: "10.1.2.0 255.255.255.0" })}</p>}
         {v.at === NET && net && <><table><tbody>{facts.filter(([, x]) => x).map(([k, x]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{x}</td></tr>)}</tbody></table>
           {net.parts.length > 0 && <><p className="note">{net.parts.length < Number(net.total) ? t("The first {n} of {total} parts:", { n: net.parts.length, total: net.total }) : t("{n} parts:", { n: net.total })}</p><pre tabIndex={0} aria-label={t("Divide into")}>{net.parts.join("\n")}</pre></>}</>}
         {here && v.at === WHO && owner && <>

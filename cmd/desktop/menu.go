@@ -95,9 +95,6 @@ func (d *desktop) editRoles(e *application.Menu) {
 func (d *desktop) menu() *application.Menu {
 	mac := runtime.GOOS == "darwin"
 	m := d.app.NewMenu()
-	if mac {
-		m.AddRole(application.AppMenu)
-	}
 	item := func(to *application.Menu, da, en, key string, do func()) {
 		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) {
 			if !d.core.Locked() || en == "Quit" {
@@ -110,6 +107,21 @@ func (d *desktop) menu() *application.Menu {
 	}
 	send := func(action string) func() { return func() { d.send(action) } }
 
+	if mac { // these are in the menu of the program there
+		a := m.AddSubmenu("GeekTerm")
+		a.AddRole(application.About)
+		item(a, "Søg efter ny version…", "Check for Updates…", "", send("update"))
+		a.AddSeparator()
+		item(a, "Indstillinger…", "Settings…", "Cmd+,", send("settings"))
+		a.AddSeparator()
+		a.AddRole(application.ServicesMenu)
+		a.AddSeparator()
+		a.AddRole(application.Hide)
+		a.AddRole(application.HideOthers)
+		a.AddRole(application.UnHide)
+		a.AddSeparator()
+		a.AddRole(application.Quit)
+	}
 	f := m.AddSubmenu(d.tr("Arkiv", "File"))
 	item(f, "Ny session…", "New Session…", shortcut("Cmd+N", "Ctrl+Shift+N"), send("new-session"))
 	item(f, "Ny mappe…", "New Folder…", "", send("new-folder"))
@@ -139,9 +151,11 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))
 	item(f, "Synkronisér med andre computere…", "Synchronise with Other Computers…", "", send("sync"))
 	f.AddSeparator()
-	item(f, "Indstillinger…", "Settings…", shortcut("Cmd+,", ""), send("settings"))
-	item(f, "Søg efter ny version…", "Check for Updates…", "", send("update"))
-	f.AddSeparator()
+	if !mac {
+		item(f, "Indstillinger…", "Settings…", "", send("settings")) // Ctrl+, is in the page
+		item(f, "Søg efter ny version…", "Check for Updates…", "", send("update"))
+		f.AddSeparator()
+	}
 	item(f, "Luk terminal", "Close Terminal", shortcut("Cmd+W", "Ctrl+Shift+W"), send("close"))
 	if !mac {
 		item(f, "Afslut", "Quit", "", d.app.Quit)

@@ -40,6 +40,20 @@ func Sweep(age time.Duration) {
 		exe = exe[:i+4]
 	}
 	sweep(filepath.Dir(exe), age)
+	sweepOld(exe)
+}
+
+var aside = regexp.MustCompile(`^\.old\.[0-9]+$`)
+
+// sweepOld removes the program that was replaced. Windows does not let go of it
+// until it has ended, so it is left beside the new one, which can remove it.
+func sweepOld(exe string) {
+	list, _ := os.ReadDir(filepath.Dir(exe))
+	for _, e := range list {
+		if rest, ok := strings.CutPrefix(e.Name(), filepath.Base(exe)); ok && e.Type().IsRegular() && aside.MatchString(rest) {
+			_ = os.Remove(filepath.Join(filepath.Dir(exe), e.Name()))
+		}
+	}
 }
 
 // staged is what Wails calls the folders.
