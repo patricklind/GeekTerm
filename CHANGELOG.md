@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- An upload that lost its connection and is given up leaves no half file on the server. It is removed when you clear the transfer or quit GeekTerm, and if there is no connection then, the next time you open the file panel in the same session. GeekTerm first compares the file with yours, and leaves it if it is not the part that was sent.
+
 ## 0.8.0
 
 - Several files at a time with SCP, for equipment without SFTP. Write the names of the files to fetch, one on each line, or choose several to send to a folder such as `flash:`. They go one after the other, each has its own line in the list, and one that fails does not stop the others.

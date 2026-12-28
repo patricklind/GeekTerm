@@ -142,7 +142,7 @@ func (m *Manager) Cancel(id string) {
 func ended(s string) bool { return s != "waiting" && s != "running" }
 
 // Clear forgets the finished jobs of a terminal, and removes the local files
-// that are not whole.
+// that are not whole, here and on the server.
 func (m *Manager) Clear(term string) {
 	m.mu.Lock()
 	var old []*job
@@ -153,14 +153,24 @@ func (m *Manager) Clear(term string) {
 		old = append(old, j)
 		return true
 	})
+	ch := m.open[term]
 	m.mu.Unlock()
-	forget(old)
+	m.forget(old)
+	if ch != nil && ch.c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		defer cancel()
+		m.tidy(ctx, term, ch.c)
+	}
 }
 
 // forget removes what ended downloads have kept on this computer: beginnings
-// of files, and empty ones that hold a name.
-func forget(old []*job) {
+// of files, and empty ones that hold a name. What uploads have left on a
+// server is noted for tidy.
+func (m *Manager) forget(old []*job) {
 	for _, j := range old {
+		if l := j.leftover(); l != nil {
+			m.remember(l)
+		}
 		if j.rest == nil || j.t.Up {
 			continue
 		}
@@ -236,7 +246,7 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 	m.jobs = append(m.jobs, j)
 	before, after := m.turn(term)
 	m.mu.Unlock()
-	forget(dropped)
+	m.forget(dropped)
 	kind := how + "-download"
 	if up {
 		kind = how + "-upload"
@@ -266,14 +276,22 @@ func (m *Manager) turn(term string) (before <-chan struct{}, after chan struct{}
 
 func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c *sftp.Client) {
 	m.mu.Lock()
-	ctx, cancel := j.ctx, j.cancel // Resume makes new ones
+	ctx, cancel, term := j.ctx, j.cancel, j.t.Term // Resume makes new ones
 	m.mu.Unlock()
 	<-before
 	defer close(after)
 	err := ctx.Err()
 	if err == nil {
+		var sweep *sync.RWMutex
+		if j.t.Up && j.place != "" {
+			sweep = m.sweep(j.place)
+			sweep.RLock()
+		}
 		m.update(j, true, func(t *Transfer) { t.State = "running" })
 		err = j.run(j, c)
+		if sweep != nil {
+			sweep.RUnlock()
+		}
 	}
 	keep := false
 	m.update(j, true, func(t *Transfer) {
@@ -304,7 +322,12 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 	})
 	cancel(nil)
 	if !keep {
-		forget([]*job{j})
+		m.forget([]*job{j})
+	}
+	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
+		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		defer stop()
+		m.tidy(late, term, c)
 	}
 }
 
@@ -1042,47 +1065,48 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 	return err
 }
 
-// same compares samples of our file with what the server has of it: the
+// same is compare for a job. When it cannot be told, it is not the same.
+func (m *Manager) same(j *job, c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) bool {
+	ok, err := wait(j.ctx, m.limit(), func() (bool, error) { return compare(c, src, name, to, holes) })
+	return ok && err == nil
+}
+
+// compare compares samples of our file with what the server has of it: the
 // beginning, the end and places in between. Somebody else may have put another
 // file there. With holes, pieces that never arrived may be zero.
-func (m *Manager) same(j *job, c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) bool {
+func compare(c *sftp.Client, src io.ReaderAt, name string, to int64, holes bool) (bool, error) {
 	const size, count = 32 << 10, 32
-	theirs, err := wait(j.ctx, m.limit(), func() (map[int64][]byte, error) {
-		f, err := c.Open(name)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		out, last := map[int64][]byte{}, max(0, to-size)
-		for i := range int64(count) {
-			at := last / (count - 1) * i
-			if i == count-1 {
-				at = last
-			}
-			if out[at] != nil || to == 0 {
-				continue
-			}
-			b := make([]byte, min(size, to-at))
-			if _, err := f.ReadAt(b, at); err != nil {
-				return nil, err
-			}
-			out[at] = b
-		}
-		return out, nil
-	})
+	if to == 0 {
+		return true, nil
+	}
+	f, err := c.Open(name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	for at, b := range theirs {
-		ours := make([]byte, len(b))
-		if _, err := src.ReadAt(ours, at); err != nil {
-			return false
+	defer f.Close()
+	last := max(0, to-size)
+	for i, before := int64(0), int64(-1); i < count; i++ {
+		at := last / (count - 1) * i
+		if i == count-1 {
+			at = last
 		}
-		for i := range b {
-			if b[i] != ours[i] && !(holes && b[i] == 0) {
-				return false
+		if at == before {
+			continue
+		}
+		before = at
+		theirs := make([]byte, min(size, to-at))
+		ours := make([]byte, len(theirs))
+		if _, err := f.ReadAt(theirs, at); err != nil {
+			return false, err
+		}
+		if _, err := src.ReadAt(ours, at); err != nil {
+			return false, here(err)
+		}
+		for i := range theirs {
+			if theirs[i] != ours[i] && !(holes && theirs[i] == 0) {
+				return false, nil
 			}
 		}
 	}
-	return true
+	return true, nil
 }

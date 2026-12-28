@@ -32,6 +32,7 @@
 - [ ] Try SCP and automatic login on real switches
 - [ ] Try the command line on Windows
 - [x] Resuming a transfer after a lost connection
+- [x] Removing the half file of an upload that is given up
 - [ ] Resuming after a restart, replacing a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Import from PuTTY and KiTTY, and into folders that are there

@@ -717,6 +717,81 @@ func TestLabResume(t *testing.T) {
 	}
 }
 
+// An upload loses its connection, and GeekTerm is closed before there is
+// another one. The next time the half file goes, and nothing else.
+func TestLabGivenUp(t *testing.T) {
+	for name, port := range map[string]int{"openssh": 22022, "dropbear": 22024} {
+		for _, replace := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s replace %v", name, replace), func(t *testing.T) {
+				x := newLab(t)
+				id := x.session(name, sessions.ProtocolSSH, "127.0.0.1", port, nil)
+				far, p := fmt.Sprintf("givenup-%v", replace), filepath.Join(t.TempDir(), "big.bin")
+				s := x.open(id)
+				s.run("rm -rf " + far + "; mkdir " + far + "; echo other > " + far + "/other")
+				want := "other"
+				if replace {
+					s.run("echo old > " + far + "/big.bin")
+					want = "big.bin other"
+				}
+				body := make([]byte, 60_000_000)
+				rand.New(rand.NewSource(6)).Read(body)
+				os.WriteFile(p, body, 0o600)
+				m := x.c.Files
+				if err := m.Upload(s.term, far, m.Pick([]string{p}), replace); err != nil {
+					t.Fatal(err)
+				}
+				for {
+					l := m.Transfers(s.term)
+					if f := l[len(l)-1]; f.Done > 6_000_000 {
+						break
+					} else if f.State == "failed" || f.State == "done" {
+						t.Fatalf("%+v", f)
+					}
+				}
+				s.typed("kill -9 $PPID\r")
+				time.Sleep(500 * time.Millisecond)
+				dir := x.c.Dir
+				if err := x.c.Close(); err != nil {
+					t.Fatal(err)
+				}
+				c, err := NewCore(x.ctx, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { c.Close() })
+				c.Engine.NoDefaultKeys = true
+				x.c = c
+				if len(c.Files.Left) != 1 {
+					t.Fatalf("remembered: %+v", c.Files.Left)
+				}
+				again := x.open(id)
+				ls := "ls -A " + far + " | sort | xargs"
+				if got := again.run("ls -A " + far + " | wc -l"); !strings.Contains(got, fmt.Sprint(len(strings.Fields(want))+1)) {
+					t.Errorf("before: %q", got)
+				}
+				l, err := c.Files.List(x.ctx, again.term, far)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var shown []string
+				for _, e := range l.Entries {
+					shown = append(shown, e.Name)
+				}
+				if got := strings.Join(shown, " "); got != want {
+					t.Errorf("shown: %q", got)
+				}
+				if got := again.run(ls); !strings.Contains(got, want) || strings.Contains(got, ".geekterm-") {
+					t.Errorf("afterwards: %q", got)
+				}
+				if v, _ := c.DB.Setting(x.ctx, leftoverSetting); v != "[]" {
+					t.Errorf("still remembered: %s", v)
+				}
+				again.run("rm -rf " + far)
+			})
+		}
+	}
+}
+
 // A saved login, a server that is trusted, and nobody to answer.
 func TestLabUnattended(t *testing.T) {
 	x := newLab(t)
