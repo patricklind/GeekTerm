@@ -150,7 +150,7 @@ export const api = {
   below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
-  readImport: (from: "file" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
+  readImport: (from: "file" | "folder" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
   export: (folder: string) => s<string>("Export", folder),
 

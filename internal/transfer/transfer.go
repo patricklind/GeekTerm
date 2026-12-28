@@ -51,6 +51,7 @@ const (
 	NoConfig    = "configCommand" // a command for reading the configuration
 	NoIdle      = "antiIdle"      // text that would be sent by itself
 	NoRemote    = "remoteCommand" // would be run on the server
+	NoFirewall  = "firewall"      // sessions that go through a proxy that is not described
 	NoRow       = "invalid"
 
 	// These do come along, and the user should know.
@@ -83,7 +84,7 @@ type login struct {
 
 // Plan is a file that has been read but not imported. IDs are the file's own.
 type Plan struct {
-	Source   string // openssh, geekterm, putty or csv
+	Source   string // openssh, geekterm, putty, typed or csv
 	Name     string // for the new folder
 	Folders  []sessions.Folder
 	Sessions []*sessions.Session
@@ -130,6 +131,9 @@ func readFile(path string) ([]byte, error) {
 
 // Read works out what kind of file it is and reads it. Nothing is changed.
 func Read(path string) (*Plan, error) {
+	if i, err := os.Stat(path); err == nil && i.IsDir() {
+		return ReadFolder(path)
+	}
 	b, err := readFile(path)
 	if err != nil {
 		return nil, err
@@ -138,7 +142,9 @@ func Read(path string) (*Plan, error) {
 	registry := registryText(b)
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	var p *Plan
-	switch {
+	switch text := xmlText(b); {
+	case text != "":
+		p, err = readXML(text, name)
 	case registry != "":
 		p, err = readRegistry(registry, name)
 	case bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")):
@@ -207,7 +213,7 @@ func (p *Plan) finish() error {
 		kept = append(kept, s)
 	}
 	p.Sessions = p.routed(kept)
-	if p.Source == "putty" {
+	if p.Source == "putty" || p.Source == "typed" {
 		p.prune()
 	}
 	switch {

@@ -13,8 +13,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// ReadImport reads sessions from a file the user picks, or, when from is
-// "openssh" or "putty", from what the user has there. It changes nothing. nil means cancelled.
+// ReadImport reads sessions from a file the user picks, from a folder when from
+// is "folder", or, when it is "openssh" or "putty", from what the user has there. It changes nothing. nil means cancelled.
 func (s *SessionService) ReadImport(ctx context.Context, from string) (*transfer.Preview, error) {
 	var path string
 	var err error
@@ -31,8 +31,10 @@ func (s *SessionService) ReadImport(ctx context.Context, from string) (*transfer
 				err = fmt.Errorf("there is no OpenSSH configuration at %s", path)
 			}
 		}
+	case "folder":
+		path, err = dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).ShowHiddenFiles(true)).PromptForSingleSelection()
 	default:
-		path, err = application.Get().Dialog.OpenFile().ShowHiddenFiles(true).PromptForSingleSelection()
+		path, err = dialogFor(ctx, application.Get().Dialog.OpenFile().ShowHiddenFiles(true)).PromptForSingleSelection()
 	}
 	if err != nil || path == "" {
 		return nil, err

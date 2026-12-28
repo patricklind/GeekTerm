@@ -37,6 +37,8 @@
 - [x] Import from PuTTY and KiTTY, and into folders that are there
 - [x] Session templates
 - [x] Import, joined folders and templates corrected after a review (12 findings)
+- [x] Import from an XML export and from a folder of `.ini` files
+- [ ] Try that import with files from the program itself
 - [ ] Try the import from PuTTY on Windows
 - [x] Automatic reconnection, with the time left and a mark on the tab
 - [x] Drag tabs, terminals, sessions and the panel to snap in place, with menus and keys for the same
