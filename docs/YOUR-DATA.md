@@ -33,7 +33,7 @@ GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in 
 | Sessions, folders, login profiles, templates, proxies | Passwords in the keychain |
 | Commands, keys, scripts, scratchpad | Host keys: each computer checks for itself |
 | Colour schemes, named layouts, most settings | Permission for old algorithms and unencrypted connections, and proxy commands |
-| | Saved configurations, NetBox and LibreNMS, schedules, sessions that open at the start, the audit list, logs |
+| | Saved configurations, NetBox, LibreNMS and lab servers, schedules, sessions that open at the start, the audit list, logs |
 
 Where something must be added on this computer, such as a password or a permission, the window lists it.
 

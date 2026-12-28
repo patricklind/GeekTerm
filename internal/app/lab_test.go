@@ -43,17 +43,25 @@ func newLab(t *testing.T) *lab {
 	if pw == "" {
 		t.Skip("needs the containers; run make lab")
 	}
-	keyring.MockInit()
 	if os.Getenv("SSH_AUTH_SOCK") != "" {
 		t.Fatal("not with the keys of whoever runs this; run make lab")
 	}
+	x := newQuiet(t)
+	x.pw = pw
+	x.jump = x.session("server", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
+	return x
+}
+
+// newQuiet makes one that uses no containers.
+func newQuiet(t *testing.T) *lab {
+	keyring.MockInit()
 	ctx, cancel := context.WithCancel(context.Background())
 	c, err := NewCore(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cancel(); c.Close() })
-	x := &lab{t: t, c: c, ctx: ctx, pw: pw, events: make(chan ModemEvent, 1000)}
+	x := &lab{t: t, c: c, ctx: ctx, pw: "s3cret", events: make(chan ModemEvent, 1000)}
 	c.Engine.NoDefaultKeys = true
 	x.modem = NewModemService(c, NewFileService(c))
 	x.modem.emit = func(e ModemEvent) {
@@ -61,7 +69,6 @@ func newLab(t *testing.T) *lab {
 			x.events <- e
 		}
 	}
-	x.jump = x.session("server", sessions.ProtocolSSH, "127.0.0.1", 22022, nil)
 	return x
 }
 
