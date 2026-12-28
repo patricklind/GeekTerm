@@ -31,12 +31,15 @@ jobs:
           gh-code-scanning-compat: true
           # Findings are shown under Security, and do not stop anything.
           max-allowed-issues: 2147483647
-      # GitHub refuses a file where a tool comes twice in the same category.
-      - name: A category for each run
+      # Codacy runs some tools many times. GitHub takes one run of each tool, and
+      # 20 in all. The tools for style would hide the rest under Security.
+      - name: One run for each tool that looks for weaknesses
         run: |
-          jq '.runs |= (reduce .[] as $r ({n: {}, out: []};
-            ($r.tool.driver.name // "tool") as $t | .n[$t] += 1
-            | .out += [$r + {automationDetails: {id: "codacy/\($t)/\(.n[$t])/"}}]) | .out)' results.sarif > codacy.sarif
-          jq -r '.runs[] | "\(.automationDetails.id) \(.results | length)"' codacy.sarif
+          jq -r '.runs[] | "\(.tool.driver.name) \(.results | length)"' results.sarif | sort
+          jq '.runs |= (map(select(.tool.driver.name | test("^(checkov|hadolint|opengrep|psscriptanalyzer|shellcheck|trivy)\\b"; "i")))
+            | group_by(.tool.driver.name) | map(.[0] + {
+                tool: {driver: (.[0].tool.driver + {rules: (map(.tool.driver.rules // []) | add | unique_by(.id))})},
+                results: (map(.results // []) | add | map(del(.ruleIndex, .rule.index)))}))' results.sarif > codacy.sarif
+          jq -e '.runs | length > 0' codacy.sarif
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with: { sarif_file: codacy.sarif }
