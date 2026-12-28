@@ -56,11 +56,11 @@ const running = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Com
 async function page(run, ...values) {
   const t = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).find((x) => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl);
-  let last = 0;
-  const waiting = new Map();
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
+  // One question at a time.
+  let last = 0, answer = () => {};
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === last) answer(d); };
   const ask = (method, params) => Promise.race([
-    new Promise((ok) => { waiting.set(++last, ok); ws.send(JSON.stringify({ id: last, method, params })); }),
+    new Promise((ok) => { answer = ok; ws.send(JSON.stringify({ id: ++last, method, params })); }),
     sleep(5000).then(() => { throw new Error("no answer"); }),
   ]);
   try {
