@@ -112,7 +112,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
-|  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
+|  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Cisco IOS / IOS XE PEM certificate import is supported; tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
@@ -135,7 +135,7 @@ Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
-Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The subnet tool also plans variable-length IPv4 and IPv6 subnets from requested host counts. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.
 
 ## Also planned
 

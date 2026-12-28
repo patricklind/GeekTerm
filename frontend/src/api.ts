@@ -96,6 +96,7 @@ export interface NetPort { port: number; name: string; state: "open" | "closed" 
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
+export interface PlannedSubnet { request: number; count: string; prefix: string }
 export interface Mac { colons: string; dots: string; hyphens: string; link: string; group: boolean; local: boolean; known: string; number: number; maker: string; block: string }
 export interface Owner { kind: "address" | "as" | "mac"; text: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
@@ -104,7 +105,7 @@ export interface TftpState { on: boolean; settings: { folder: string; port: numb
 export interface Device { device: string; name: string; host: string; count: number; at: number; seen: number }
 export interface ConfigVersion { id: string; device: string; name: string; host: string; kind: string; at: number; seen: number; lines: number }
 /** All that is sent to equipment, or why nothing can be. */
-export interface ChangePlan { term: string; prompt: string; error: string; plan: { kind: string; name: string; before: string[]; lines: string[]; after: string[]; whole: boolean; maybe: string; save: string; byHand: boolean; risks: { line: number; why: "cut" | "lose" }[] } | null }
+export interface ChangePlan { term: string; prompt: string; error: string; plan: { kind: string; name: string; before: string[]; lines: string[]; after: string[]; whole: boolean; maybe: string; save: string; byHand: boolean; risks: { line: number; why: "cut" | "lose" | "certificate" }[] } | null }
 export interface ConfigChange { run: string; term: string; name: string; state: ScriptEvent["state"]; step: "waiting" | "before" | "sending" | "keeping" | "after"; error: string; total: number; lines: number; undone: boolean; said: string[]; before: ConfigVersion | null; after: ConfigVersion | null; same: boolean }
 export interface DiffRow { op: " " | "-" | "+" | "@"; a: number; b: number; text: string }
 export interface Difference { rows: DiffRow[]; added: number; removed: number; cut: boolean }
@@ -270,6 +271,7 @@ export const api = {
   stopNet: (id: string) => e<void>("Stop", id),
   lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
+  planSubnets: (network: string, counts: string) => e<PlannedSubnet[]>("PlanSubnets", network, counts),
   tell: (what: string) => no<void>("Tell", what),
   owner: (text: string) => e<Owner>("Owner", text),
   makers: () => e<string>("Makers"),

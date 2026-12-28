@@ -15,7 +15,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
 - [ ] 💻 Test an upgrade with the installers. An update of the program itself is tried on Windows for each change. The update from 0.3.0 to 0.4.0 was tried on macOS. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
-- [ ] 💻 Automated tests of the interface in the packaged program
+- [ ] 💻 Automated packaged-app interface coverage on all platforms; Windows CI now types into a local terminal and checks the rendered output
 
 ## 2. Built, but not tried with the real thing
 
@@ -37,9 +37,10 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
+- [x] Variable-length IPv4 and IPv6 subnet plans from requested host counts
 - [ ] 👤 Fetch the real list of makers of MAC addresses once from GeekTerm. It was only tried with small lists made for the tests
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
-- [ ] 💻 Send texts over several lines other than banners, such as certificates
+- [x] 💻 Send a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`; test against real equipment remains
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH, PuTTY and those with XML or `.ini` files
 - [ ] 👤 Import of an XML export and a folder of `.ini` files that a terminal program has written itself, through the file dialogs
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved

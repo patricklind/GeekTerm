@@ -59,6 +59,40 @@ func TestSplit(t *testing.T) {
 	}
 }
 
+func TestPlan(t *testing.T) {
+	for _, c := range []struct{ pool, counts, want string }{
+		{"192.0.2.7/24", "100, 50, 2, 1", "192.0.2.0/25 192.0.2.128/26 192.0.2.192/31 192.0.2.194/31"},
+		{"192.0.2.0/28", "6,2,1", "192.0.2.0/29 192.0.2.8/31 192.0.2.10/31"},
+		{"192.0.2.4/30", "2", "192.0.2.4/31"},
+		{"255.255.255.255/32", "1", "255.255.255.255/32"},
+		{"2001:db8::/63", "18446744073709551616,2", "2001:db8::/64 2001:db8:0:1::/127"},
+		{"::/0", "340282366920938463463374607431768211456", "::/0"},
+	} {
+		rows, err := Plan(c.pool, c.counts)
+		if err != nil {
+			t.Fatal(c, err)
+		}
+		var prefixes []string
+		for _, row := range rows {
+			prefixes = append(prefixes, row.Prefix)
+		}
+		if got := strings.Join(prefixes, " "); got != c.want {
+			t.Errorf("Plan(%q, %q) = %q", c.pool, c.counts, got)
+		}
+		if c.counts == "6,2,1" && (rows[0].Request != 1 || rows[1].Request != 2 || rows[2].Request != 3) {
+			t.Errorf("request order lost: %+v", rows)
+		}
+	}
+	for _, bad := range []string{"", "0", "-1", "+1", "1.5", "3,,2", "1,", strings.Repeat("1,", 256) + "1", strings.Repeat("9", 100)} {
+		if rows, err := Plan("192.0.2.0/24", bad); err == nil || rows != nil {
+			t.Errorf("Plan accepted %q: %+v", bad, rows)
+		}
+	}
+	if rows, err := Plan("192.0.2.0/29", "6,2"); err == nil || rows != nil {
+		t.Errorf("Plan allocated more hosts than fit: %+v", rows)
+	}
+}
+
 func TestParsePorts(t *testing.T) {
 	if p, err := ParsePorts("443, 22;8000-8002 22"); err != nil || !slices.Equal(p, []int{22, 443, 8000, 8001, 8002}) {
 		t.Error(p, err)

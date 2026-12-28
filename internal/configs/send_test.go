@@ -1,7 +1,14 @@
 package configs
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +50,41 @@ func TestPrepare(t *testing.T) {
 		}
 		if got := append(p.Risks, Risk{})[0].Why; got != why {
 			t.Errorf("%q: %q, want %q", l, got, why)
+		}
+	}
+}
+
+func testCertificate(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "geekterm-test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})))
+}
+
+func TestCertificateImport(t *testing.T) {
+	text := "crypto pki import trustpoint certificate\n" + testCertificate(t)
+	p, err := Prepare("ios", "sw#", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.texts) != 1 || p.texts[0] != len(p.Lines) || p.Lines[len(p.Lines)-1] != "quit" || !slices.Equal(p.Risks, []Risk{{0, "certificate"}}) {
+		t.Fatalf("unsafe or incomplete certificate plan: %+v", p)
+	}
+	for _, bad := range []string{
+		"crypto pki import trustpoint certificate\n-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----",
+		"crypto pki import trustpoint certificate\n-----BEGIN CERTIFICATE-----\nmissing end",
+		"crypto pki authenticate trustpoint\n-----BEGIN CERTIFICATE-----\nnot sent\n-----END CERTIFICATE-----",
+	} {
+		if p, err := Prepare("ios", "sw#", bad); err == nil {
+			t.Errorf("accepted unsafe or incomplete text: %+v", p)
 		}
 	}
 }
@@ -267,6 +309,20 @@ func TestRefusedBanner(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) || d.Lines != 1 || strings.Join(b.got, "|") != "configure terminal|vlan 1|banner motd ^C|end" {
 			t.Errorf("%v %+v %q", err, d, b.got)
 		}
+	}
+}
+
+func TestSendCertificate(t *testing.T) {
+	text := "crypto pki import trustpoint certificate\n" + testCertificate(t)
+	p, err := Prepare("ios", "sw#", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &box{prompt: "sw#", run: cisco}
+	d, err := Send(b, p, func(int, string) {})
+	want := "configure terminal|text:" + strings.Join(p.Lines, "/") + "|end"
+	if err != nil || d.Lines != len(p.Lines) || strings.Join(b.got, "|") != want {
+		t.Fatalf("Send certificate: %+v, %v, %q", d, err, b.got)
 	}
 }
 

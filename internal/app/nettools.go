@@ -236,6 +236,11 @@ func (s *NetService) Subnet(text string, split int) (*nettools.Subnet, error) {
 	return nettools.Calculate(text, split)
 }
 
+// PlanSubnets allocates requested host counts from one IPv4 or IPv6 pool.
+func (s *NetService) PlanSubnets(network, counts string) ([]nettools.Allocation, error) {
+	return nettools.Plan(network, counts)
+}
+
 // list is made late, as the folder is not known from the start.
 func (s *NetService) list() *nettools.Makers {
 	s.mu.Lock()

@@ -69,6 +69,12 @@ func ios(c net.Conn, _ func() string) {
 		case "banner motd ^C":
 			fmt.Fprint(c, "Enter TEXT message.  End with the character '^'.\r\n")
 			text = true
+		case "crypto pki import trustpoint certificate":
+			fmt.Fprint(c, "Enter the base 64 encoded certificate.\r\nEnd with a blank line or the word \"quit\" on a line by itself\r\n")
+			text = true
+		case "quit":
+			text = false
+			fmt.Fprint(c, "% Router Certificate successfully imported\r\n")
 		case "^C":
 			text = false
 			fmt.Fprint(c, "% Note: it is set\r\n")
@@ -146,6 +152,9 @@ func TestTap(t *testing.T) {
 	p.t.mu.Unlock()
 	if got, opened, err := p.Text([]string{"banner motd ^C", "% Invalid input", "", " sw1#", "^C"}, 5*time.Second); err != nil || !opened || got != "% Note: it is set" {
 		t.Errorf("%q %v", got, err)
+	}
+	if got, opened, err := p.Text([]string{"crypto pki import trustpoint certificate", "-----BEGIN CERTIFICATE-----", "YWJjZA==", "-----END CERTIFICATE-----", "quit"}, 5*time.Second); err != nil || !opened || !strings.Contains(got, "successfully imported") {
+		t.Errorf("certificate import: %q, %v, opened=%v", got, err, opened)
 	}
 	run("vlan 20", "")
 	// Nothing of a text is sent when the command for it was refused, or when
