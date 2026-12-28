@@ -15,7 +15,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
 - [ ] 💻 Test an upgrade with the installers. An update of the program itself is tried on Windows for each change. The update from 0.3.0 to 0.4.0 was tried on macOS. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
-- [ ] 💻 Automated tests of the interface in the packaged program
+- [ ] 💻 Automated packaged-app interface coverage on all platforms; Windows CI now types into a local terminal and checks the rendered output
 
 ## 2. Built, but not tried with the real thing
 
