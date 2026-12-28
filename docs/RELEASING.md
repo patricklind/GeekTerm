@@ -23,15 +23,21 @@ Until the key is made, releases are built without `update.json`, and GeekTerm do
 
 ## Each time
 
-1. Set the version in `internal/app/services.go`, `frontend/package.json` and `package-lock.json`, and give it a heading in `CHANGELOG.md`.
-2. When that is on `main` and the tests have passed, push the tag, such as `v0.3.0`.
-3. GitHub builds and tests everything and makes a draft with:
+A pull request with something new also gives GeekTerm a new version number. When it is merged, the rest happens by itself.
+
+1. In the pull request, set the version in `internal/app/services.go`, `frontend/package.json` and `package-lock.json`, and give it a heading in `CHANGELOG.md`, such as `## 0.5.0`. The last number is for corrections, the one before it for new functions.
+2. Merge it to `main`. GitHub tests and builds everything. When all has passed, it makes the tag (`packaging/release/tag.sh`) and starts the build of the release. A version that has a tag already is not released again, so a change without a new number, such as one in the documentation, only runs the tests.
+3. If the environment `release` has a required reviewer, GitHub waits for a yes under Actions > Review deployments. **The yes publishes the release**, and installed programs that look for updates find it.
+4. The release has:
    - the Windows installer and the Mac disk image, which people install from
    - `.pkg` and `.msi`, for computers that an IT department manages
    - `-macos.zip` and `-windows-….exe`, which installed programs fetch
    - `update.json`, which is signed, `SHA256SUMS` and the lists of components
-   The text begins with what to download, from `packaging/release/notes.md`, and goes on with the section in `CHANGELOG.md`. The release stops if a file that the text names is missing.
-4. Read the draft and publish it as the latest release. From then on installed programs find it.
-5. Change the version in the download links of `README.md`.
 
-A tag with a suffix, such as `v0.3.0-test`, becomes a prerelease. Installed programs do not see it.
+   The text begins with what to download, from `packaging/release/notes.md`, and goes on with the section in `CHANGELOG.md`. The release stops if a file that the text names is missing.
+
+Without the reviewer nobody is asked. Then everybody who can merge to `main` or push a tag can send a program to all who have GeekTerm installed.
+
+A tag can still be pushed by hand. A version with a suffix, such as `0.5.0-test`, becomes a prerelease. Installed programs do not see it.
+
+If the build of a tag fails for a reason outside the code, run it again under Actions. If the code is wrong, correct it and use the next number; a tag is never moved.

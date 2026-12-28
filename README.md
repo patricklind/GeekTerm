@@ -2,15 +2,17 @@
 
 An open source, fully local terminal and session manager for network engineers.
 
-**Status: 0.4.1, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
+**Status: early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
 
 ## Download
 
-| Computer | Installer |
+**[Download the newest version](https://github.com/patricklind/GeekTerm/releases/latest)** and choose the file for your computer in the table there:
+
+| Computer | File that ends with |
 |---|---|
-| Mac with macOS 13 or later, Apple silicon or Intel | [`GeekTerm-0.4.1.dmg`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1.dmg) |
-| Windows 10 (1809) or later, Intel/AMD or ARM | [`GeekTerm-0.4.1-setup.exe`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-setup.exe) |
-| Computers managed by an IT department | [`.pkg` for Mac](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1.pkg), [`.msi` for Intel/AMD](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-x64.msi), [`.msi` for ARM](https://github.com/patricklind/GeekTerm/releases/download/v0.4.1/GeekTerm-0.4.1-arm64.msi) |
+| Mac with macOS 13 or later, Apple silicon or Intel | `.dmg` |
+| Windows 10 (1809) or later, Intel/AMD or ARM | `-setup.exe` |
+| Computers managed by an IT department | `.pkg` for Mac, `-x64.msi` for Intel/AMD, `-arm64.msi` for ARM |
 
 They are not notarized by Apple or signed for Windows yet, so both systems show a warning the first time. All versions are on the [releases page](https://github.com/patricklind/GeekTerm/releases); the installers are under **Assets** at the bottom of each.
 
@@ -73,7 +75,7 @@ The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opene
 
 ## Release
 
-Set `Version` in `internal/app/services.go`, give the version a section in `CHANGELOG.md`, and push a tag such as `v0.1.0`. GitHub Actions tests and builds everything and makes a draft release with an installer for Windows (Intel and ARM), a disk image for Mac, `.msi` and `.pkg` packages for managed computers, their SHA-256 checksums and component lists. It stops if one of the installers is missing. The draft stays private until someone publishes it. [docs/RELEASING.md](docs/RELEASING.md) has all the steps, also the key that signs updates.
+Set `Version` in `internal/app/services.go` and give the version a section in `CHANGELOG.md`. When that comes to `main` and all tests pass, GitHub Actions makes the tag and the release. See [RELEASING.md](docs/RELEASING.md).
 
 ## 1Password
 
