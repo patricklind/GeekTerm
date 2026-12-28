@@ -26,7 +26,7 @@ Until the key is made, releases are built without `update.json`, and GeekTerm do
 A pull request with something new also gives GeekTerm a new version number. When it is merged, the rest happens by itself.
 
 1. In the pull request, set the version in `internal/app/services.go`, `frontend/package.json` and `package-lock.json`, and give it a heading in `CHANGELOG.md`, such as `## 0.5.0`. The last number is for corrections, the one before it for new functions.
-2. Merge it to `main`. GitHub tests and builds everything. When all has passed, it makes the tag (`packaging/release/tag.sh`) and starts the build of the release. A version that has a tag already is not released again, so a change without a new number, such as one in the documentation, only runs the tests.
+2. Merge it to `main`. GitHub tests and builds everything. When all has passed, it makes the tag (`packaging/release/tag.sh`) and starts the build of the release. Each merge has a build of its own, so two merges close together do not stop each other. The older version must be tagged first, or it is refused. A version that has a tag already is not released again, so a change without a new number, such as one in the documentation, only runs the tests.
 3. If the environment `release` has a required reviewer, GitHub waits for a yes under Actions > Review deployments. **The yes publishes the release**, and installed programs that look for updates find it.
 4. The release has:
    - the Windows installer and the Mac disk image, which people install from
@@ -35,6 +35,12 @@ A pull request with something new also gives GeekTerm a new version number. When
    - `update.json`, which is signed, `SHA256SUMS` and the lists of components
 
    The text begins with what to download, from `packaging/release/notes.md`, and goes on with the section in `CHANGELOG.md`. The release stops if a file that the text names is missing.
+
+   GitHub also records that the files were built from this repository. Anybody can check one with:
+
+   ```bash
+   gh attestation verify GeekTerm-1.2.3.dmg --repo patricklind/GeekTerm
+   ```
 
 Without the reviewer nobody is asked. Then everybody who can merge to `main` or push a tag can send a program to all who have GeekTerm installed.
 
