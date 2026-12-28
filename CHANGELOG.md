@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.
+- The title of a window says what it shows, also in the menu for choosing a window.
+- Quick Connect offers your saved sessions while you type, and those used last before you do. Choose one with the arrow keys.
+
 ## 0.4.1
 
 - Your SSH keys are tried before a password is asked for, also when they are in 1Password or another agent that only `~/.ssh/config` names. `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` are followed. Before, a program opened from the Finder saw only the empty agent of macOS.

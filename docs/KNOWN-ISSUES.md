@@ -23,7 +23,10 @@
 - Before a transfer goes on, GeekTerm compares size and time for a download, and also 32 samples of the file for an upload, among them the beginning and the end. A change between the samples is not noticed, so compare a checksum after moving firmware. If the file on the server is another one now, the transfer stops instead of replacing it.
 - The lock hides windows and refuses typing. It encrypts nothing, and whoever can use your account on the computer can remove it with `--forget-lock`. Dialogs of the operating system that were open before, such as the one for choosing a file, are not hidden. The time without use is checked every two seconds, so the windows can be seen for a moment when the computer wakes up.
 - When GeekTerm locks while a command of several lines is being sent, the rest is not sent. GeekTerm says so after it is opened.
-- Tabs, terminals and sessions cannot be dragged with a finger on a touch screen, as the finger scrolls. Use the menus. They cannot be dragged to another window either.
+- Tabs, terminals and sessions cannot be dragged with a finger on a touch screen, as the finger scrolls. Use the menus.
+- A terminal cannot move to another window while it is connecting or asks something. Selected text, a search and undo do not come along, and a history of more than about 5 million characters loses its oldest lines.
+- A tab is moved to another window as a tab of its own. Place it beside another terminal afterwards.
+- A window dragged out near the bottom of the screen is moved up by macOS, so that it fits.
 - Dragging to snap in place has been tried in WebKit and Chromium on macOS, not on Windows or macOS 13.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
 - SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.

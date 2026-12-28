@@ -169,6 +169,7 @@ func (d *desktop) menu() *application.Menu {
 	w := t.AddSubmenu(d.tr("Flyt og stil op", "Move and Arrange"))
 	item(w, "Vis alene, eller alle", "Show Alone, or All", "", send("pane-alone"))
 	item(w, "Egen fane", "Tab of Its Own", "", send("pane-tab"))
+	item(w, "Eget vindue", "Window of Its Own", "", send("pane-window"))
 	w.AddSeparator()
 	item(w, "Flyt til venstre", "Move Left", "", send("pane-left"))
 	item(w, "Flyt til højre", "Move Right", "", send("pane-right"))

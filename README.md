@@ -22,7 +22,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
-- Tabs and terminals that you drag and snap in place, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
+- Tabs and terminals that you drag and snap in place, or move to another window without losing the connection, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH, PuTTY and CSV, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it

@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 111 functions, 52 are done, 35 partly and 24 not started.
+Of 115 functions, 58 are done, 35 partly and 22 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -60,12 +60,10 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 5. Windows, tabs and appearance
 
-- [ ] 💻 Move a tab to another window
 - [ ] 💻 Tab groups
-- [ ] 💻 Drag a terminal out of the window to one of its own
+- [ ] 👤 Drag a terminal out of the window with a real mouse, on macOS, Windows and several screens. The drag itself was only simulated
 - [ ] 👤 Drag and snap on a real Windows computer, on macOS 13 and with a screen reader
 - [ ] 💻 Panels that can be docked anywhere, and a toolbar and menus you can change
-- [ ] 💻 Suggestions while typing in the connection field
 - [ ] 💻 Messages through the notification centre of the system
 - [ ] 💻 Use less memory: a tab uses about 13 MB, and 100 tabs about 1.5 GB
 - [ ] 💻 Measure a cold start

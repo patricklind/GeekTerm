@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 52 done, 35 partly, 24 not started, of 111.
+Status: 58 done, 35 partly, 22 not started, of 115.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -78,7 +78,7 @@ Status: 52 done, 35 partly, 24 not started, of 111.
 |  | Custom text on connect, disconnect and each line | Done |  | 2 |
 | Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
 |  | Quick Connect | Done |  | 1 |
-|  | Connect bar with autocomplete | Partly | Session search opens with Enter | 1 |
+|  | Connect bar with autocomplete | Done | Quick Connect offers saved sessions while typing | 1 |
 |  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
@@ -97,8 +97,8 @@ Status: 52 done, 35 partly, 24 not started, of 111.
 |  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
 | Interface | Tabs with status | Done |  | 1 |
 |  | Split panes | Done |  | 1 |
-|  | Drag tabs, terminals and sessions to snap in place | Done | Beside, along a side, change places, own tab; preview, undo, and the same from menus and keys. Not between windows | 2 |
-|  | Several windows | Partly | A tab cannot be moved between windows | 2 |
+|  | Drag tabs, terminals and sessions to snap in place | Done | Beside, along a side, change places, own tab; preview, undo, and the same from menus and keys | 2 |
+|  | Several windows | Done | Tabs and terminals move between them and stay connected. The drag out of a window was simulated, not made with a mouse | 2 |
 |  | Tab groups, tile and cascade | Partly | Terminals in a tab are arranged as a grid, side by side or on top of each other. No groups, no cascade | 2 |
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |

@@ -184,7 +184,7 @@ export function App({ initial }: { initial: Preferences }) {
   }), [say, fail]);
 
   // ---- panes and tabs ----
-  const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false): Pane => {
+  const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false, ticket = ""): Pane => {
     let mine: KeyMap[] = []; // keys of the session itself
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
@@ -214,6 +214,8 @@ export function App({ initial }: { initial: Preferences }) {
       log: (log) => patch({ log }),
       files: (files) => patch({ files }),
       term: (run) => patch({ run, offer: "" }),
+      moved: () => { const here = live.current.panes[id]; drop(id); if (here && !ticket) hear(t("{name} is in the other window", { name: title })); },
+      stayed: () => say(t("{name} stayed here, as the other window did not take it", { name: title }), true),
       offer: (offer) => { patch({ offer }); hear(`${title}: ${t("Waiting for you")}`); },
       look: (scheme, kind, own, charset) => { mine = own; patch({ scheme, kind, keys: own, charset }); },
       waiting: (again, next) => { patch({ again, next }); if (next) hear(`${title}: ${t("Connects again by itself")}`); },
@@ -227,8 +229,8 @@ export function App({ initial }: { initial: Preferences }) {
         return true;
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? turnTo(x, id) : x))),
-    }, idle);
-    return { id, title, detail, state: idle ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
+    }, idle, ticket);
+    return { id, title, detail, state: idle && !ticket ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
   };
   const addTab = (p: Pane, front = true) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
@@ -249,9 +251,28 @@ export function App({ initial }: { initial: Preferences }) {
     setTabs((all) => [...all, ...s.tabs]);
     setCurrent(s.current);
   };
+  /** Terminals that come from another window, with their connections. */
+  const arrive = (parcel: string) => {
+    const { layout, tickets } = JSON.parse(parcel) as { layout: string; tickets: string[] }, s = readLayout(layout, uid), one = s.tabs[0];
+    if (!one || leaves(one.layout).length !== tickets.length) return; // they stay where they are
+    const made = Object.fromEntries(leaves(one.layout).map((id, i) => { const p = s.panes[id]; return [id, create(p.spec, p.title, p.detail, p.plain, id, true, tickets[i])]; }));
+    forget();
+    setPanes((all) => ({ ...all, ...made }));
+    setTabs((all) => [...all, one]);
+    setCurrent(one.id);
+    setTimeout(focusTerm);
+    hear(tickets.length > 1 ? t("{n} terminals came from another window", { n: tickets.length }) : t("{name} came from another window", { name: s.panes[one.focus].title }));
+  };
+  const arriveRef = useRef(arrive);
+  arriveRef.current = arrive;
+  useEffect(() => {
+    const me = Window.Name(); // events reach every window
+    return Events.On("arrive", (e) => { void me.then((n) => { if (e.sender === n) arriveRef.current(e.data as string); }); });
+  }, []);
   const layoutNow = () => saveLayout({ current, tabs, panes: Object.fromEntries(Object.values(panes).map((p) => [p.id, { ...p, spec: p.term.spec }])) });
   useEffect(() => {
-    api.takeLayout().then(({ layout: json, sessions: begin, error }) => {
+    api.takeLayout().then(({ layout: json, sessions: begin, error, parcel }) => {
+      if (parcel) return arrive(parcel);
       if (error) say(terr(error), true);
       // One that is among the tabs is connected there, and not opened again.
       const left = new Map(begin.map((i) => [i.id, i]));
@@ -471,8 +492,35 @@ export function App({ initial }: { initial: Preferences }) {
     const n = leaves(here.layout).filter((id) => !ids.includes(id)).length + ids.length;
     say(t("The tab now has {n} terminals", { n }));
   };
+  /** Terminals go to another window, or to a new one, and stay connected. */
+  const moveOut = async (what: Layout, focus: string, to: number, at: { x: number; y: number } | null = null) => {
+    const l = live.current, ids = leaves(what), all = ids.flatMap((id) => l.panes[id] ?? []);
+    if (all.length < ids.length) return;
+    if (!to && ids.length === Object.keys(l.panes).length) return say(t("There is nothing else in this window"));
+    const wait = all.find((p) => p.state === "connecting");
+    if (wait) return say(t("Wait until {name} is connected", { name: wait.title }), true);
+    forget();
+    const tickets = await Promise.all(all.map((p) => p.term.leave()));
+    try {
+      if (tickets.some((x) => !x)) throw new Error("The terminal cannot be moved right now");
+      const tab: Tab = { id: ids[0], layout: what, focus };
+      await api.give(to, at, JSON.stringify({ tickets, layout: saveLayout({ current: tab.id, tabs: [tab], panes: Object.fromEntries(all.map((p) => [p.id, { ...p, spec: p.term.spec }])) }) }));
+    } catch (e) {
+      all.forEach((p, i) => { if (tickets[i]) p.term.stay(); });
+      fail(e);
+    }
+  };
+  /** Asks which window, when there are others. */
+  const windowItem = (at: { clientX: number; clientY: number }, what: Layout, focus: string) => ({ label: t("Move to another window…"), run: () => void api.otherWindows().then((list) => {
+    if (!list.length) return moveOut(what, focus, 0);
+    setMenu({ x: at.clientX, y: at.clientY, items: [{ label: t("A new window"), off: leaves(what).length === Object.keys(live.current.panes).length, run: () => void moveOut(what, focus, 0) }, null, ...list.map((x) => ({ label: x.name || t("An empty window"), run: () => void moveOut(what, focus, x.id) }))] });
+  }).catch(fail) });
   useAim((load, x, y, under) => {
     if (load.k === "folder") return null;
+    if ((load.k === "pane" || load.k === "tab") && (x < -8 || y < -8 || x > innerWidth + 8 || y > innerHeight + 8)) {
+      const from = live.current.tabs.find((z) => (load.k === "tab" ? z.id === load.id : leaves(z.layout).includes(load.id)));
+      return from ? { key: "out", text: t("To another window, or one of its own"), land: () => void api.under(x, y).then((u) => moveOut(load.k === "tab" ? from.layout : { pane: load.id }, load.k === "tab" ? from.focus : load.id, u.window, u.spot)).catch(fail) } : null;
+    }
     const items = load.k === "items" ? load.items : [];
     const l = live.current;
     if (load.k === "pane" && !l.panes[load.id]) return null; // closed while it was held
@@ -669,7 +717,7 @@ export function App({ initial }: { initial: Preferences }) {
     if (p) setMenu({ x: at.clientX, y: at.clientY, items: [
       { label: t("Reconnect"), run: () => reconnect(p) }, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
       { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
-      { label: t("Move tab left"), off: tabs.indexOf(x) <= 0, run: () => moveTab(x.id, tabs.indexOf(x) - 1) }, { label: t("Move tab right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => moveTab(x.id, tabs.indexOf(x) + 1) }, { label: t("Join with the tab to the left"), off: tabs.indexOf(x) <= 0, run: () => join(x.id, tabs[tabs.indexOf(x) - 1].id) }, { label: t("Join with the tab to the right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => join(x.id, tabs[tabs.indexOf(x) + 1].id) }, placeItem(x.layout, x.focus, mine.length > 1 ? t("{n} terminals", { n: mine.length }) : p.title), null,
+      { label: t("Move tab left"), off: tabs.indexOf(x) <= 0, run: () => moveTab(x.id, tabs.indexOf(x) - 1) }, { label: t("Move tab right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => moveTab(x.id, tabs.indexOf(x) + 1) }, { label: t("Join with the tab to the left"), off: tabs.indexOf(x) <= 0, run: () => join(x.id, tabs[tabs.indexOf(x) - 1].id) }, { label: t("Join with the tab to the right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => join(x.id, tabs[tabs.indexOf(x) + 1].id) }, placeItem(x.layout, x.focus, mine.length > 1 ? t("{n} terminals", { n: mine.length }) : p.title), windowItem(at, x.layout, x.focus), null,
       { label: t("Close tab"), run: () => (mine.length > 1 ? closeMany(mine) : close(x.focus)) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
   };
 
@@ -737,6 +785,7 @@ export function App({ initial }: { initial: Preferences }) {
       case "pane-up": case "pane-down": return tab && step(tab.focus, a === "pane-up" ? "top" : "bottom");
       case "pane-alone": return tab && enlarge(tab.focus);
       case "pane-tab": return tab && ownTab(tab.focus);
+      case "pane-window": return tab && void moveOut({ pane: tab.focus }, tab.focus, 0);
       case "wider": case "narrower": case "taller": case "shorter": return tab && reshape(tab.focus, (l) => grow(l, tab.focus, a === "wider" || a === "narrower" ? "row" : "col", a === "wider" || a === "taller" ? 0.05 : -0.05), t("The size was changed"), t("It cannot be changed further"));
       case "arrange-grid": case "arrange-row": case "arrange-col": return tab && reshape(tab.focus, (l) => arrange(leaves(l), a === "arrange-grid" ? "grid" : a === "arrange-row" ? "row" : "col"), t("The terminals were arranged"), t("They are arranged like that already"), false);
       case "undo-move": return undoMove();
@@ -859,13 +908,17 @@ export function App({ initial }: { initial: Preferences }) {
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
+  // Nothing about the terminals is to be seen while the windows are locked.
+  const count = Object.keys(panes).length, shows = shut || !tab ? "" : `${panes[tab.focus]?.title ?? ""}${count > 1 ? ` +${count - 1}` : ""}`;
+  useEffect(() => { api.nameWindow(shows).catch(() => {}); }, [shows]);
+
   const layouts = useMemo(() => tabs.map((x) => ({ id: x.id, max: x.max, ...measure(x.layout) })), [tabs]);
   const placeItem = (what: Layout, focus: string, name: string) => ({ label: t("Place beside…"), off: Object.keys(panes).length <= leaves(what).length, run: () => setDialog({ k: "place", what, focus, name }) });
   /** What can be done with the place of a terminal. */
   const placeMenu = (at: { clientX: number; clientY: number }, p: Pane) => {
     const item = (a: string, label: string, off = false) => ({ label, off, run: () => runRef.current(a) });
     show(p.id);
-    setMenu({ x: at.clientX, y: at.clientY, items: [item("pane-alone", tabs.find((x) => leaves(x.layout).includes(p.id))?.max ? t("Show all") : t("Show alone")), item("pane-tab", t("Move to a tab of its own")), placeItem({ pane: p.id }, p.id, p.title), null,
+    setMenu({ x: at.clientX, y: at.clientY, items: [item("pane-alone", tabs.find((x) => leaves(x.layout).includes(p.id))?.max ? t("Show all") : t("Show alone")), item("pane-tab", t("Move to a tab of its own")), placeItem({ pane: p.id }, p.id, p.title), windowItem(at, { pane: p.id }, p.id), null,
       item("pane-left", t("Move left")), item("pane-right", t("Move right")), item("pane-up", t("Move up")), item("pane-down", t("Move down")), null,
       item("wider", t("Wider")), item("narrower", t("Narrower")), item("taller", t("Taller")), item("shorter", t("Shorter")), null,
       item("arrange-grid", t("Arrange as a grid")), item("arrange-row", t("Arrange side by side")), item("arrange-col", t("Arrange on top of each other")), item("undo-move", t("Undo the move"), !before.current)] });
@@ -994,7 +1047,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "lock" && <LockDialog first={dialog.v} onClose={() => setDialog(null)} />}
       {dialog?.k === "schemes" && <SchemesDialog initial={dialog.v} now={isDark ? prefs.darkScheme : prefs.lightScheme} onClose={() => setDialog(null)} />}
       {dialog?.k === "key-map" && <MappingDialog initial={keyList} onClose={() => setDialog(null)} />}
-      {dialog?.k === "quick" && <QuickDialog onClose={() => setDialog(null)} onConnect={openQuick} />}
+      {dialog?.k === "quick" && <QuickDialog recent={tree.recent} onClose={() => setDialog(null)} onConnect={openQuick} open={(i) => openItems([i])} />}
       {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}
       {confirm && <Modal key={confirm.title} describe title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
     </div>

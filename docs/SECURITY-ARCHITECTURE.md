@@ -69,6 +69,7 @@ Passwords the user types for a prompt do pass from the interface to the core. St
 - The password is stored as an Argon2id hash with a salt of its own, never as text. After three wrong ones each attempt must wait, up to a minute.
 - When it locks, typed passwords are forgotten and password managers are locked. Connections, logs, transfers and scripts go on, also reconnecting by itself.
 - The core keeps the state, not the window. While it is locked the core drops everything that is typed or pasted, answers to login questions and choices in the menu, whatever a window sends. What a terminal answers by itself when a program asks, such as the place of the cursor, still passes.
+- Terminals cannot be moved to another window while it is locked, and the titles of the windows do not say what they show.
 - The time without use follows the clock on the wall, so a computer that has been asleep is locked at the first touch.
 - A setting that cannot be read leaves GeekTerm locked.
 

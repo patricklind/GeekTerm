@@ -98,6 +98,7 @@ func main() {
 	d.app.RegisterService(application.NewService(app.NewCredentialService(core)))
 	d.app.RegisterService(application.NewService(d.system))
 	d.workspace = app.NewWorkspace(context.Background(), core)
+	d.workspace.Desk = desk{d}
 	moves := app.NewFileService(core)
 	d.app.RegisterService(application.NewService(moves))
 	d.app.RegisterService(application.NewService(app.NewModemService(core, moves)))
@@ -155,6 +156,7 @@ type desktop struct {
 	mu       sync.Mutex
 	live     map[uint]int  // terminals with a connection, per window
 	closing  map[uint]bool // windows the user has agreed to close
+	order    []uint        // windows, the one that was used last at the end
 	quitting bool
 }
 
@@ -206,6 +208,8 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
 		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
 	})
+	d.used(w.ID())
+	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { d.used(w.ID()) })
 	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		// The file panel names its terminal; elsewhere nothing happens.
 		if to, paths := e.Context().DropTargetDetails(), e.Context().DroppedFiles(); to != nil && len(paths) > 0 {
@@ -248,7 +252,7 @@ func (d *desktop) terminal(c *application.StreamConn) {
 		return // the program is closing, and may not be held back
 	}
 	defer d.count(id, -1)
-	d.core.Engine.Serve(c)
+	d.core.Engine.Host(c)
 }
 
 func (d *desktop) count(window uint, by int) bool {
