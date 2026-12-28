@@ -215,27 +215,31 @@ func TestNoKeysAtAll(t *testing.T) {
 }
 
 // OpenSSH hangs up after six to twelve keys, depending on its version, and the
-// right one comes later.
+// right one comes later. The first of these places is in the second round of
+// a server of the strict kind, the other in that of the patient kind.
 func TestOpenSSHServerAndAgentFullOfKeys(t *testing.T) {
 	port, _, authorized, logs, stop := startSSHD(t)
 	h := home(t, 20)
 	h.write("config", "IdentityAgent "+h.sock+"\n")
-	if err := os.WriteFile(authorized, ssh.MarshalAuthorizedKey(h.pubs[14]), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	me, _ := user.Current()
-	d, u := dialer(t, yes)
-	d.NoDefaultKeys = false
-	c, err := d.SSH(ctxT(t), []Target{{Host: "127.0.0.1", Port: port, Username: me.Username, TimeoutSec: 5}}, "xterm", 80, 24)
-	if err != nil {
-		stop()
-		t.Fatalf("%v, told %q\nsshd: %s", err, u.notices, logs)
+	for _, at := range []int{7, 14} {
+		if err := os.WriteFile(authorized, ssh.MarshalAuthorizedKey(h.pubs[at]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d, u := dialer(t, yes)
+		d.NoDefaultKeys = false
+		c, err := d.SSH(ctxT(t), []Target{{Host: "127.0.0.1", Port: port, Username: me.Username, TimeoutSec: 5}}, "xterm", 80, 24)
+		if err != nil {
+			stop()
+			t.Fatalf("key %d: %v, told %q\nsshd: %s", at, err, u.notices, logs)
+		}
+		c.Close()
+		if said(u.notices, "next ones") {
+			return
+		}
 	}
-	c.Close()
-	if !said(u.notices, "next ones") {
-		stop()
-		t.Errorf("%q\nsshd: %s", u.notices, logs)
-	}
+	stop()
+	t.Errorf("the server never hung up\nsshd: %s", logs)
 }
 
 func passwords(h *homeKeys, good ssh.PublicKey, got *int) *testssh.Server {
