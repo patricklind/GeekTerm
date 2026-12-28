@@ -108,6 +108,7 @@ func main() {
 	d.app.RegisterService(application.NewService(d.net))
 	d.update = app.NewUpdateService(core, d.app.Updater, d.renew)
 	d.app.RegisterService(application.NewService(d.update))
+	d.app.RegisterService(application.NewService(app.NewReportService(core)))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
 	d.app.RegisterService(application.NewService(app.NewInventoryService(core)))

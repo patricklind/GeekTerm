@@ -18,6 +18,7 @@ import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scra
 import { FilesPanel } from "./files";
 import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { NetPanel } from "./nettools";
+import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
@@ -39,7 +40,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
-type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -750,7 +751,7 @@ export function App({ initial }: { initial: Preferences }) {
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
       case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
-      case "highlight": case "layouts": case "open-list": case "palette": case "tftp": case "update": case "templates": return setDialog({ k: a });
+      case "highlight": case "layouts": case "open-list": case "palette": case "tftp": case "update": case "templates": case "report": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
         if (pane.state !== "connected") return say(t("No connected terminals"), true);
@@ -1039,6 +1040,7 @@ export function App({ initial }: { initial: Preferences }) {
       {dialog?.k === "palette" && <Palette commands={receivers("pane") ? offered : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
         menu={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} command={(c) => { setDialog(null); sendSaved(c, "pane"); }} show={(id) => { setDialog(null); show(id); }} open={(i) => { setDialog(null); openItems([i]); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "modem" && <MoveDialog term={dialog.pane.run} title={dialog.pane.title} text={(x) => { dialog.pane.term.paste(x).catch(fail); }} onClose={() => setDialog(null)} />}
+      {dialog?.k === "report" && <ReportDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "update" && <UpdateDialog x={renewal} ask={prefs.updates === "ask"} open={(a) => { setDialog(null); setTimeout(() => runRef.current(a)); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "template" && <SaveTemplateDialog from={dialog.v} onClose={() => setDialog(null)} done={() => say(t("The template was saved."))} />}
       {dialog?.k === "templates" && <TemplatesDialog use={(x) => setDialog({ k: "session", v: { ...newSession(""), ...x.session }, from: x.id })} onClose={() => setDialog(null)} />}

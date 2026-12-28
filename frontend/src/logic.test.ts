@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { around, arrange, beside, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -215,4 +215,10 @@ test("how long a transfer has left", () => {
   expect(pace(seen.slice(0, 2), 1000, 2000).left).toBe(-1); // too early to tell
   expect(pace(seen, 0, 5000).left).toBe(-1); // nobody knows how large it is
   expect(pace([], 10, 0)).toEqual({ left: -1, still: 0 });
+});
+
+test("finds what ought not to be in a public report", () => {
+  for (const s of ["ssh to 10.0.0.1 stops", "at 192.168.1.254:22.", "ping 172.31.1.5"]) expect(risks(s)).toEqual(["address"]);
+  for (const s of ["password: hunter2", "enable secret 5 $1$abcd", "snmp-server community pub1ic RO", "-----BEGIN OPENSSH PRIVATE KEY-----", "Token=abc"]) expect(risks(s)).toEqual(["secret"]);
+  for (const s of ["", "GeekTerm 0.4.1 on 127.0.0.1", "1.2.3.4.5", "999.1.1.1", "it asks for a password twice", "the key does not work", "the password dialog closes"]) expect(risks(s)).toEqual([]);
 });

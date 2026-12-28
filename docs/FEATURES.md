@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 60 done, 34 partly, 21 not started, of 115.
+Status: 60 done, 35 partly, 21 not started, of 116.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -123,6 +123,7 @@ Status: 60 done, 34 partly, 21 not started, of 115.
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Partly | Through an environment variable | 8 |
 |  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, not on Windows | 8 |
+|  | Report a bug | Partly | Through the browser. The receiver that makes an account unnecessary is built and tested against a simulated GitHub, but not put up | 8 |
 
 ## Beyond the list
 

@@ -83,6 +83,8 @@
 - [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download
 - [x] Try an update between two real releases on macOS (0.3.0 to 0.4.0)
 - [ ] Try an update between two real releases on Windows
+- [x] Bug reports through the browser, and a receiver for those without an account
+- [ ] Put the receiver up and try it with the real GitHub
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script
 - [ ] Keys that start another program

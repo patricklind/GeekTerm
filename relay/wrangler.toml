@@ -1,0 +1,25 @@
+# The receiver of bug reports. docs/BUG-REPORTS.md tells how to put it up.
+name = "geekterm-reports"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPO = "patricklind/GeekTerm"
+# Reports in 24 hours, from everyone together.
+DAILY = "20"
+
+# The key to GitHub is not here. It is set with: npx wrangler secret put GITHUB_TOKEN
+# It is not listed as required, as the first deploy comes before it.
+
+# From one address, in each of Cloudflare's places.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4201"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+# Nothing about who sends is kept.
+[observability]
+enabled = false

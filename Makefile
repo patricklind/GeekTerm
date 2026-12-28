@@ -100,6 +100,7 @@ test-go:
 	go test -race ./internal/...
 test-frontend:
 	cd frontend && npm run typecheck && npm test
+	cd relay && npm test
 test: vet test-go test-frontend
 bench:
 	go test -run xxx -bench . ./internal/sessions
