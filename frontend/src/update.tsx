@@ -27,7 +27,7 @@ export function UpdateDialog({ x, ask, open, onClose }: { x: UpdateState | null;
         {state === "latest" && <p>{t("You have the newest version.")}</p>}
         {state === "available" && <p><strong>{t("Version {version} is out", { version: x!.version })}</strong></p>}
         {state === "fetching" && <p>{t("Fetching version {version}…", { version: x!.version })}</p>}
-        {state === "ready" && <p><strong>{t("Version {version} is ready.", { version: x!.version })}</strong> {t("GeekTerm closes and opens again. Your tabs come back as you have chosen.")}</p>}
+        {state === "ready" && <p><strong>{t("Version {version} is ready.", { version: x!.version })}</strong> {t("GeekTerm closes and opens again. Your tabs come back as you have chosen.")}{x!.admin && " " + t("It is installed for all users, so Windows asks for an administrator.")}</p>}
         {state === "restarting" && <p>{t("GeekTerm restarts…")}</p>}
       </div>
       {state === "fetching" && <progress max={100} value={x!.percent} aria-label={t("Fetching version {version}…", { version: x!.version })} />}

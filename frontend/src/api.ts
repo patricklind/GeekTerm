@@ -91,7 +91,7 @@ export interface ScriptEvent { run: string; term: string; name: string; state: "
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
 export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string; through: string }
-export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string }
+export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
 export interface DnsRecord { type: string; value: string; error: string }

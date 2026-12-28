@@ -19,6 +19,7 @@ import (
 
 	"github.com/geekterm/geekterm/frontend"
 	"github.com/geekterm/geekterm/internal/app"
+	"github.com/geekterm/geekterm/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -36,6 +37,9 @@ func headers(next http.Handler) http.Handler {
 }
 
 func main() {
+	if update.Install(os.Args[1:]) {
+		return
+	}
 	// Checked here, where the person who typed it can see the answer.
 	targets, err := app.ParseArgs(os.Args[1:])
 	switch {

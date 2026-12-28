@@ -146,6 +146,56 @@ func TestUpdateService(t *testing.T) {
 		t.Error("said twice", s.State())
 	}
 
+	// Installed for everybody: the same kind of installer is fetched and handed on.
+	s = NewUpdateService(c, updater.New(noHost{}), func(do func() error, failed func(error)) {
+		if err := do(); err != nil {
+			failed(err)
+		}
+	})
+	s.kind, s.place = update.Setup, func() error { return nil }
+	if s.Check() != nil || s.State().Cannot == "" {
+		t.Error("the release has no installer", s.State())
+	}
+	feed, err = update.Seal(update.Feed{Version: "99.0.0", Files: []update.File{{OS: "windows-setup", Name: "setup.exe", Size: int64(len(program)), SHA512: fmt.Sprintf("%x", d)}}}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(); err != nil || s.State().Cannot != "" || !s.State().Admin {
+		t.Error(err, s.State())
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("TMP", os.Getenv("TMPDIR"))
+	waiting := func() []string { l, _ := filepath.Glob(filepath.Join(os.TempDir(), "geekterm-update-*")); return l }
+	served = []byte("the bad program")
+	if s.Fetch() == nil || s.State().State != "available" || len(waiting()) != 0 {
+		t.Error("another installer was taken", s.State(), waiting())
+	}
+	served = program
+	if err := s.Fetch(); err != nil || s.State().State != "ready" || len(waiting()) != 1 {
+		t.Error(err, s.State(), waiting())
+	}
+	var handed update.Job
+	quit := false
+	s.quit = func() { quit = true }
+	s.hand = func(j update.Job) error { return errors.New("no") }
+	if s.Restart(); s.State().State != "ready" || s.State().Error != "no" || quit {
+		t.Error(s.State(), quit)
+	}
+	s.hand = func(j update.Job) error { handed = j; return nil }
+	if s.Restart(); !quit || handed.Kind != update.Setup || s.State().State != "restarting" {
+		t.Error(handed, quit, s.State())
+	}
+	if s.Close(); len(waiting()) != 1 {
+		t.Error("the helper needs the file")
+	}
+	if s.enter("ready", "restarting"); true {
+		s.Close()
+	}
+	if len(waiting()) != 0 {
+		t.Error("it was left behind")
+	}
+	c.DB.SetSetting(ctx, "update-wanted", "")
+
 	// Where it cannot replace itself, it says so and fetches nothing.
 	s = NewUpdateService(c, updater.New(noHost{}), nil)
 	s.place = func() error { return errors.New("no access") }

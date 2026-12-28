@@ -92,7 +92,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 Linux: build the desktop part, try it, and make packages
 - [ ] 💻 MSI for Group Policy
-- [ ] 💻 Use a new version that is ready when GeekTerm quits, and update an installation for all users on Windows
+- [ ] 💻 Use a new version that is ready when GeekTerm quits
 - [ ] 💻 Search for secrets in the code in GitHub Actions
 - [ ] 💻 Take `frontend/node_modules` out of the repository
 - [ ] 💻 Make the Go module path the same as the address of the repository

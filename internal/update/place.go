@@ -14,6 +14,9 @@ var errFolder = errors.New("GeekTerm may not change the folder that it is in; fe
 
 // Place tells why this copy cannot replace itself, or nil when it can.
 func Place() error {
+	if Kind() != "" {
+		return nil // the installer does it
+	}
 	exe, err := self()
 	if err != nil {
 		return err
@@ -32,6 +35,10 @@ func self() (string, error) {
 // Sweep removes new versions that were fetched and never used, such as after a
 // crash, when they are older than age.
 func Sweep(age time.Duration) {
+	sweepFetched(age)
+	if Kind() != "" {
+		return
+	}
 	exe, err := self()
 	if err != nil || place(runtime.GOOS, exe) != nil {
 		return

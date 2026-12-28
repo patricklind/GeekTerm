@@ -92,6 +92,11 @@ func sign(version, dir, notes string) error {
 		{OS: "darwin", Name: "GeekTerm-" + version + "-macos.zip"},
 		{OS: "windows", Arch: "amd64", Name: "GeekTerm-" + version + "-windows-amd64.exe"},
 		{OS: "windows", Arch: "arm64", Name: "GeekTerm-" + version + "-windows-arm64.exe"},
+		// For copies that are installed for everybody. Older versions of
+		// GeekTerm do not know these and pass over them.
+		{OS: "windows-" + update.Setup, Name: "GeekTerm-" + version + "-setup.exe"},
+		{OS: "windows-" + update.MSI, Arch: "amd64", Name: "GeekTerm-" + version + "-x64.msi"},
+		{OS: "windows-" + update.MSI, Arch: "arm64", Name: "GeekTerm-" + version + "-arm64.msi"},
 	} {
 		if err := measure(filepath.Join(dir, x.Name), &x); err != nil {
 			return err

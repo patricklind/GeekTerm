@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-28, version 0.9.0.
+Updated 2026-12-28, version 0.10.0.
 
 | Phase | Content | Status |
 |---|---|---|
