@@ -197,12 +197,12 @@ func (f *Folder) seal(x *File) ([]byte, error) {
 	if err := errors.Join(json.NewEncoder(z).Encode(x), z.Close()); err != nil {
 		return nil, err
 	}
-	a, err := vault.AEAD(f.Key)
+	head := []byte(magic + f.ID + "\n")
+	sealed, err := vault.Seal(f.Key, zipped.Bytes(), head)
 	if err != nil {
 		return nil, err
 	}
-	head := []byte(magic + f.ID + "\n")
-	return a.Seal(head, nil, zipped.Bytes(), head), nil
+	return append(head, sealed...), nil
 }
 
 func (f *Folder) open(b []byte) (*File, error) {
@@ -216,11 +216,7 @@ func (f *Folder) open(b []byte) (*File, error) {
 	if !bytes.HasPrefix(b, head) {
 		return nil, ErrAnother
 	}
-	a, err := vault.AEAD(f.Key)
-	if err != nil {
-		return nil, err
-	}
-	zipped, err := a.Open(nil, nil, b[len(head):], head)
+	zipped, err := vault.Unseal(f.Key, b[len(head):], head)
 	if err != nil {
 		return nil, errors.New("damaged, or not fetched completely yet")
 	}

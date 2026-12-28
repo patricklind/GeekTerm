@@ -49,11 +49,12 @@ func Lock(password string, key []byte, what string) (*Locked, error) {
 	}
 	l := &Locked{Salt: make([]byte, 16), Time: 3, Memory: 128 << 10, Threads: 4}
 	rand.Read(l.Salt)
-	a, err := l.aead(password)
-	if err != nil {
+	k := l.key(password)
+	defer clear(k)
+	var err error
+	if l.Sealed, err = Seal(k, key, []byte("geekterm "+what)); err != nil {
 		return nil, err
 	}
-	l.Sealed = a.Seal(nil, nil, key, []byte("geekterm "+what))
 	return l, nil
 }
 
@@ -63,11 +64,9 @@ func (l *Locked) Open(password, what string) ([]byte, error) {
 	if l == nil || len(l.Salt) < 8 || l.Time < 1 || l.Time > 20 || l.Memory < 8<<10 || l.Memory > 1<<20 || l.Threads < 1 {
 		return nil, errors.New("the file with the key is damaged")
 	}
-	a, err := l.aead(password)
-	if err != nil {
-		return nil, err
-	}
-	key, err := a.Open(nil, nil, l.Sealed, []byte("geekterm "+what))
+	k := l.key(password)
+	defer clear(k)
+	key, err := Unseal(k, l.Sealed, []byte("geekterm "+what))
 	if err != nil {
 		return nil, ErrPassword
 	}
@@ -77,17 +76,33 @@ func (l *Locked) Open(password, what string) ([]byte, error) {
 	return key, nil
 }
 
-func (l *Locked) aead(password string) (cipher.AEAD, error) {
-	k := argon2.IDKey([]byte(password), l.Salt, l.Time, l.Memory, l.Threads, KeySize)
-	defer clear(k)
-	return AEAD(k)
+func (l *Locked) key(password string) []byte {
+	return argon2.IDKey([]byte(password), l.Salt, l.Time, l.Memory, l.Threads, KeySize)
 }
 
-// AEAD is AES-256-GCM that makes a new nonce for each message and puts it first.
-func AEAD(key []byte) (cipher.AEAD, error) {
+// Seal encrypts plain with AES-256-GCM and a new nonce, which it puts first. with
+// is not encrypted, but must be the same when it is opened.
+func Seal(key, plain, with []byte) ([]byte, error) {
 	b, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
-	return cipher.NewGCMWithRandomNonce(b)
+	g, err := cipher.NewGCMWithRandomNonce(b)
+	if err != nil {
+		return nil, err
+	}
+	return g.Seal(nil, nil, plain, with), nil
+}
+
+// Unseal opens what Seal has made, and fails if anything in it was changed.
+func Unseal(key, sealed, with []byte) ([]byte, error) {
+	b, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	g, err := cipher.NewGCMWithRandomNonce(b)
+	if err != nil {
+		return nil, err
+	}
+	return g.Open(nil, nil, sealed, with)
 }

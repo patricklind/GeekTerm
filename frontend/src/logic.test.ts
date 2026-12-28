@@ -220,5 +220,5 @@ test("how long a transfer has left", () => {
 test("finds what ought not to be in a public report", () => {
   for (const s of ["ssh to 10.0.0.1 stops", "at 192.168.1.254:22.", "ping 172.31.1.5"]) expect(risks(s)).toEqual(["address"]);
   for (const s of ["password: hunter2", "enable secret 5 $1$abcd", "snmp-server community pub1ic RO", "-----BEGIN OPENSSH PRIVATE KEY-----", "Token=abc"]) expect(risks(s)).toEqual(["secret"]);
-  for (const s of ["", "GeekTerm 0.4.1 on 127.0.0.1", "1.2.3.4.5", "999.1.1.1", "it asks for a password twice", "the key does not work", "the password dialog closes"]) expect(risks(s)).toEqual([]);
+  for (const s of ["", "GeekTerm 0.4.1 on 127.0.1.1", "1.2.3.4.5", "999.1.1.1", "it asks for a password twice", "the key does not work", "the password dialog closes"]) expect(risks(s)).toEqual([]);
 });
