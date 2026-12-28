@@ -60,8 +60,8 @@ type Manager struct {
 	open  map[string]*channel
 	jobs  []*job
 	picks map[string][]string
-	lines map[string]*sync.Mutex // one transfer at a time for a terminal
-	now   map[string]string      // the terminal that shows the transfers of a place
+	lines map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
+	now   map[string]string        // the terminal that shows the transfers of a place
 }
 
 type channel struct {

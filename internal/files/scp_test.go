@@ -88,7 +88,7 @@ func TestSCP(t *testing.T) {
 	f := &flash{files: map[string][]byte{"flash:/img/ios.bin": big, "nvram:empty": {}}}
 	b := noSFTP(t, f.run)
 	write(t, []byte("mine"), b.near, "ios.bin")
-	if err := b.GetSCP("t", "flash:/img/ios.bin", b.near); err != nil {
+	if err := b.GetSCP("t", []string{"flash:/img/ios.bin"}, b.near); err != nil {
 		t.Fatal(err)
 	}
 	if x := b.last(t); x.State != "done" || x.Total != int64(len(big)) || x.Done != x.Total || x.Files != 1 {
@@ -98,12 +98,12 @@ func TestSCP(t *testing.T) {
 		t.Error("content")
 	}
 	b.Clear("t")
-	b.GetSCP("t", "nvram:empty", b.near)
+	b.GetSCP("t", []string{"nvram:empty"}, b.near)
 	if x := b.last(t); x.State != "done" || read(t, b.near, "empty") != "" {
 		t.Errorf("%+v", x)
 	}
 	b.Clear("t")
-	b.GetSCP("t", "flash:gone", b.near)
+	b.GetSCP("t", []string{"flash:gone"}, b.near)
 	if x := b.last(t); x.State != "failed" || !strings.Contains(x.Error, "No such") || strings.Contains(x.Error, "\x1b") {
 		t.Errorf("%+v", x)
 	}
@@ -127,7 +127,7 @@ func TestSCP(t *testing.T) {
 	}
 	n := len(f.ran)
 	for _, p := range []string{"", "-S/bin/sh", "a\nb", "flash:", "dir/", ".."} {
-		if b.GetSCP("t", p, b.near) == nil {
+		if b.GetSCP("t", []string{p}, b.near) == nil {
 			t.Errorf("%q was accepted", p)
 		}
 	}
@@ -139,17 +139,68 @@ func TestSCP(t *testing.T) {
 	}
 }
 
+func TestSeveralSCP(t *testing.T) {
+	f := &flash{files: map[string][]byte{"flash:a": []byte("one"), "flash:c": []byte("three")}}
+	b := noSFTP(t, f.run)
+	all := func(n int) []Transfer {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if l := b.Transfers("t"); len(l) == n && !slices.ContainsFunc(l, func(x Transfer) bool { return !ended(x.State) }) {
+				return l
+			}
+		}
+		t.Fatalf("%+v", b.Transfers("t"))
+		return nil
+	}
+	// One that is not there does not stop the others.
+	if err := b.GetSCP("t", []string{"flash:a", "flash:b", "flash:c"}, b.near); err != nil {
+		t.Fatal(err)
+	}
+	if l := all(3); l[0].State != "done" || l[1].State != "failed" || l[2].State != "done" || read(t, b.near, "a") != "one" || read(t, b.near, "c") != "three" {
+		t.Errorf("%+v", l)
+	}
+	if !slices.Equal(f.ran, []string{"scp -f flash:a", "scp -f flash:b", "scp -f flash:c"}) {
+		t.Error(f.ran)
+	}
+
+	b.Clear("t")
+	x, y := write(t, []byte("x"), b.near, "x.cfg"), write(t, []byte("y"), b.near, "y.cfg")
+	os.Mkdir(filepath.Join(b.near, "other"), 0o755)
+	twin := write(t, []byte("z"), b.near, "other", "x.cfg")
+	if err := b.PutSCP("t", "flash:", b.Pick([]string{x, y})); err != nil {
+		t.Fatal(err)
+	}
+	if all(2); string(f.files["flash:x.cfg"]) != "x" || string(f.files["flash:y.cfg"]) != "y" {
+		t.Error(f.files)
+	}
+
+	// Nothing at all starts when something is wrong.
+	n := len(f.ran)
+	if err := b.PutSCP("t", "flash:x", b.Pick([]string{x, y})); err == nil || !strings.Contains(err.Error(), "ends with") {
+		t.Error("two files for one name:", err)
+	}
+	if err := b.PutSCP("t", "flash:", b.Pick([]string{x, twin})); err == nil || !strings.Contains(err.Error(), "same name") {
+		t.Error("one would replace the other:", err)
+	}
+	if b.GetSCP("t", []string{"flash:a", "dir/"}, b.near) == nil || b.GetSCP("t", nil, b.near) == nil || b.GetSCP("t", slices.Repeat([]string{"flash:a"}, mostSCP+1), b.near) == nil {
+		t.Error("a wrong list was accepted")
+	}
+	if len(f.ran) != n || len(b.Transfers("t")) != 2 {
+		t.Error(f.ran[n:])
+	}
+}
+
 func TestSCPStops(t *testing.T) {
 	f := &flash{files: map[string][]byte{"a": make([]byte, 1<<20)}, hang: true}
 	b := noSFTP(t, f.run)
 	b.Limit = 200 * time.Millisecond
-	b.GetSCP("t", "a", b.near)
+	b.GetSCP("t", []string{"a"}, b.near)
 	if x := b.last(t); x.State != "failed" || x.Error != errSilent.Error() {
 		t.Errorf("%+v", x)
 	}
 	b.Limit = 5 * time.Second
 	b.Clear("t")
-	b.GetSCP("t", "a", b.near)
+	b.GetSCP("t", []string{"a"}, b.near)
 	for b.Transfers("t")[0].Done == 0 {
 		time.Sleep(time.Millisecond)
 	}
@@ -158,7 +209,7 @@ func TestSCPStops(t *testing.T) {
 		t.Errorf("%+v", x)
 	}
 	b.Clear("t")
-	b.GetSCP("t", "a", b.near) // the server ends in the middle
+	b.GetSCP("t", []string{"a"}, b.near) // the server ends in the middle
 	if x := b.last(t); x.State != "failed" {
 		t.Errorf("%+v", x)
 	}
@@ -208,14 +259,14 @@ func TestRealSCP(t *testing.T) {
 		t.Error(n)
 	}
 	b.Clear("t")
-	b.GetSCP("t", "it's $(touch owned).bin", b.near)
+	b.GetSCP("t", []string{"it's $(touch owned).bin"}, b.near)
 	if x := b.last(t); x.State != "done" || read(t, b.near, "it's $(touch owned).bin") != string(big) {
 		t.Errorf("%+v", x)
 	}
 	os.Mkdir(filepath.Join(dir, "folder"), 0o755)
 	for _, from := range []string{"folder", "none"} {
 		b.Clear("t")
-		b.GetSCP("t", from, b.near)
+		b.GetSCP("t", []string{from}, b.near)
 		x := b.last(t)
 		if x.State != "failed" || x.Error == "" {
 			t.Errorf("%+v", x)

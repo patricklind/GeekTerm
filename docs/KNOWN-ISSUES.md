@@ -38,7 +38,7 @@
 - A window dragged out near the bottom of the screen is moved up by macOS, so that it fits.
 - Dragging to snap in place has been tried in WebKit and Chromium on macOS, not on Windows or macOS 13.
 - The file panel shows at most 5,000 entries of a folder and has no dragging out to the desktop.
-- SCP moves one file at a time, cannot list a folder, and replaces a file on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
+- SCP moves up to 50 files at a time, whose names you must know: it cannot list a folder or move one. It replaces files on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
 - Files through the terminal have been tried with `sz`, `rz`, C-Kermit and G-Kermit in containers, but not with equipment or a serial line.
 - A server may hang up after a few SSH keys. GeekTerm then connects once more with the next ones, and after that without keys. A key far down in a very full agent may therefore not be found by itself: name it in `~/.ssh/config`, or choose it in the session or its folder. Each such connection shows in the log of the server.
 - From `~/.ssh/config` only the choice of keys is used at login; the rest comes along when you import it. `Match` other than `all` is not followed, and neither is `/etc/ssh/ssh_config`.

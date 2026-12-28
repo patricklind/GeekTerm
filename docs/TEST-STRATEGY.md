@@ -11,7 +11,7 @@
 | Unit | PuTTY keys, versions 2 and 3, damaged and hostile files | Files written by the tests after PuTTY's documentation; none from PuTTY itself |
 | Integration | Proxies with and without login, refusals, silence, cancelling; a proxy command | Simulated proxies in the tests |
 | Integration | SFTP: listing, changes, transfers both ways, hostile names, cancelling, a silent server, a lost connection | Simulated server, and OpenSSH's own `sftp-server` where it exists |
-| Integration | SCP: both ways, hostile names and paths, a full disk, a silent server, cancelling | A simulated switch, and the real `scp` where it exists |
+| Integration | SCP: both ways, several files where one fails, hostile names and paths, a full disk, a silent server, cancelling | A simulated switch, and the real `scp` where it exists |
 | Integration | Automatic login: order, prompts in pieces, banners, asking, typing, a late password, a refused one | Simulated equipment over raw TCP |
 | Integration | Scripts: paging, prompts that change, passwords, a text refused at a password, typing, stopping, a lost connection, mistakes with line numbers | A simulated switch over raw TCP; no network device |
 | Integration | Serial line settings, data, unplugging (break is not covered) | A pseudo-terminal on macOS and Linux; no serial hardware |

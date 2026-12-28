@@ -602,12 +602,28 @@ func TestLabFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			done(3)
-			if err := m.GetSCP(s.term, "files/scp x.bin", back); err != nil {
+			if err := m.GetSCP(s.term, []string{"files/scp x.bin"}, back); err != nil {
 				t.Fatal(err)
 			}
 			done(4)
 			if b, _ := os.ReadFile(filepath.Join(back, "scp x.bin")); !bytes.Equal(b, body) {
 				t.Error("SCP: not the same", len(b))
+			}
+			// Two at a time, into a folder and back.
+			small := []byte("hostname b\n")
+			os.WriteFile(filepath.Join(dir, "b.cfg"), small, 0o600)
+			if err := m.PutSCP(s.term, "files/sub/", m.Pick([]string{filepath.Join(dir, "up", "æ b.bin"), filepath.Join(dir, "b.cfg")})); err != nil {
+				t.Fatal(err)
+			}
+			done(6)
+			if err := m.GetSCP(s.term, []string{"files/sub/æ b.bin", "files/sub/b.cfg"}, back); err != nil {
+				t.Fatal(err)
+			}
+			done(8)
+			for name, want := range map[string][]byte{"æ b.bin": body, "b.cfg": small} {
+				if b, _ := os.ReadFile(filepath.Join(back, name)); !bytes.Equal(b, want) {
+					t.Errorf("SCP, several: %s is not the same (%d)", name, len(b))
+				}
 			}
 			if err := m.Delete(x.ctx, s.term, "files", []string{"moved", "sub", "scp x.bin"}); err != nil {
 				t.Error(err)
