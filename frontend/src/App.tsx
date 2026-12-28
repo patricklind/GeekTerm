@@ -143,6 +143,14 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     });
   }, []);
   const fail = useCallback((e: unknown) => say(message(e), true), [say]);
+  // Shown on the icon, if the user is working in another program.
+  const away = useCallback((what: string) => { void api.tell(what).catch(() => {}); }, []);
+  const [here, setHere] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const look = () => setHere(document.hasFocus());
+    addEventListener("focus", look); addEventListener("blur", look);
+    return () => { removeEventListener("focus", look); removeEventListener("blur", look); };
+  }, []);
 
   const reload = useCallback(() => api.tree().then((x) => { setTree(x); setVersion((v) => v + 1); }, fail), [fail]);
   // Many sessions may connect at once, and each has a new place among the recent.
@@ -164,11 +172,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     });
     api.update().then(setRenewal, fail);
     const news = Events.On("update", (e) => setRenewal(e.data as UpdateState));
-    const ran = Events.On("schedule", (e) => { const x = e.data as ScheduleEnd; say(endText(x), !!x.error || x.failed > 0); });
+    const ran = Events.On("schedule", (e) => { const x = e.data as ScheduleEnd; say(endText(x), !!x.error || x.failed > 0); away(endText(x)); });
     const os = () => setOsDark(systemDark.matches);
     systemDark.addEventListener("change", os);
     return () => { off(); ran(); news(); systemDark.removeEventListener("change", os); };
-  }, [reload, fail, say]);
+  }, [reload, fail, say, away]);
   useEffect(() => {
     // Marked texts work without the user's own rules.
     setRules([...marked, ...(prefs.highlight ? prefs.highlights : [])], prefs.highlight ? Object.fromEntries(gear.map((k) => [k.id, k.marks])) : {});
@@ -200,9 +208,10 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) reloadSoon();
       },
-      question: (qid, q) => { setAsks((a) => [...a, { pane: id, id: qid, q }]); hear(`${title}: ${t("Waiting for you")}`); },
+      question: (qid, q) => { setAsks((a) => [...a, { pane: id, id: qid, q }]); hear(`${title}: ${t("Waiting for you")}`); away(`${id} ${qid}`); },
       withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
       mark: (mark) => patch({ mark }),
+      lost: () => away(`${id} lost`),
       confirmPaste: (text) => new Promise((ok) => {
         if (!live.current.prefs.confirmPaste && !isRisky(text)) return ok(true);
         const n = lineCount(text);
@@ -641,14 +650,19 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const x = e.data as ScriptEvent;
     if (x.state === "running" || !byKey.current.delete(x.term)) return;
     told.current.add(x.run);
-    if (x.state === "done") say(t("{name} is done", { name: x.name })); else say(`${x.name}: ${x.error ? terr(x.error) : t("Stopped")}`, true);
-  }), [say]);
+    const text = x.state === "done" ? t("{name} is done", { name: x.name }) : `${x.name}: ${x.error ? terr(x.error) : t("Stopped")}`;
+    say(text, x.state !== "done");
+    away(`${x.run} ${x.state}`);
+  }), [say, away]);
   const receivers = (scope: Scope) => { const x = tabs.find((y) => y.id === current); return x ? targets(tabs, panes, x, scope).length : 0; };
   // What ends while its panel is closed is told, once for all that ran together,
   // and only in the window that has the terminal.
   const mine = (term: string) => Object.values(live.current.panes).some((p) => p.run === term);
-  const over = (panel: Dock, one: string, many: (n: number) => string) => (n: number, bad: number) =>
-    say(bad ? (n === 1 ? t("{what} did not finish", { what: one }) : t("{what}: {bad} of {n} did not finish", { what: one, bad, n })) : n === 1 ? t("{name} is done", { name: one }) : many(n), bad > 0, { label: t("Show"), run: () => setDock(panel) });
+  const over = (panel: Dock, one: string, many: (n: number) => string) => (n: number, bad: number, inSight: boolean) => {
+    const text = bad ? (n === 1 ? t("{what} did not finish", { what: one }) : t("{what}: {bad} of {n} did not finish", { what: one, bad, n })) : n === 1 ? t("{name} is done", { name: one }) : many(n);
+    if (!inSight) say(text, bad > 0, { label: t("Show"), run: () => setDock(panel) });
+    away(text);
+  };
   useEnded(reads, mine, configs, over("configs", t("Reading the configuration"), (n) => t("{n} configurations were read", { n })));
   useEnded(changes, mine, configs, over("configs", t("Sending the configuration"), (n) => t("The configuration was sent to {n} devices", { n })));
   useEnded(runs, mine, scripts, over("scripts", t("The script"), (n) => t("{n} scripts are done", { n })), told.current);
@@ -677,22 +691,34 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
 
   const exportFolder = (id: string) => api.export(id).then((p) => p && say(`${t("Sessions exported")}: ${p}`), fail);
 
+  const moving = useRef({ on: new Set<string>(), n: 0 });
   // Tells how a transfer ended when its panel is not in sight.
   useEffect(() => Events.On("transfer", (e) => {
     const x = e.data as Transfer, l = live.current, p = Object.values(l.panes).find((y) => y.files === x.term), { pane } = active();
+    if (p) {
+      // Many files are told of together, when the last one is over.
+      const m = moving.current;
+      if (x.state === "waiting" || x.state === "running") m.on.add(x.id);
+      else if (m.on.delete(x.id) && x.state !== "cancelled") m.n++;
+      if (!m.on.size && m.n) {
+        away(`${x.id} ${x.state}`);
+        moving.current = { on: new Set(), n: 0 };
+      }
+    }
     if (!p || (l.files && pane === p) || (x.state !== "done" && x.state !== "failed")) return;
     say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed", { label: t("Show files"), run: () => { show(p.id); setDock("files"); } });
-  }), [say]);
+  }), [say, away]);
 
   // Files through the terminal itself.
   const moves = useMoves(useCallback((x: Move) => {
     const p = Object.values(live.current.panes).find((y) => y.run === x.term), all = x.saved ?? [], got = all.slice(0, 5).map(showHidden).join(", ") + (all.length > 5 ? ` … (${all.length})` : "");
     if (!p) return;
+    if (x.state === "done" || x.state === "failed") away(`${p.id} ${x.name} ${x.state}`);
     const kept = !x.up && got ? t("Saved in {folder}: {names}", { folder: x.folder, names: got }) : "";
     if (x.state === "done" && x.error) return say(`${p.title}: ${showHidden(x.name)}: ${terr(x.error)}`);
     if (x.state === "done") return say(x.up ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : kept || t("No files came"));
     say(`${p.title}: ${x.state === "stopped" ? t("The transfer was stopped") : terr(x.error)}${kept ? `. ${kept}` : ""}`, x.state === "failed");
-  }, [say]));
+  }, [say, away]));
   const patchPane = (id: string, x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
   const answerOffer = (p: Pane, yes: boolean) => {
     if (!yes) { patchPane(p.id, { offer: "" }); p.term.focus(); return void api.refuseMove(p.run).catch(fail); }
@@ -1022,7 +1048,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${status(pane)}`} />{stateText[status(pane)]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{renewal && ["available", "fetching", "ready"].includes(renewal.state) && <button className="sign" onClick={() => run("update")}>{renewal.state === "ready" ? t("Restart to update") : renewal.state === "fetching" ? t("Fetching {percent} %", { percent: renewal.percent }) : t("Version {version} is out", { version: renewal.version })}</button>}{renewal?.state === "idle" && renewal.error && <button className="sign" onClick={() => run("update")}>{t("The update failed")}</button>}{prefs.updates === "ask" && renewal?.state === "idle" && !renewal.error && <button className="sign" onClick={() => run("update")}>{t("Updates?")}</button>}{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>{charsetName(pane?.charset)} · xterm</span>}</footer>
       <div className="hear" role="status">{spoken}</div>
-      <Toasts list={toasts} busy={busy} close={unsay} gone={focusTerm} />
+      <Toasts list={toasts} busy={busy || !here} close={unsay} gone={focusTerm} />
       <CarryLayer />
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
       {dialog?.k === "session" && <SessionDialog initial={dialog.v} from={dialog.from} page={dialog.page} connect={(s) => openItems([s])} folders={tree.folders} onClose={() => setDialog(null)} />}

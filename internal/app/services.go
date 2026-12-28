@@ -33,7 +33,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // Core wires the components together. It has no dependency on a window.
 type Core struct {
@@ -459,6 +459,7 @@ type Preferences struct {
 
 	Bell         string `json:"bell"`     // off, mark, sound
 	Activity     bool   `json:"activity"` // mark hidden tabs with new output
+	Notices      bool   `json:"notices"`  // on the icon, when another program is used
 	ScrollSpeed  int    `json:"scrollSpeed"`
 	Separators   string `json:"separators"` // end a word at a double click
 	Reuse        bool   `json:"reuse"`      // show a session that is already open
@@ -478,7 +479,7 @@ type Preferences struct {
 
 func defaults() Preferences {
 	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
-		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
+		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 			{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},

@@ -24,7 +24,11 @@ type NetService struct {
 	c    *Core
 	emit func(NetEvent)
 
+	asks   *nettools.Registries
+	making sync.Mutex // the list of makers is fetched once at a time
+
 	mu     sync.Mutex
+	makers *nettools.Makers
 	live   map[string]netRun
 	closed bool
 }
@@ -57,7 +61,7 @@ type NetEvent struct {
 }
 
 func NewNetService(c *Core) *NetService {
-	return &NetService{c: c, live: map[string]netRun{}, emit: func(e NetEvent) {
+	return &NetService{c: c, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("net", e)
 		}
@@ -230,4 +234,41 @@ func (s *NetService) Lookup(ctx context.Context, name, kind, server, through str
 
 func (s *NetService) Subnet(text string, split int) (*nettools.Subnet, error) {
 	return nettools.Calculate(text, split)
+}
+
+// list is made late, as the folder is not known from the start.
+func (s *NetService) list() *nettools.Makers {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.makers == nil {
+		s.makers = nettools.NewMakers(s.c.Dir)
+	}
+	return s.makers
+}
+
+// Owner tells who an address, an AS number or a MAC address belongs to. A public
+// address or number is sent to the internet registry that has it.
+func (s *NetService) Owner(ctx context.Context, text string) (*nettools.Owner, error) {
+	if s.c.Locked() {
+		return nil, errLocked
+	}
+	return s.asks.Owner(ctx, text, s.list())
+}
+
+// Makers is the day the list of makers was fetched, or "".
+func (s *NetService) Makers() string { return s.list().Fetched() }
+
+// FetchMakers gets the list of makers from IEEE. Nothing is sent but the request.
+func (s *NetService) FetchMakers(ctx context.Context) (string, error) {
+	if s.c.Locked() {
+		return "", errLocked
+	}
+	if !s.making.TryLock() {
+		return "", errors.New("the list is being fetched already")
+	}
+	defer s.making.Unlock()
+	if err := s.list().Fetch(ctx); err != nil {
+		return "", err
+	}
+	return s.list().Fetched(), nil
 }

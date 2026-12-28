@@ -76,6 +76,10 @@
 - [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
 - [x] Port check and DNS lookup through the SSH connection of a terminal
 - [x] Ping and traceroute on the server of a terminal
+- [x] Who an IP address, an AS number or a MAC address belongs to
+- [ ] Fetch the real list of makers from GeekTerm
+- [x] The icon shows that something happened while another program is used
+- [ ] Try the icon on Windows and Linux
 - [x] Character sets other than UTF-8
 - [ ] Try the network tools by hand on Windows
 - [x] Updates: choice, signed description, exchange and restart

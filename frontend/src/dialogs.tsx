@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template } from "./api";
 import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
-import { t } from "./i18n";
+import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
 import { folderPaths, parseQuick, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
@@ -589,7 +589,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
   const no = () => reply(false);
   if (q.kind === "auth") return (
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
-      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text}</p>}
+      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{terr(q.text)}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
       {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
     </Modal>

@@ -25,7 +25,7 @@
 | `internal/tftp` | The TFTP server |
 | `internal/update` | Finds new versions, checks their signature and fetches them; Wails exchanges the program |
 | `internal/report` | Bug reports: to the receiver in `relay` (JavaScript, for Cloudflare Workers) or to a form in the browser |
-| `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets. The port check and DNS can use the SSH connection of a terminal, and ping and traceroute can run on its server |
+| `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets, and who an address belongs to (RDAP, and the list of IEEE for MAC addresses). The port check and DNS can use the SSH connection of a terminal, and ping and traceroute can run on its server |
 | `internal/charset` | Character sets other than UTF-8, between the connection and the terminal |
 | `internal/inventory` | Reads devices from NetBox and LibreNMS |
 | `internal/transfer` | Import from OpenSSH, PuTTY, CSV, GeekTerm files, and settings with typed values as XML or `.ini` files (`typed.go`); export |

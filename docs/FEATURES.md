@@ -78,7 +78,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Custom text on connect, disconnect and each line | Done |  | 2 |
 | Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
 |  | Quick Connect | Done |  | 1 |
-|  | Connect bar with autocomplete | Done | Quick Connect offers saved sessions while typing | 1 |
+|  | Connect bar with autocomplete | Done | Quick Connect offers saved sessions while typing, and understands a pasted `ssh` command with a port and user name | 1 |
 |  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
 |  | Inherited folder settings | Done |  | 1 |
 |  | Edit several sessions at once | Done | What weakens security is changed for one session at a time | 2 |
@@ -133,7 +133,7 @@ Sessions from the equipment in NetBox and LibreNMS, which are only read: done, t
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
-Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs.
+Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.
 
 ## Also planned
 

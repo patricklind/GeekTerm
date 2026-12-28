@@ -223,6 +223,13 @@ export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 1
 // ---- quick connect ----
 export interface Quick { user: string; host: string; port: number }
 export function parseQuick(s: string): Quick | null {
+  // A command as it is written in a shell, with the two options that say where to.
+  const c = /^ssh\s+(?:-p\s*(\d+)\s+)?(?:-l\s*(\S+)\s+)?([^\s-]\S*)(?:\s+-p\s*(\d+))?$/.exec(s.trim());
+  if (c) {
+    const q = parseQuick(c[3]), port = Number(c[1] ?? c[4] ?? q?.port);
+    return !q || port > 65535 || ((c[1] ?? c[4]) && port < 1) ? null : { ...q, user: c[2] ?? q.user, port };
+  }
+  if (/\s/.test(s.trim())) return null;
   s = s.trim().replace(/^ssh:\/\//, "").replace(/\/$/, "");
   const at = s.lastIndexOf("@");
   const user = at >= 0 ? s.slice(0, at) : "";

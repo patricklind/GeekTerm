@@ -37,6 +37,8 @@ export interface Hooks {
   waiting(on: boolean, next?: Retry): void;
   /** Something happened while the terminal was out of sight. */
   mark(what: Mark): void;
+  /** A connection ended that nobody here has ended. */
+  lost(): void;
   /** Names the connected terminal, for scripts. */
   term(id: string): void;
   /** The other end has started to send files, or waits for some. */
@@ -397,6 +399,7 @@ export class Term {
     const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < this.prefs.retries;
     if (!again) this.tries = 0;
     if (this.up > 0 && (error || retry)) this.mark("lost");
+    if (this.up > 0) this.hooks.lost();
     this.stream = null;
     st?.close();
     this.set("closed");

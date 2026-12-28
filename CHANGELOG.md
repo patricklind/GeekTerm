@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- See who an IP address, an AS number or a MAC address belongs to, under Terminal > Network Tools > Owner. Public addresses are looked up at the internet registry that has them, when you press the button. Private and other special addresses are explained without asking anybody.
+- For MAC addresses GeekTerm shows the maker, from the public list of IEEE. The list is fetched when you ask for it, and the lookup then stays on this computer. Addresses that routers share, such as VRRP and HSRP, and random ones are recognised without it.
+- The icon of GeekTerm shows when something happened while you worked in another program: a connection that ended or waits for you, or a script, transfer or scheduled reading that is done. On a Mac the icon gets a number, on Windows and Linux the button on the taskbar flashes. What happened is not written there. It can be turned off under Settings > Terminal.
+- Messages in GeekTerm wait for you, instead of disappearing while you are in another program.
+- Quick Connect understands a pasted command such as `ssh -p 2222 admin@switch`. Before, it became a part of the user name.
+
 ## 0.5.0
 
 - First steps when GeekTerm is new: where the data is, encryption, several computers, language and colours, and a way to your first session. All of it can be skipped, and Help > First Steps shows it again.

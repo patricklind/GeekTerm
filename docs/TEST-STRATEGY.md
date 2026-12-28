@@ -69,6 +69,9 @@
 | Manual | A copy of the real application on macOS fetched a newer one from a local server, was exchanged and started again, with an intact signature | 2026-12-27 |
 | Integration | Network tools: subnets, masks and parts, port lists, open and closed ports, DNS answers from a small server in the test, ping and traceroute to this computer with the real programs, stopping, the lock | `internal/nettools`, `internal/app/nettools_test.go`; also run on Windows by GitHub Actions |
 | Manual | All five network tools by a script inside the real app on macOS | 2026-12-27 |
+| Integration | Who an address belongs to: answers, redirects, refusals and too long ones from a server in the test, special addresses, MAC addresses in all ways of writing, small lists of makers | `internal/nettools/owner_test.go` |
+| Manual | A real address looked up at its registry from the real app on macOS. The real list of makers was not fetched | 2026-12-28 |
+| Manual | The icon in the real app on macOS: a login that waits and a server that is stopped while another program is in front give a number, and it goes when the app is opened. The number was read back from the system, not seen in the Dock. Not tried on Windows or Linux | 2026-12-28 |
 | Integration | Ports and DNS through SSH, against OpenSSH in containers with a server that only the first one can reach; character sets in both directions, in pieces and with random data; flow control on a simulated line, with a pause that the other end asks for | `internal/nettools/through_test.go`, `internal/app/nettools_through_test.go`, `internal/charset`, `internal/connection/flow_unix_test.go` |
 | Manual | Ports and DNS through SSH and CP865 by a script inside the real app on macOS, against the same containers | 2026-12-27 |
 | Interface | Files through the terminal, the TFTP window, colours per session, command folders | The real page in a browser with a simulated core, 2026-12-27 |

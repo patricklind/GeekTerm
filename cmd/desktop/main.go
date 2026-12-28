@@ -103,6 +103,8 @@ func main() {
 	d.update = app.NewUpdateService(core, d.app.Updater, d.renew)
 	d.app.RegisterService(application.NewService(d.update))
 	d.app.RegisterService(application.NewService(app.NewReportService(core)))
+	d.attention = &attention{d: d}
+	d.app.RegisterService(application.NewService(app.NewNoticeService(core, d.attention)))
 	d.app.RegisterService(application.NewService(app.NewKeyService(core)))
 	d.app.RegisterService(application.NewService(app.NewScriptService(core)))
 	d.app.RegisterService(application.NewService(app.NewInventoryService(core)))
@@ -174,6 +176,7 @@ type desktop struct {
 	tftp      *app.TftpService
 	net       *app.NetService
 	update    *app.UpdateService
+	attention *attention
 	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
@@ -234,7 +237,10 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
 	})
 	d.used(w.ID())
-	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { d.used(w.ID()) })
+	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+		d.used(w.ID())
+		d.attention.seen()
+	})
 	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		// The file panel names its terminal; elsewhere nothing happens.
 		if to, paths := e.Context().DropTargetDetails(), e.Context().DroppedFiles(); to != nil && len(paths) > 0 {

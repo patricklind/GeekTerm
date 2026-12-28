@@ -936,7 +936,7 @@ func (a *auth) password() (string, error) {
 	a.refused()
 	text := "Password"
 	if a.pwUsed {
-		text = "The password was rejected. Password"
+		text = "The password was rejected."
 	}
 	a.pwUsed = true
 	return a.typedPassword(text)

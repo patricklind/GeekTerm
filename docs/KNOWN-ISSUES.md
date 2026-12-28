@@ -77,6 +77,8 @@
 - A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.
+- There are no messages in the notification centre. macOS refuses them from a program that Apple has not signed for, so the icon shows a number instead.
+- The number on the icon does not come while GeekTerm is the program in front, also when the computer is locked.
 - Screen readers are not told how many rows the session list has.
 - SSH has no compression, GSSAPI, FIDO2 or smart card support.
 - Serial lines have not been tried with real hardware. The library has no flow control, so GeekTerm sets RTS/CTS and XON/XOFF itself, through the port that the library has opened; a new version of the library must be checked for that (a test does).
