@@ -438,3 +438,17 @@ func TestLogsStartedTogether(t *testing.T) {
 		t.Errorf("%d files for 50 sessions", len(l))
 	}
 }
+
+func TestFixedColumns(t *testing.T) {
+	e, s := setup(t, 1)
+	s[0].Settings.Columns = new(132)
+	if err := e.Sessions.Save(t.Context(), s[0]); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := e.start(s[0].ID)
+	defer c.cancel()
+	c.until(t, "look", func(e event) bool { return e.Type == "look" && e.Columns == 132 })
+	c.until(t, "connected", connected)
+	c.typed("size\r")
+	c.until(t, "size", func(event) bool { return strings.Contains(c.screen.String(), "132x24") })
+}

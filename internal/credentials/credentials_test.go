@@ -117,3 +117,11 @@ func TestProfiles(t *testing.T) {
 		t.Fatal("orphaned keychain entry")
 	}
 }
+
+func TestTooLongForTheKeychain(t *testing.T) {
+	keyring.MockInitWithError(keyring.ErrSetDataTooBig)
+	defer keyring.MockInit()
+	if _, err := (Keychain{}).Store("x"); err == nil || !strings.Contains(err.Error(), "too long") || strings.Contains(err.Error(), "Set") {
+		t.Error(err)
+	}
+}

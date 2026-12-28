@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 115 functions, 58 are done, 35 partly and 22 not started.
+Of 115 functions, 60 are done, 34 partly and 21 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -31,7 +31,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Screen readers: VoiceOver and Narrator
 - [ ] 💻 In the real window: find, copy, column selection, paste question, context menus, files dropped from Finder and Explorer, changed host key
 - [ ] 💻 Run vttest, and correct what it finds
-- [ ] 💻 A test of its own for agent forwarding, and of RSA and ECDSA keys with OpenSSH
 
 ## 3. Missing functions that matter most to network engineers
 
@@ -52,7 +51,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 VT320, ANSI, SCO ANSI, TVI and Wyse
 - [ ] 💻 National replacement sets, and ISO 2022
-- [ ] 💻 80 and 132 columns, and a fixed number of columns
 - [ ] 💻 Characters of double width and height, and text from right to left
 - [ ] 💻 Keys that start another program
 - [ ] 💻 A picture of the keyboard for choosing keys, keymap files, and other Xterm keyboards
@@ -73,7 +71,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Drag files out of the file panel
 - [ ] 💻 Compare local and remote files
 - [ ] 💻 Go on with a transfer after GeekTerm has been restarted
-- [ ] 💻 Replace a file on a server without a moment where it is incomplete
+- [ ] 💻 Remove the unfinished file when an upload that lost its connection is never gone on with
 - [ ] 💻 Several files at a time with SCP
 - [ ] 💻 FTP, FTPS, WebDAV and S3
 
@@ -83,7 +81,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Pick from a list in HashiCorp Vault
 - [ ] 💻 More password managers, and a documented way to add one
 - [ ] 💻 Windows Hello and Touch ID for the lock
-- [ ] 💻 Refuse passwords that are too long for Windows Credential Manager with a clear message
 - [ ] 💻 Add keys to the agent when GeekTerm starts
 - [ ] 💻 Extensions, with limits on what they may do
 - [ ] 💻 AI help that is off by default, asks before anything is sent, and never runs a command by itself

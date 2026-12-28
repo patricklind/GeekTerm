@@ -184,6 +184,8 @@ type event struct {
 	Keys []sessions.Key `json:"keys,omitempty"`
 	// Charset is what the other end writes in, "" for UTF-8.
 	Charset string `json:"charset,omitempty"`
+	// Columns is a fixed width, 0 to follow the window.
+	Columns int `json:"columns,omitempty"`
 }
 
 type term struct {
@@ -715,8 +717,11 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	if t.codec == nil {
 		set = "" // a local shell
 	}
-	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps, Charset: set})
+	t.send(event{Type: "look", Text: t.eff.Scheme, Kind: t.eff.DeviceKind, Keys: t.eff.Maps, Charset: set, Columns: t.eff.Columns})
 	t.mu.Lock()
+	if t.eff.Columns > 0 {
+		t.cols = t.eff.Columns // the window follows when it has heard of it
+	}
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
 	c, err := t.dial(ctx, s)

@@ -46,7 +46,7 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 .dot.connecting { animation: pulse 1s ease-in-out 5; } .tab .dot.connected { animation: ring .6s ease-out; }
 .panes { flex: 1; position: relative; min-height: 0; overflow: hidden; background: var(--term); }
 .pane { background: var(--term); position: absolute; padding: 6px 2px 2px 8px; } .pane[hidden] { display: block; visibility: hidden; pointer-events: none; } .pane.many { padding-top: 32px; }
-.xthost, .xt { width: 100%; height: 100%; } .xt .xterm-viewport, .xt .xterm-scrollable-element { background-color: transparent !important; }
+.xthost, .xt { width: 100%; height: 100%; } .xt.wide { overflow-x: auto; overflow-y: hidden; } .xt .xterm-viewport, .xt .xterm-scrollable-element { background-color: transparent !important; }
 .pane.joining::before { content: ""; position: absolute; top: 0; left: 0; width: 30%; height: 2px; background: var(--warn); animation: pass 1.2s ease-in-out 4 both; }
 .waiting { animation: drop var(--in) var(--out); position: absolute; top: 12px; right: 18px; z-index: 4; }
 .divider { position: absolute; z-index: 3; touch-action: none; } .divider.row { width: 7px; margin-left: -4px; cursor: col-resize; background: linear-gradient(var(--edge), var(--edge)) center/1px 100% no-repeat; height: 100%; } .divider.col { height: 7px; margin-top: -4px; cursor: row-resize; background: linear-gradient(var(--edge), var(--edge)) center/100% 1px no-repeat; }

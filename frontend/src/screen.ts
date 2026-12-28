@@ -108,3 +108,26 @@ export function* screenOf(x: Terminal, modes: Modes, part = 256 * 1024, most = 4
   }
   if (out) yield out;
 }
+
+/**
+ * Tells when the equipment changes between 80 and 132 columns; 0 follows the
+ * window again. It must say first that it wants to, as many programs send the
+ * code for 80 columns out of habit.
+ */
+export function columnsOf(x: Terminal, to: (cols: number) => void) {
+  let may = false;
+  const change = (cols: number) => (p: (number | number[])[]) => {
+    if (p.includes(40)) { may = cols === 132; if (!may) to(0); }
+    if (p.includes(3) && may) {
+      to(cols);
+      // It counts on an empty screen. The history stays.
+      const h = (x as unknown as { _core: { _inputHandler: { eraseInDisplay(p: { params: number[] }): void; cursorPosition(p: { params: number[]; length: number }): void } } })._core._inputHandler;
+      h.eraseInDisplay({ params: [2] });
+      h.cursorPosition({ params: [1, 1], length: 2 });
+    }
+    return false; // the rest of the code is for xterm.js
+  };
+  x.parser.registerCsiHandler({ prefix: "?", final: "h" }, change(132));
+  x.parser.registerCsiHandler({ prefix: "?", final: "l" }, change(80));
+  x.parser.registerEscHandler({ final: "c" }, () => { may = false; to(0); return false; });
+}

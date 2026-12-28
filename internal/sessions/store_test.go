@@ -364,6 +364,7 @@ func TestEditSeveral(t *testing.T) {
 		t.Errorf("a setting that was not chosen was changed: %+v", s)
 	}
 	for name, c := range map[string]Change{
+		"columns":   {IDs: ids, Keys: []string{"columns"}, Settings: Settings{Columns: new(5)}},
 		"legacy":    {IDs: ids, Keys: []string{"legacyAlgorithms"}, Settings: Settings{LegacyAlgorithms: true}},
 		"command":   {IDs: ids, Keys: []string{"remoteCommand"}},
 		"agent":     {IDs: ids, Keys: []string{"agentForwarding"}, Settings: Settings{AgentForwarding: &on}},

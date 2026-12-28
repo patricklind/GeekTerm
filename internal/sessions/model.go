@@ -100,6 +100,8 @@ type Settings struct {
 	// Charset is what the equipment writes in, "" for UTF-8; see the package
 	// charset.
 	Charset *string `json:"charset,omitempty"`
+	// Columns is the width of the terminal, 0 to follow the window.
+	Columns *int `json:"columns,omitempty"`
 
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
@@ -186,6 +188,7 @@ type Effective struct {
 	Maps              []Key             `json:"maps"`
 	Scheme            string            `json:"scheme"`
 	Charset           string            `json:"charset"`
+	Columns           int               `json:"columns"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -244,6 +247,7 @@ func resolve(layers []layer) Effective {
 		}
 	}
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
+	pick(&e.Columns, e.Origin, "columns", layers, func(s *Settings) *int { return s.Columns })
 	pick(&e.Charset, e.Origin, "charset", layers, func(s *Settings) *string { return s.Charset })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
@@ -361,6 +365,9 @@ func (s *Settings) validate() error {
 	if s.Scheme != nil && !schemeName.MatchString(*s.Scheme) {
 		return errors.New("unknown colours")
 	}
+	if s.Columns != nil && *s.Columns != 0 && (*s.Columns < 20 || *s.Columns > 500) {
+		return errors.New("the number of columns must be 20 to 500, or 0 to follow the window")
+	}
 	if s.Charset != nil && !charset.Known(*s.Charset) {
 		return errors.New("unknown character set")
 	}
@@ -417,7 +424,7 @@ func (s *Settings) validate() error {
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
-		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset}
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset, Columns: s.Columns}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

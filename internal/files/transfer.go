@@ -52,9 +52,11 @@ type job struct {
 type rest struct {
 	list   []item
 	listed bool
-	at     int   // in list
-	got    int64 // of that one
-	ours   bool  // the file on the server was made by us
+	at     int    // in list
+	got    int64  // of that one
+	ours   bool   // the file on the server was made by us
+	beside string // what is written before it takes the place of the file
+	direct bool   // that cannot be done, so the file itself is written
 
 	mu   sync.Mutex // for what follows, and held in list
 	half string     // the local file that holds this much
@@ -819,7 +821,7 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 			if err := m.put(j, c, x, replace); err != nil {
 				return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
 			}
-			r.ours, r.got = false, 0
+			r.ours, r.got, r.beside, r.direct = false, 0, "", false
 			if !x.dir {
 				m.update(j, false, func(t *Transfer) { t.Files++ })
 			}
@@ -834,11 +836,109 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 	return err
 }
 
-// put sends one file. After a lost connection the next call goes on from what
-// the server has.
+// put sends one file. One that is there keeps its content until all of the new
+// one has arrived, if the server can do that.
 func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	r := j.rest
-	was, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(x.to) })
+	if x.dir || !replace || r.direct {
+		return m.write(j, c, x, x.to, replace)
+	}
+	if r.beside != "" { // from before the connection was lost
+		_, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Lstat(r.beside) })
+		if errors.Is(err, fs.ErrNotExist) {
+			m.update(j, false, func(t *Transfer) { t.Done -= r.got })
+			r.beside, r.got, r.ours = "", 0, false
+		} else if err != nil {
+			return err
+		}
+	}
+	if r.beside == "" && !r.ours { // ours is a new file that was begun
+		name, err := m.beside(j, c, x.to)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			return m.write(j, c, x, x.to, replace)
+		}
+		r.beside, r.ours = name, true
+	} else if r.beside == "" {
+		return m.write(j, c, x, x.to, replace)
+	}
+	remove := func() {
+		_, _ = wait(context.Background(), m.limit(), func() (none, error) { return none{}, c.Remove(r.beside) })
+		r.beside, r.got, r.ours = "", 0, false
+	}
+	err := m.write(j, c, x, r.beside, true)
+	if err == nil {
+		_, err = wait(j.ctx, m.limit(), func() (none, error) {
+			was, err := c.Stat(x.to) // again, as somebody may have changed it
+			if err == nil {
+				err = c.Chmod(r.beside, was.Mode())
+			} else if errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, c.PosixRename(r.beside, x.to)
+		})
+		if err != nil && j.ctx.Err() == nil && !r.stopped(j, err) {
+			// Such as a file that is mounted by itself. It can still be written.
+			remove()
+			r.direct = true
+			m.update(j, false, func(t *Transfer) { t.Done -= x.size })
+			return m.write(j, c, x, x.to, replace)
+		}
+	}
+	if err != nil && !r.stopped(j, err) {
+		remove()
+	}
+	return err
+}
+
+// beside makes an empty file next to one that is to be replaced. It is ""
+// when the new one could not take over all that the old one is: a link, a file
+// that others own, or one that may not be written.
+func (m *Manager) beside(j *job, c *sftp.Client, to string) (string, error) {
+	if _, ok := c.HasExtension("posix-rename@openssh.com"); !ok {
+		return "", nil
+	}
+	name, err := wait(j.ctx, m.limit(), func() (string, error) {
+		was, err := c.Lstat(to)
+		if err != nil || !was.Mode().IsRegular() {
+			return "", nil
+		}
+		f, err := c.OpenFile(to, os.O_WRONLY)
+		if err != nil {
+			return "", nil // the caller finds the same, and tells
+		}
+		f.Close()
+		name := path.Join(path.Dir(to), ".geekterm-"+newID())
+		if f, err = c.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil {
+			return "", nil
+		}
+		f.Close()
+		// Nobody else may read it before it has the rights of the old one.
+		err = c.Chmod(name, 0o600)
+		is, bad := c.Lstat(name)
+		if err == nil && bad == nil {
+			a, _ := was.Sys().(*sftp.FileStat)
+			b, _ := is.Sys().(*sftp.FileStat)
+			if a != nil && b != nil && a.UID == b.UID && (a.GID == b.GID || c.Chown(name, int(a.UID), int(a.GID)) == nil) {
+				return name, nil
+			}
+		}
+		_ = c.Remove(name)
+		return "", nil
+	})
+	return name, err
+}
+
+// write sends one file to a name. After a lost connection the next call goes
+// on from what the server has.
+func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool) error {
+	r := j.rest
+	was, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Stat(to) })
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -846,7 +946,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if err == nil && was.IsDir() {
 			return nil
 		}
-		_, err = wait(j.ctx, m.limit(), func() (none, error) { return none{}, c.Mkdir(x.to) })
+		_, err = wait(j.ctx, m.limit(), func() (none, error) { return none{}, c.Mkdir(to) })
 		return err
 	}
 	isNew := err != nil
@@ -870,7 +970,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if n == 0 {
 			n = was.Size() // nobody knows how much of it arrived
 		}
-		fits = m.same(j, c, src, x.to, n, from == 0)
+		fits = m.same(j, c, src, to, n, from == 0)
 	}
 	if err := j.ctx.Err(); err != nil {
 		return err
@@ -894,7 +994,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if from == 0 {
 			how |= os.O_TRUNC
 		}
-		f, err := c.OpenFile(x.to, how)
+		f, err := c.OpenFile(to, how)
 		if err == nil {
 			_, err = f.Seek(from, io.SeekStart)
 		}
@@ -922,7 +1022,7 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	_, end := wait(context.Background(), m.limit(), func() (none, error) {
 		end := dst.Close()
 		if drop {
-			_ = c.Remove(x.to)
+			_ = c.Remove(to)
 		}
 		return none{}, end
 	})

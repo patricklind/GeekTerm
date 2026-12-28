@@ -5,6 +5,9 @@
 - Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.
 - The title of a window says what it shows, also in the menu for choosing a window.
 - Quick Connect offers your saved sessions while you type, and those used last before you do. Choose one with the arrow keys.
+- A fixed number of columns for a session or a folder, such as 80 or 132. If the pane is narrower, it scrolls sideways and follows the cursor. Equipment that asks to may switch between 80 and 132 by itself.
+- A file that is replaced over SFTP keeps its old content until all of the new one has arrived, so a lost connection leaves no half file. It keeps its rights and owner. Where the server cannot do this, the file is written directly as before.
+- A password that is too long for the password store of the computer gives a clear message.
 
 ## 0.4.1
 

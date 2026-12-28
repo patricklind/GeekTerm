@@ -164,8 +164,9 @@ function DeviceSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effect
 function LookSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
   const name = (id?: string) => { const x = id && allSchemes().find((y) => y.id === id); return x ? schemeName(x) : t("As in Settings"); };
   const group = (dark: boolean) => allSchemes().filter((x) => x.id && x.dark === dark).map((x) => <option key={x.id} value={x.id}>{schemeName(x)}</option>);
-  return <Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
-    <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>;
+  return <><Row k="scheme" label={t("Colours")} hint={t("Makes it easy to see which equipment you are on. Used from the next time it connects.")}><select value={s.scheme ?? "$inherit"} onChange={(e) => set({ scheme: e.target.value === "$inherit" ? undefined : e.target.value })}>
+    <option value="$inherit">{inheritedText(inh, "scheme", name(inh?.scheme))}</option><option value="">{t("As in Settings")}</option><optgroup label={t("Dark")}>{group(true)}</optgroup><optgroup label={t("Light")}>{group(false)}</optgroup></select></Row>
+    <Row k="columns" label={t("Columns")} hint={t("A fixed width, such as 80 or 132, for equipment that needs it. 0 follows the window. Used from the next time it connects.")}><input type="number" min={0} max={500} value={s.columns ?? ""} placeholder={inh?.columns ? inheritedText(inh, "columns") : t("As the window")} onChange={(e) => set({ columns: num(e.target.value) })} /></Row></>;
 }
 
 function InputSettings({ s, set, inh, idle = true }: { idle?: boolean; s: Settings; set: Setter; inh: Effective | null }) {
@@ -294,7 +295,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
@@ -373,7 +374,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "key", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
-      <Fold name={t("Colours")} s={initial.settings} keys={["scheme"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Appearance")} s={initial.settings} keys={["scheme", "columns"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Own keys")} s={initial.settings} keys={["maps"]}><KeySettings s={f.settings} set={set} inh={inh} /></Fold>
@@ -404,7 +405,7 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
         <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
         <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
         <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>
-        <Fold name={t("Colours")}><LookSettings s={s} set={set} inh={MIXED} /></Fold>
+        <Fold name={t("Appearance")}><LookSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Equipment")}><DeviceSettings s={s} set={set} inh={MIXED} /></Fold>
         <Fold name={t("Pasting and anti-idle")}><InputSettings s={s} set={set} inh={MIXED} /></Fold>
       </Several.Provider>
