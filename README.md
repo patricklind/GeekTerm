@@ -4,6 +4,8 @@ An open source, fully local terminal and session manager for network engineers.
 
 **Status: early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
 
+![Two terminals below each other in one tab, with the session list on the left](docs/pictures/terminals.png)
+
 ## Download
 
 **[Download the newest version](https://github.com/patricklind/GeekTerm/releases/latest)** and choose the file for your computer in the table there:
@@ -47,6 +49,18 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - A lock that hides everything until your password is typed
 
 It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it, and sends a [bug report](docs/BUG-REPORTS.md) only when you write one. The interface is drawn by the operating system's web view, from files inside the application.
+
+## Pictures
+
+The equipment, names and addresses in the pictures are made up.
+
+| Files beside the terminal | What changed in a configuration |
+|---|---|
+| ![The file panel with a download that is running](docs/pictures/files.png) | ![Two versions of a configuration compared, with added and removed lines](docs/pictures/configurations.png) |
+
+| Network tools, here in the light theme |
+|---|
+| ![A check of four ports beside the terminal](docs/pictures/network-tools.png) |
 
 ## Command line
 
