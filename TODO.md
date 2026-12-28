@@ -76,7 +76,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Drag files out of the file panel
 - [ ] 💻 Compare local and remote files
 - [ ] 💻 Go on with a transfer after GeekTerm has been restarted
-- [ ] 💻 Remove the unfinished file when an upload that lost its connection is never gone on with
 - [ ] 💻 FTP, FTPS, WebDAV and S3
 
 ## 7. Automation and passwords

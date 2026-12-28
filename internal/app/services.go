@@ -33,7 +33,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.8.0"
+const Version = "0.8.1"
+
+// leftoverSetting holds what uploads that were given up have left on servers.
+// It stays on this computer, as the local files do.
+const leftoverSetting = "upload-leftovers"
 
 // Core wires the components together. It has no dependency on a window.
 type Core struct {
@@ -119,6 +123,13 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 			a.Event.Emit("transfer", t)
 		}
 	}}
+	if v, err := db.Setting(ctx, leftoverSetting); err == nil && v != "" {
+		_ = json.Unmarshal([]byte(v), &c.Files.Left)
+	}
+	c.Files.Keep = func(l []files.Leftover) {
+		b, _ := json.Marshal(l)
+		_ = db.SetSetting(context.Background(), leftoverSetting, string(b))
+	}
 	c.Engine.Ended = c.Files.End
 	c.Engine.Locked = c.Locked
 	c.Engine.Proxy = c.Proxy

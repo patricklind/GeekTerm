@@ -55,13 +55,18 @@ type Manager struct {
 	// Place names what a terminal is connected to, so that a transfer can go on
 	// in a new terminal. It is "" when nobody knows.
 	Place func(term string) string
+	// Left is what uploads that were given up have left on servers. It is set
+	// before the first use. Keep saves it, for the next time the program runs.
+	Left []Leftover
+	Keep func([]Leftover)
 
-	mu    sync.Mutex
-	open  map[string]*channel
-	jobs  []*job
-	picks map[string][]string
-	lines map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
-	now   map[string]string        // the terminal that shows the transfers of a place
+	mu     sync.Mutex
+	open   map[string]*channel
+	jobs   []*job
+	picks  map[string][]string
+	lines  map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
+	now    map[string]string        // the terminal that shows the transfers of a place
+	sweeps map[string]*sync.RWMutex // see sweep
 }
 
 type channel struct {
@@ -119,6 +124,7 @@ func (m *Manager) channel(term string) (*channel, error) {
 		m.open[term] = ch
 	}
 	m.mu.Unlock()
+	first := false
 	ch.once.Do(func() {
 		var sess *ssh.Session
 		ch.c, ch.err = wait(context.Background(), m.limit(), func() (*sftp.Client, error) {
@@ -133,6 +139,7 @@ func (m *Manager) channel(term string) (*channel, error) {
 		})
 		if ch.err == nil {
 			go func() { ch.c.Wait(); m.drop(term, ch) }()
+			first = true
 			return
 		}
 		m.drop(term, ch) // the next attempt starts over
@@ -145,6 +152,11 @@ func (m *Manager) channel(term string) (*channel, error) {
 			ch.err = fmt.Errorf("the server does not offer file transfer (SFTP): %w", ch.err)
 		}
 	})
+	if first {
+		ctx, cancel := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		defer cancel()
+		m.tidy(ctx, term, ch.c)
+	}
 	return ch, ch.err
 }
 
@@ -211,11 +223,12 @@ func (m *Manager) End(term string) {
 		return out(j)
 	})
 	m.mu.Unlock()
-	forget(old)
+	m.forget(old)
 }
 
 // Close stops everything. Nothing can go on after the program ends, so the
-// beginnings of files are removed.
+// beginnings of files are removed. Those on servers that are out of reach are
+// left for the next time.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	all := slices.Clone(m.jobs)
@@ -234,8 +247,21 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	all = slices.DeleteFunc(all, func(j *job) bool { return !ended(j.t.State) })
 	m.jobs = nil
+	open := map[string]*sftp.Client{}
+	for term, ch := range m.open {
+		if ch.c != nil {
+			open[term] = ch.c
+		}
+	}
 	m.mu.Unlock()
-	forget(all)
+	m.forget(all)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for term, c := range open {
+		wg.Go(func() { m.tidy(ctx, term, c) })
+	}
+	wg.Wait()
 }
 
 // on runs one short operation on the server.

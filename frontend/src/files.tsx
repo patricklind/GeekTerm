@@ -144,7 +144,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       </div>
       {jobs.length > 0 && <div className="jobs" aria-label={t("Transfers")}>
         {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} />)}
-        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => setJobs((a) => a.filter((x) => !ended(x))), fail)}>{t("Clear finished")}</button>}
+        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => { setJobs((a) => a.filter((x) => !ended(x))); if (jobs.some((x) => x.up && x.resume)) void go(here.current); }, fail)}>{t("Clear finished")}</button>}
         {running && <small className="note">{t("Transfers stop if the connection is lost, and can go on when it is back.")}</small>}
       </div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
