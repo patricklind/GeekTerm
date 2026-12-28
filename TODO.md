@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 115 functions, 60 are done, 34 partly and 21 not started.
+Of 116 functions, 60 are done, 35 partly and 21 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -95,6 +95,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Search for secrets in the code in GitHub Actions
 - [ ] 💻 Take `frontend/node_modules` out of the repository
 - [ ] 💻 Make the Go module path the same as the address of the repository
+- [ ] 👤 Put up the receiver of bug reports, so that nobody needs an account to report ([guide](docs/BUG-REPORTS.md))
 
 ## 9. Rarely needed
 

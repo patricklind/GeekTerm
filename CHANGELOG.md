@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- Report a bug from GeekTerm: Help > Report a Bug. You see what is sent, and are warned about addresses and passwords. It opens GitHub with the report filled in. Sending without an account is built, and comes when its receiver runs.
 - Import sessions from another terminal program that exports its settings as XML, or that keeps each session in an `.ini` file. Folders, addresses, ports, user names, descriptions, serial lines, key files and jump hosts come along. Passwords do not. File > Import Sessions now asks where the sessions are.
 - Move a terminal or a whole tab to another window, or to one of its own, without losing the connection. Drag it out of the window, right-click its tab, or use Terminal > Move and Arrange > Window of Its Own. What is on the screen, the history and a running program come along.
 - The title of a window says what it shows, also in the menu for choosing a window.

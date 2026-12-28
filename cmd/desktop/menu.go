@@ -45,7 +45,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report":
 		d.newWindow(action)
 	}
 }
@@ -200,5 +200,7 @@ func (d *desktop) menu() *application.Menu {
 	if mac {
 		m.AddRole(application.WindowMenu)
 	}
+	h := m.AddSubmenu(d.tr("Hjælp", "Help"))
+	item(h, "Rapportér en fejl…", "Report a Bug…", "", send("report"))
 	return m
 }

@@ -118,6 +118,8 @@ export interface ScheduleResult { session: string; name: string; state: "first" 
 export interface ScheduleRun { due: number; started: number; ended: number; missed: boolean; error: string; results: ScheduleResult[] }
 export interface ScheduleState extends Schedule { names: Record<string, string>; next: number; running: boolean; done: number; total: number; again: number; last: ScheduleRun | null }
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
+/** direct: a report can be sent without the browser and an account. */
+export interface ReportState { direct: boolean; version: string; system: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en" }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
@@ -135,6 +137,7 @@ const m = bind("ModemService");
 const d = bind("TftpService");
 const e = bind("NetService");
 const up = bind("UpdateService");
+const rep = bind("ReportService");
 
 export const api = {
   tree: () => s<Tree>("Tree"),
@@ -220,6 +223,9 @@ export const api = {
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
   update: () => up<UpdateState>("State"),
+  report: () => rep<ReportState>("State"),
+  sendReport: (title: string, text: string) => rep<string>("Send", title, text),
+  browseReport: (title: string, text: string) => rep<void>("Browser", title, text),
   checkUpdate: () => up<void>("Check"),
   fetchUpdate: () => up<void>("Fetch"),
   cancelUpdate: () => up<void>("Cancel"),
