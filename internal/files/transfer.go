@@ -210,7 +210,8 @@ func (m *Manager) update(j *job, now bool, do func(*Transfer)) {
 	}
 }
 
-// begin queues a job. The terminal's jobs run one after the other.
+// begin queues a job. The terminal's jobs run one after the other,
+// in the order they came.
 func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Client, run func(*job, *sftp.Client) error) error {
 	if _, err := m.Client(term); err != nil {
 		return err
@@ -233,7 +234,7 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 		return false
 	})
 	m.jobs = append(m.jobs, j)
-	line := m.line(term)
+	before, after := m.turn(term)
 	m.mu.Unlock()
 	forget(dropped)
 	kind := how + "-download"
@@ -242,27 +243,33 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 	}
 	m.audit(kind, name+" -> "+to)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, line, c)
+	go m.work(j, before, after, c)
 	return nil
 }
 
-// line is called with the lock held.
-func (m *Manager) line(term string) *sync.Mutex {
+// turn puts a transfer last in the line of its terminal. It may start when
+// before is closed, and closes after when it has ended. Called with the lock
+// held, so that the order is that of the list.
+func (m *Manager) turn(term string) (before <-chan struct{}, after chan struct{}) {
 	if m.lines == nil {
-		m.lines = map[string]*sync.Mutex{}
+		m.lines = map[string]chan struct{}{}
 	}
-	if m.lines[term] == nil {
-		m.lines[term] = &sync.Mutex{}
+	before, after = m.lines[term], make(chan struct{})
+	if before == nil {
+		free := make(chan struct{})
+		close(free)
+		before = free
 	}
-	return m.lines[term]
+	m.lines[term] = after
+	return before, after
 }
 
-func (m *Manager) work(j *job, line *sync.Mutex, c *sftp.Client) {
+func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c *sftp.Client) {
 	m.mu.Lock()
 	ctx, cancel := j.ctx, j.cancel // Resume makes new ones
 	m.mu.Unlock()
-	line.Lock()
-	defer line.Unlock()
+	<-before
+	defer close(after)
 	err := ctx.Err()
 	if err == nil {
 		m.update(j, true, func(t *Transfer) { t.State = "running" })
@@ -316,11 +323,11 @@ func (m *Manager) Resume(term, id string) error {
 	j := m.jobs[i]
 	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	j.t.State, j.t.Error, j.t.Resume = "waiting", "", false
-	line := m.line(term)
+	before, after := m.turn(term)
 	m.mu.Unlock()
 	m.audit("sftp-resumed", j.t.Name+" -> "+j.t.To)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, line, ch.c)
+	go m.work(j, before, after, ch.c)
 	return nil
 }
 

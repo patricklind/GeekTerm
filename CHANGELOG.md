@@ -3,6 +3,7 @@
 ## 0.8.0
 
 - Several files at a time with SCP, for equipment without SFTP. Write the names of the files to fetch, one on each line, or choose several to send to a folder such as `flash:`. They go one after the other, each has its own line in the list, and one that fails does not stop the others.
+- Transfers that wait for each other now run in the order they were started, also with SFTP. Until now the order was left to chance.
 
 ## 0.7.0
 
