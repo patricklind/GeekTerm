@@ -7,6 +7,7 @@ import { bytes, pace, type Sample, type Status } from "./logic";
 import { Clipboard } from "@wailsio/runtime";
 
 const paths: Record<string, string> = {
+  cloud: "M4.5 12.5a3 3 0 01-.3-6 4 4 0 017.7.6 2.7 2.7 0 01-.4 5.4z", lock: "M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2", unlock: "M3.5 7h9v6.5h-9zM5.5 7V4.5a2.5 2.5 0 014.8-1", alert: "M8 2.5l6 11H2zM8 6.5v3.5M8 12h.01",
   plus: "M8 3v10M3 8h10", folder: "M2 4.5h4l1.5 1.5H14v6.5H2z", terminal: "M3 4l4 4-4 4M8.5 12H13", bolt: "M9 2L4 9h4l-1 5 5-7H8z",
   sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12", net: "M8 5.5V8M3.5 10.5V8h9v2.5M6 2h4v3.5H6zM1.5 10.5h4V14h-4zM10.5 10.5h4V14h-4z",
   more: "M3 3h10v10H3zM3 5.5h10", less: "M5.5 5.5V3H13v7.5h-2.5M3 5.5h7.5V13H3z",

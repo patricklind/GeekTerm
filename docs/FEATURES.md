@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 60 done, 35 partly, 21 not started, of 116.
+Status: 61 done, 34 partly, 21 not started, of 116.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -121,11 +121,13 @@ Status: 60 done, 35 partly, 21 not started, of 116.
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
-|  | Choose the configuration folder | Partly | Through an environment variable | 8 |
+|  | Choose the configuration folder | Done | At the first start and later; also through an environment variable. Tried on macOS | 8 |
 |  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, not on Windows | 8 |
 |  | Report a bug | Partly | Through the browser. The receiver that makes an account unnecessary is built and tested against a simulated GitHub, but not put up | 8 |
 
 ## Beyond the list
+
+Encryption of the data, and the same sessions on several computers through iCloud Drive, OneDrive, Google Drive or a shared folder, encrypted: built, tried on macOS with a folder that imitates iCloud Drive, not with the real cloud programs. See [YOUR-DATA.md](YOUR-DATA.md).
 
 Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
 

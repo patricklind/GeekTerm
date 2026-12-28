@@ -1,0 +1,371 @@
+package cloud
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/geekterm/geekterm/internal/vault"
+)
+
+const (
+	// Name is the folder that is made in the one the user chooses.
+	Name = "GeekTerm"
+	// KeyFile holds the key, locked with the password.
+	KeyFile = "geekterm-sync.json"
+
+	ext     = ".gtsync"
+	magic   = "GTSYNC1\n"
+	version = 1
+
+	maxFile = 64 << 20  // as it is stored
+	maxOpen = 512 << 20 // unpacked
+	maxKey  = 64 << 10
+)
+
+// patience is how long a file may take that the cloud program must fetch first.
+var patience = 60 * time.Second
+
+var (
+	ErrNone    = errors.New("there is no synchronisation in this folder")
+	ErrFetch   = errors.New("the cloud program has not fetched the files yet")
+	ErrAnother = errors.New("the synchronisation in this folder was started again from another computer; turn it off here and on again with the password from there")
+	ErrNewer   = errors.New("another computer has a newer version of GeekTerm; get the same version here")
+	ErrGone    = errors.New("the folder is not there; is the cloud program running and signed in?")
+)
+
+type keyFile struct {
+	Format  string        `json:"format"`
+	Version int           `json:"version"`
+	ID      string        `json:"id"`
+	Key     *vault.Locked `json:"key"`
+}
+
+func purpose(id string) string { return "sync " + id }
+
+// Folder is one that computers are kept alike through.
+type Folder struct {
+	Dir string
+	ID  string // of this synchronisation
+	Key []byte
+
+	mu   sync.Mutex
+	read map[string]cached // by the name of the file
+}
+
+type cached struct {
+	size int64
+	at   time.Time
+	file *File
+}
+
+// File is what one computer says.
+type File struct {
+	Device  string   `json:"device"`
+	Name    string   `json:"name"`
+	App     string   `json:"app"`
+	At      int64    `json:"at"`
+	Left    bool     `json:"left,omitempty"` // it no longer takes part
+	Records []Record `json:"records"`
+}
+
+// Find gives the folder with the synchronisation: path, or the one in it.
+func Find(ctx context.Context, path string) (string, error) {
+	if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		return "", ErrGone
+	}
+	for _, d := range []string{path, filepath.Join(path, Name)} {
+		if _, err := os.Stat(filepath.Join(d, KeyFile)); err == nil {
+			return d, nil
+		}
+		// Older versions of macOS put this in the place of a file that is only
+		// in the cloud.
+		if _, err := os.Stat(filepath.Join(d, "."+KeyFile+".icloud")); err == nil {
+			return d, ErrFetch
+		}
+	}
+	return "", ErrNone
+}
+
+// Create starts a synchronisation in a folder that has none.
+func Create(ctx context.Context, path, password string) (*Folder, error) {
+	switch _, err := Find(ctx, path); {
+	case err == nil:
+		return nil, errors.New("there is a synchronisation in this folder already")
+	case !errors.Is(err, ErrNone):
+		return nil, err
+	}
+	f := &Folder{Dir: path, ID: hex.EncodeToString(vault.NewKey()[:16]), Key: vault.NewKey()}
+	if filepath.Base(path) != Name {
+		f.Dir = filepath.Join(path, Name)
+	}
+	b, err := f.locked(password)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	return f, vault.WriteFile(filepath.Join(f.Dir, KeyFile), b)
+}
+
+func (f *Folder) locked(password string) ([]byte, error) {
+	l, err := vault.Lock(password, f.Key, purpose(f.ID))
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(keyFile{"geekterm-sync", version, f.ID, l}, "", "  ")
+}
+
+// Join opens one that another computer has started.
+func Join(ctx context.Context, path, password string) (*Folder, error) {
+	dir, err := Find(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	k, err := readKey(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	key, err := k.Key.Open(password, purpose(k.ID))
+	if err != nil {
+		return nil, err
+	}
+	return &Folder{Dir: dir, ID: k.ID, Key: key}, nil
+}
+
+func readKey(ctx context.Context, dir string) (*keyFile, error) {
+	b, err := slurp(ctx, filepath.Join(dir, KeyFile), maxKey)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(dir, "."+KeyFile+".icloud")); err == nil {
+			return nil, ErrFetch
+		}
+		if _, err := os.Stat(dir); err != nil {
+			return nil, ErrGone
+		}
+		return nil, ErrNone
+	}
+	if err != nil {
+		return nil, err
+	}
+	var k keyFile
+	if json.Unmarshal(b, &k) != nil || k.Format != "geekterm-sync" || k.ID == "" || k.Key == nil {
+		return nil, fmt.Errorf("%s is damaged, or not fetched completely yet", KeyFile)
+	}
+	if k.Version != version {
+		return nil, ErrNewer
+	}
+	return &k, nil
+}
+
+// Password gives the same key a new password. Computers that have the key go on.
+func (f *Folder) Password(ctx context.Context, password string) error {
+	if err := f.Check(ctx); err != nil {
+		return err
+	}
+	b, err := f.locked(password)
+	if err != nil {
+		return err
+	}
+	return vault.WriteFile(filepath.Join(f.Dir, KeyFile), b)
+}
+
+// Check tells whether the folder still has this synchronisation. A folder that
+// is gone is never made again: the cloud program may only be signed out.
+func (f *Folder) Check(ctx context.Context) error {
+	k, err := readKey(ctx, f.Dir)
+	if err == nil && k.ID != f.ID {
+		err = ErrAnother
+	}
+	return err
+}
+
+func (f *Folder) seal(x *File) ([]byte, error) {
+	var zipped bytes.Buffer
+	z := gzip.NewWriter(&zipped)
+	if err := errors.Join(json.NewEncoder(z).Encode(x), z.Close()); err != nil {
+		return nil, err
+	}
+	a, err := vault.AEAD(f.Key)
+	if err != nil {
+		return nil, err
+	}
+	head := []byte(magic + f.ID + "\n")
+	return a.Seal(head, nil, zipped.Bytes(), head), nil
+}
+
+func (f *Folder) open(b []byte) (*File, error) {
+	if !bytes.HasPrefix(b, []byte(magic)) {
+		if bytes.HasPrefix(b, []byte("GTSYNC")) {
+			return nil, ErrNewer
+		}
+		return nil, errors.New("damaged, or not fetched completely yet")
+	}
+	head := []byte(magic + f.ID + "\n")
+	if !bytes.HasPrefix(b, head) {
+		return nil, ErrAnother
+	}
+	a, err := vault.AEAD(f.Key)
+	if err != nil {
+		return nil, err
+	}
+	zipped, err := a.Open(nil, nil, b[len(head):], head)
+	if err != nil {
+		return nil, errors.New("damaged, or not fetched completely yet")
+	}
+	z, err := gzip.NewReader(bytes.NewReader(zipped))
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(z, maxOpen+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxOpen {
+		return nil, errors.New("too large")
+	}
+	x := &File{}
+	if err := json.Unmarshal(raw, x); err != nil {
+		return nil, err
+	}
+	if x.Device == "" {
+		return nil, errors.New("damaged")
+	}
+	return x, nil
+}
+
+// Write replaces the file of this computer.
+func (f *Folder) Write(ctx context.Context, x *File) error {
+	if err := f.Check(ctx); err != nil {
+		return err
+	}
+	b, err := f.seal(x)
+	if err != nil {
+		return err
+	}
+	if len(b) > maxFile {
+		return errors.New("there is too much to synchronise")
+	}
+	return vault.WriteFile(filepath.Join(f.Dir, x.Device+ext), b)
+}
+
+// Read gives what all computers say, also the copies that a cloud program makes
+// when it cannot decide. One file that cannot be read does not stop the others:
+// the error tells about it. news says whether something is not as the last time.
+func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) {
+	if err := f.Check(ctx); err != nil {
+		return nil, false, err
+	}
+	dir, err := os.ReadDir(f.Dir)
+	if err != nil {
+		return nil, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := map[string]cached{}
+	var bad []error
+	for _, e := range dir {
+		n := e.Name()
+		if strings.HasSuffix(n, ext+".icloud") {
+			bad = append(bad, ErrFetch)
+			continue
+		}
+		if !strings.HasSuffix(n, ext) || strings.HasPrefix(n, ".") {
+			continue
+		}
+		st, err := os.Stat(filepath.Join(f.Dir, n))
+		if err != nil || !st.Mode().IsRegular() {
+			continue // just removed
+		}
+		c, ok := f.read[n]
+		if !ok || c.size != st.Size() || !c.at.Equal(st.ModTime()) {
+			b, err := slurp(ctx, filepath.Join(f.Dir, n), maxFile)
+			x := (*File)(nil)
+			if err == nil {
+				x, err = f.open(b)
+			}
+			if err != nil {
+				bad = append(bad, fmt.Errorf("%s: %w", n, err))
+				continue // and tried again the next time
+			}
+			c, news = cached{st.Size(), st.ModTime(), x}, true
+		}
+		now[n] = c
+		list = append(list, c.file)
+	}
+	f.read = now
+	return list, news, errors.Join(bad...)
+}
+
+// Remove deletes the files of this synchronisation, and nothing else.
+func (f *Folder) Remove(ctx context.Context) error {
+	if err := f.Check(ctx); err != nil {
+		return err
+	}
+	dir, err := os.ReadDir(f.Dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range dir {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ext) {
+			err = errors.Join(err, os.Remove(filepath.Join(f.Dir, e.Name())))
+		}
+	}
+	// Last, so that it can be done again if something went wrong.
+	if err == nil {
+		err = os.Remove(filepath.Join(f.Dir, KeyFile))
+	}
+	if err == nil {
+		_ = os.Remove(f.Dir) // only when it is empty
+	}
+	return err
+}
+
+// Forget removes the file of one computer.
+func (f *Folder) Forget(device string) error {
+	if device == "" || filepath.Base(device) != device {
+		return errors.New("damaged")
+	}
+	return os.Remove(filepath.Join(f.Dir, device+ext))
+}
+
+// slurp reads a file, which may have to come from the cloud first.
+func slurp(ctx context.Context, path string, most int64) ([]byte, error) {
+	type answer struct {
+		b   []byte
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		file, err := os.Open(path)
+		if err != nil {
+			done <- answer{nil, err}
+			return
+		}
+		defer file.Close()
+		b, err := io.ReadAll(io.LimitReader(file, most+1))
+		if err == nil && int64(len(b)) > most {
+			err = errors.New("too large")
+		}
+		done <- answer{b, err}
+	}()
+	select {
+	case a := <-done:
+		return a.b, a.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(patience):
+		return nil, ErrFetch
+	}
+}

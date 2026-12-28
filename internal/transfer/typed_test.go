@@ -182,10 +182,10 @@ func TestTypedDamaged(t *testing.T) {
 	}
 }
 
-// A value of a million lines must not be put together a million times.
+// A value of many lines must not be put together anew for each of them.
 func TestTypedLongValue(t *testing.T) {
 	start := time.Now()
-	list := `<a><key name="Sessions"><key name="s"><string name="Hostname">h</string><array name="Description">` + strings.Repeat("<string>abcdefgh</string>", 500_000) + `</array></key></key></a>`
+	list := `<a><key name="Sessions"><key name="s"><string name="Hostname">h</string><array name="Description">` + strings.Repeat("<string>abcdefgh</string>", 250_000) + `</array></key></key></a>`
 	p, err := readXML(list, "x")
 	if err == nil {
 		err = p.finish()

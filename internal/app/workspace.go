@@ -64,15 +64,24 @@ const (
 
 func NewWorkspace(ctx context.Context, c *Core) *Workspace {
 	w := &Workspace{c: c}
+	w.Load(ctx)
+	return w
+}
+
+// EmptyWorkspace is for a core that is not loaded yet; Load must follow.
+func EmptyWorkspace(c *Core) *Workspace { return &Workspace{c: c} }
+
+// Load reads what the last run had.
+func (w *Workspace) Load(ctx context.Context) {
+	c := w.c
 	p, err := NewSystemService(c).Preferences(ctx)
 	if err != nil || p.Restore == "off" {
-		return w
+		return
 	}
 	if v, err := c.DB.Setting(ctx, "workspace"); err == nil && v != "" {
 		_ = json.Unmarshal([]byte(v), &w.waiting) // a damaged one starts empty
 	}
 	w.waiting = w.waiting[:min(len(w.waiting), maxWindows)]
-	return w
 }
 
 // Windows is how many windows the last run had, at least one.

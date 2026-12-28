@@ -85,6 +85,10 @@
 - [ ] Try an update between two real releases on Windows
 - [x] Bug reports through the browser, and a receiver for those without an account
 - [ ] Put the receiver up and try it with the real GitHub
+- [x] First steps, and the choice of folder for the data
+- [x] Encryption of the data with a password
+- [x] Synchronisation through a folder of the user's own cloud
+- [ ] Try the synchronisation with real cloud programs and two computers
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script
 - [ ] Keys that start another program

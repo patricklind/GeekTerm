@@ -75,7 +75,7 @@ func TestUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("DROP TABLE configs; PRAGMA user_version = 1; INSERT INTO app_settings VALUES('k','kept')"); err != nil {
+	if _, err := db.Exec("DROP TABLE configs; DROP TABLE sync_records; PRAGMA user_version = 1; INSERT INTO app_settings VALUES('k','kept')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

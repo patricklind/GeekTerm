@@ -76,7 +76,23 @@ Passwords the user types for a prompt do pass from the interface to the core. St
 
 ## Data at rest
 
-The database has file mode 0600 and holds host names, user names, references and audit events. It is not encrypted; use disk encryption. Session logs contain whatever the device printed. If a device echoes a password, it ends up in the log.
+The database has file mode 0600 and holds host names, user names, references and audit events. It is encrypted only if you choose it.
+
+**Encryption of the database.** SQLite's pages go through AES-256-XTS (`vfs/xts` of `modernc.org/sqlite`), also the journal. The key is random. It is in the system's keychain, and in `geekterm.key` locked with your password: Argon2id, then AES-256-GCM, both from Go's libraries. A new password locks the same key again. Copies from before upgrades are deleted when encryption is turned on, since they are not encrypted.
+
+- It protects a disk, a computer or a copy that gets into the wrong hands. It does not protect against programs that run as you: they can ask the keychain, or read the memory of GeekTerm.
+- XTS hides the content but does not notice changes. Someone who can write to the file can damage it, or put back an older one. The size of the file and the time it was changed can be seen.
+- Turning it on cannot wipe what an SSD or a backup still has of the old file. Use disk encryption as well.
+- Whoever has `geekterm.key` can try passwords for as long as they like. That is why 12 characters are the least.
+- Not encrypted: session logs, the list of host keys (`known_hosts`), exported files, `location.json`, and files a script or a transfer has written.
+
+**Synchronisation.** Each computer writes one file with its records, encrypted with AES-256-GCM under a random key that is not the key of the database. The folder also has that key, locked with the password for the synchronisation in the same way. Computers that take part have it in their keychain.
+
+- The cloud service sees the number of computers, sizes and times, but no names or addresses. Without the key it cannot change a record unnoticed, but it can delete files or put back older ones. An older file does not undo what a computer already knows to be newer.
+- A record from another computer is checked like one that is typed here. It never brings permission for old algorithms or unencrypted connections, a proxy command, a host key or a password from the keychain. References to password managers go along, not what they point at.
+- Whoever has the key can change your sessions and scripts on all computers. A new password does not make a new key: a computer that has been lost can still read the folder if it has access to your cloud. To shut it out, turn the synchronisation off with the files deleted, and start it again.
+
+Session logs contain whatever the device printed. If a device echoes a password, it ends up in the log.
 
 ## Limits
 

@@ -19,6 +19,15 @@ type Script struct {
 
 const maxScripts = 200
 
+func (x *Script) check() error {
+	x.Name = strings.TrimSpace(x.Name)
+	if err := plainText(x.Name, 64, false); err != nil {
+		return err
+	}
+	x.Source = strings.ReplaceAll(x.Source, "\r\n", "\n")
+	return script.Check(x.Source)
+}
+
 // ScriptService keeps the user's scripts and runs them. The interface can only
 // run one that is saved, by its name here.
 type ScriptService struct{ c *Core }
@@ -32,12 +41,7 @@ func (s *ScriptService) List(ctx context.Context) ([]Script, error) {
 // Save checks a script and keeps it. Source that differs from before means
 // that it was changed in another window, and then nothing is saved.
 func (s *ScriptService) Save(ctx context.Context, x Script, before string) (*Script, error) {
-	x.Name = strings.TrimSpace(x.Name)
-	if err := plainText(x.Name, 64, false); err != nil {
-		return nil, err
-	}
-	x.Source = strings.ReplaceAll(x.Source, "\r\n", "\n")
-	if err := script.Check(x.Source); err != nil {
+	if err := x.check(); err != nil {
 		return nil, err
 	}
 	s.c.desk.Lock()

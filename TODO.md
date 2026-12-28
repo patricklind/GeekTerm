@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 116 functions, 60 are done, 35 partly and 21 not started.
+Of 116 functions, 61 are done, 34 partly and 21 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -25,6 +25,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 The livelier interface on macOS 13 and on Windows; so far seen in Chromium, and briefly in the program on macOS 27
 - [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
 - [ ] 👤 The keychain of the system in the running program
+- [ ] 👤 The synchronisation between two real computers through iCloud Drive, OneDrive and Google Drive; so far only with a folder that imitates iCloud Drive, on one Mac
+- [ ] 👤 The first steps, encryption and moving the data on Windows
 - [ ] 👤 PuTTY keys made by PuTTY itself
 - [ ] 👤 Xmodem, Ymodem, Zmodem, Kermit, TFTP and SCP with equipment
 - [ ] 👤 An Intel Mac
@@ -91,7 +93,6 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 💻 Linux: build the desktop part, try it, and make packages
 - [ ] 💻 MSI for Group Policy
 - [ ] 💻 Use a new version that is ready when GeekTerm quits, and update an installation for all users on Windows
-- [ ] 💻 Choose the folder for settings in the program
 - [ ] 💻 Search for secrets in the code in GitHub Actions
 - [ ] 💻 Take `frontend/node_modules` out of the repository
 - [ ] 💻 Make the Go module path the same as the address of the repository

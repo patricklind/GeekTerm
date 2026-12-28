@@ -51,14 +51,17 @@ type Core struct {
 	Scripts  *script.Manager
 	Configs  *configs.Store
 	plans    schedules
+	Sync     *syncer
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
 }
 
-// DataDir is the per-user application data directory.
-func DataDir() (string, error) {
+// DataDir is the per-user application data directory. The data may be in another
+// one; see Home.
+func DataDir() (Home, error) {
 	if d := os.Getenv("GEEKTERM_DATA_DIR"); d != "" {
-		return filepath.Abs(d)
+		d, err := filepath.Abs(d)
+		return Home{d, true}, err
 	}
 	base, err := os.UserConfigDir()
 	if runtime.GOOS == "windows" {
@@ -66,20 +69,27 @@ func DataDir() (string, error) {
 		base, err = os.UserCacheDir()
 	}
 	if err != nil {
-		return "", err
+		return Home{}, err
 	}
-	return filepath.Join(base, "GeekTerm"), nil
+	return Home{filepath.Join(base, "GeekTerm"), false}, nil
 }
 
 func NewCore(ctx context.Context, dir string) (*Core, error) {
-	db, err := database.Open(ctx, filepath.Join(dir, "geekterm.db"))
+	c := &Core{}
+	return c, c.Load(ctx, dir)
+}
+
+// Load opens the data in dir. Until then nothing else may be used, although the
+// services may have the core already.
+func (c *Core) Load(ctx context.Context, dir string) error {
+	db, err := openData(ctx, dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	st, err := sessions.NewStore(ctx, db)
 	if err != nil {
 		db.Close()
-		return nil, err
+		return err
 	}
 	op := credentials.OnePassword{}
 	reg := credentials.NewRegistry(op, credentials.Keychain{}, credentials.NewBitwarden(""), credentials.NewKeePassXC(""), credentials.Vault{})
@@ -87,7 +97,7 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	if home, err := os.UserHomeDir(); err == nil {
 		hk.ReadOnly = []string{filepath.Join(home, ".ssh", "known_hosts")}
 	}
-	c := &Core{DB: db, Sessions: st, Profiles: credentials.NewStore(db, reg), OP: op, Secrets: reg, Memory: &credentials.Memory{}, HostKeys: hk, Dir: dir}
+	c.DB, c.Sessions, c.Profiles, c.OP, c.Secrets, c.Memory, c.HostKeys, c.Dir = db, st, credentials.NewStore(db, reg), op, reg, &credentials.Memory{}, hk, dir
 	c.Engine = &terminal.Engine{
 		Sessions: st, Profiles: c.Profiles, Secrets: reg, Memory: c.Memory, HostKeys: hk,
 		Audit: func(kind, detail string) { _ = db.Audit(context.Background(), kind, detail) },
@@ -121,11 +131,13 @@ func NewCore(ctx context.Context, dir string) (*Core, error) {
 	}}
 	if err := c.startLock(ctx); err != nil {
 		db.Close()
-		return nil, err
+		return err
 	}
 	go c.watchLock()
 	c.plans.start(c)
-	return c, nil
+	c.Sync = newSyncer(c)
+	c.Sync.start(ctx)
+	return nil
 }
 
 func (c *Core) use(p *Preferences) {
@@ -134,7 +146,11 @@ func (c *Core) use(p *Preferences) {
 }
 
 func (c *Core) Close() error {
+	if c.Sync == nil { // it was never opened
+		return nil
+	}
 	c.guard.once.Do(func() { close(c.guard.stop) })
+	c.Sync.close()
 	c.plans.close()
 	c.Scripts.Stop()
 	c.Files.Close()
@@ -530,17 +546,18 @@ func (p Preferences) validate() error {
 }
 
 func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {
-	p := defaults()
 	v, err := s.c.DB.Setting(ctx, "preferences")
-	if err != nil || v == "" {
-		return p, err
-	}
+	return readPreferences(v), err
+}
+
+func readPreferences(v string) Preferences {
+	p := defaults()
 	var m map[string]json.RawMessage
-	if json.Unmarshal([]byte(v), &m) != nil {
-		return p, nil
+	if v == "" || json.Unmarshal([]byte(v), &m) != nil {
+		return p
 	}
 	if q, err := p.with(m); err == nil {
-		return q, nil
+		return q
 	}
 	// One that cannot be used must not take the others with it.
 	for k, one := range m {
@@ -548,7 +565,7 @@ func (s *SystemService) Preferences(ctx context.Context) (Preferences, error) {
 			p = q
 		}
 	}
-	return p, nil
+	return p
 }
 
 // with returns p with some of it replaced.
@@ -645,7 +662,11 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	return p, s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) })
+	if err := s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) }); err != nil || !s.c.DB.Encrypted() {
+		return p, err
+	}
+	// It is encrypted too, and cannot be opened without this.
+	return p, keeper(s.c.Dir).CopyTo(strings.TrimSuffix(p, filepath.Ext(p)) + ".key")
 }
 
 // replace writes a file the user has chosen in a save dialog, which has

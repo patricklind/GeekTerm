@@ -15,8 +15,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -29,21 +27,26 @@ var ErrNewerSchema = errors.New("database was created by a newer version of Geek
 type DB struct {
 	*sql.DB
 	Path string
+	src  *source
 }
 
-func dsn(path string) string {
+func fileURL(path, query string) string {
 	p := filepath.ToSlash(path)
 	if !strings.HasPrefix(p, "/") { // Windows drive letter
 		p = "/" + p
 	}
 	u := url.URL{Scheme: "file", Path: p}
-	u.RawQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate"
+	u.RawQuery = query
 	return u.String()
 }
 
 // Open opens path, creating it when absent, verifies it and migrates it.
 // An existing database is copied aside before any migration runs.
-func Open(ctx context.Context, path string) (*DB, error) {
+func Open(ctx context.Context, path string) (*DB, error) { return OpenWith(ctx, path, nil) }
+
+// OpenWith opens a database that is encrypted with key, or one that is not when
+// key is nil.
+func OpenWith(ctx context.Context, path string, key []byte) (*DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -58,14 +61,15 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	}
 	f.Close()
 
-	raw, err := sql.Open("sqlite", dsn(abs))
-	if err != nil {
+	src := &source{path: abs}
+	if err := src.use(key); err != nil {
 		return nil, err
 	}
-	raw.SetMaxOpenConns(4)
-	db := &DB{DB: raw, Path: abs}
+	raw := sql.OpenDB(src)
+	raw.SetMaxOpenConns(maxConns)
+	db := &DB{DB: raw, Path: abs, src: src}
 	if err := db.prepare(ctx); err != nil {
-		raw.Close()
+		db.Close()
 		return nil, fmt.Errorf("open database %s: %w", abs, err)
 	}
 	return db, nil
@@ -75,7 +79,71 @@ func (db *DB) prepare(ctx context.Context) error {
 	if err := db.Check(ctx); err != nil {
 		return err
 	}
-	return db.migrate(ctx)
+	if err := db.migrate(ctx); err != nil {
+		return err
+	}
+	return db.tidy(ctx)
+}
+
+// Close also takes the key out of use.
+func (db *DB) Close() error {
+	err := db.DB.Close()
+	db.src.mu.Lock()
+	defer db.src.mu.Unlock()
+	db.src.drop()
+	return err
+}
+
+const (
+	cleaned = "rests-cleaned" // the setting that says that old rests are gone
+	keepOld = 30 * 24 * time.Hour
+)
+
+// tidy removes what is left of data that was deleted before the pages were
+// overwritten, and copies that were made before old upgrades.
+func (db *DB) tidy(ctx context.Context) error {
+	if v, err := db.Setting(ctx, cleaned); err != nil {
+		return err
+	} else if v == "" {
+		if err := db.SetSetting(ctx, cleaned, "1"); err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
+			return err
+		}
+		if !db.Encrypted() { // the log still has the old pages
+			if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+				return err
+			}
+		}
+	}
+	// The newest one is kept for a while, in case the upgrade was not as good
+	// as it seemed.
+	old := db.copies()
+	for i, p := range old {
+		if st, err := os.Stat(p); err == nil && (i < len(old)-1 || time.Since(st.ModTime()) > keepOld) {
+			_ = os.Remove(p)
+		}
+	}
+	return nil
+}
+
+// copies are those that migrate has made, the newest last.
+func (db *DB) copies() []string {
+	dir, name := filepath.Split(db.Path)
+	list, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range list {
+		if n := e.Name(); e.Type().IsRegular() && strings.HasPrefix(n, name+".pre-v") && strings.HasSuffix(n, ".bak") {
+			out = append(out, filepath.Join(dir, n))
+		}
+	}
+	when := func(p string) string {
+		_, t, _ := strings.Cut(strings.TrimSuffix(filepath.Base(p)[len(name+".pre-v"):], ".bak"), "-")
+		return t
+	}
+	sort.Slice(out, func(i, j int) bool { return when(out[i]) < when(out[j]) })
+	return out
 }
 
 // Check runs SQLite's quick integrity check.
@@ -112,8 +180,7 @@ func (db *DB) migrate(ctx context.Context) error {
 		return nil
 	}
 	if cur > 0 {
-		dst := fmt.Sprintf("%s.pre-v%d-%s.bak", db.Path, len(names), time.Now().Format("20060102-150405"))
-		if err := db.Backup(ctx, dst); err != nil {
+		if err := db.copyAside(ctx, len(names)); err != nil {
 			return fmt.Errorf("backup before migration: %w", err)
 		}
 	}
@@ -138,6 +205,25 @@ func (db *DB) migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Copy keeps a copy beside the database, before something that changes much.
+// It is removed like those that are made before an upgrade.
+func (db *DB) Copy(ctx context.Context) error {
+	v, err := db.Version(ctx)
+	if err != nil {
+		return err
+	}
+	return db.copyAside(ctx, v)
+}
+
+func (db *DB) copyAside(ctx context.Context, version int) error {
+	name := fmt.Sprintf("%s.pre-v%d-%s", db.Path, version, time.Now().Format("20060102-150405"))
+	err := db.Backup(ctx, name+".bak")
+	for n := 2; errors.Is(err, fs.ErrExist) && n < 100; n++ { // more than one in a second
+		err = db.Backup(ctx, fmt.Sprintf("%s-%d.bak", name, n))
+	}
+	return err
 }
 
 // Backup writes a consistent copy to dst. dst must not exist.
