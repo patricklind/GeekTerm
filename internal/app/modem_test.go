@@ -150,6 +150,15 @@ func TestModem(t *testing.T) {
 		}
 	}
 	typed := func(b string) { w.in <- append([]byte{0}, b...) }
+	// The device can answer before the terminal has noted that all is sent.
+	ready := func() {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); s.usable(term) != nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(s.usable(term))
+			}
+		}
+	}
 	until("sw1#")
 
 	// Zmodem is noticed, and the file comes with its name and time.
@@ -157,6 +166,7 @@ func TestModem(t *testing.T) {
 	if call := <-calls; !strings.Contains(call, "receive") {
 		t.Fatal(call)
 	}
+	ready()
 	if err := s.receive(term, modem.Z, "", dir); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +186,7 @@ func TestModem(t *testing.T) {
 	path := filepath.Join(dir, "ios.bin")
 	typed("rz ymodem\r")
 	time.Sleep(50 * time.Millisecond)
+	ready()
 	if err := s.send(term, modem.Y, []string{path}); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +197,7 @@ func TestModem(t *testing.T) {
 	until("ended <nil>\r\nsw1#")
 	typed("raw\r")
 	time.Sleep(50 * time.Millisecond)
+	ready()
 	if err := s.send(term, raw, []string{path}); err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +209,7 @@ func TestModem(t *testing.T) {
 	// Stopped: nothing is left behind, and the terminal works again.
 	typed("sz zmodem\r")
 	<-calls
+	ready()
 	s.receive(term, modem.Z, "", dir)
 	s.mu.Lock()
 	var id string
@@ -217,6 +230,7 @@ func TestModem(t *testing.T) {
 	}
 	typed("sz zmodem\r")
 	<-calls
+	ready()
 	if err := s.Refuse(term); err != nil {
 		t.Fatal(err)
 	}

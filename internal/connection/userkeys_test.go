@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,6 +277,7 @@ func TestHangUps(t *testing.T) {
 	h.write("config", "IdentityAgent "+h.sock+"\n")
 	for _, silent := range []bool{false, true} {
 		for _, at := range []int{8, 9, 15} {
+			var mu sync.Mutex // each connection has a goroutine of its own
 			n := map[string]int{}
 			s := testssh.Start(t, testssh.Options{Password: "s3cret", Config: func(c *ssh.ServerConfig) {
 				c.MaxAuthTries = 5
@@ -283,6 +285,8 @@ func TestHangUps(t *testing.T) {
 					c.MaxAuthTries = -1
 				}
 				c.PublicKeyCallback = func(m ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+					mu.Lock()
+					defer mu.Unlock()
 					id := m.RemoteAddr().String()
 					if n[id]++; n[id] == 10 {
 						if silent {

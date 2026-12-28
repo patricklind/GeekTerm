@@ -24,6 +24,13 @@ if [ "${DRY_RUN:-}" ]; then
 	echo "would tag v$v"
 	exit 0
 fi
+# GitHub lets no job tag a commit whose workflows differ from those on main now.
+# The newer commit has everything this one has, and its build tags the version.
+git fetch -q origin main
+if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
+	echo "::notice::main has newer workflows; the build of the newer commit tags the version"
+	exit 0
+fi
 git tag "v$v"
 git push origin "refs/tags/v$v"
 gh workflow run build.yml --ref "v$v"

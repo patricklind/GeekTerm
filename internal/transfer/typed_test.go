@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"github.com/geekterm/geekterm/internal/testssh"
 )
 
 // Written from published examples of the formats, not by the program itself.
@@ -193,7 +195,7 @@ func TestTypedLongValue(t *testing.T) {
 	if err != nil || len(p.Sessions) != 1 || len(p.Sessions[0].Description) > maxValue {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 4*time.Second {
+	if d := time.Since(start); d > 4*time.Second*testssh.Slow {
 		t.Error("took", d)
 	}
 }

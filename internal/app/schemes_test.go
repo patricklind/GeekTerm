@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/geekterm/geekterm/internal/testssh"
 )
 
 func example() Scheme {
@@ -143,7 +145,7 @@ func TestReadLooseSchemes(t *testing.T) {
 	}
 	start := time.Now()
 	l, err = readSchemes([]byte(`{"name":"`+strings.Repeat("\u00e6", 450_000)+`",`+whole+`}`), "file")
-	if err != nil || len(l[0].Name) != 64 || time.Since(start) > 5*time.Second {
+	if err != nil || len(l[0].Name) != 64 || time.Since(start) > 5*time.Second*testssh.Slow {
 		t.Error(err, len(l), time.Since(start))
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/geekterm/geekterm/internal/testssh"
 )
 
 func stores(t testing.TB) (*sessions.Store, *credentials.Store) {
@@ -424,7 +425,7 @@ func TestLargeOpenSSHEndsSoon(t *testing.T) {
 	} {
 		start := time.Now()
 		p, err := Read(write(t, filepath.Join(h, ".ssh", name), s))
-		if d := time.Since(start); d > 10*time.Second {
+		if d := time.Since(start); d > 10*time.Second*testssh.Slow {
 			t.Errorf("%s took %v", name, d)
 		}
 		if err == nil {

@@ -171,6 +171,7 @@ func TestLogControlAndRemoteCommand(t *testing.T) {
 	defer c.cancel()
 	c.ctl(map[string]any{"type": "open", "sessionId": list[0].ID, "cols": 80, "rows": 24})
 	c.until(t, "connected", func(ev event) bool { return ev.State == "connected" })
+	c.until(t, "the first prompt", func(event) bool { return strings.Contains(c.screen.String(), "sim# ") })
 	c.ctl(map[string]any{"type": "log", "action": "on"})
 	path := c.until(t, "the log", func(ev event) bool { return ev.Type == "log" && ev.State == "on" }).Text
 	say := func(s string) {
