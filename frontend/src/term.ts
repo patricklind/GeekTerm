@@ -32,8 +32,8 @@ export interface Hooks {
   log(s: LogState): void;
   /** Whether the key was used for something else than typing. */
   key(e: KeyboardEvent): boolean;
-  /** Whether it is about to connect again by itself. */
-  waiting(on: boolean): void;
+  /** Whether it is about to connect again by itself, and when that is known, when. */
+  waiting(on: boolean, next?: Retry): void;
   /** Something happened while the terminal was out of sight. */
   mark(what: Mark): void;
   /** Names the connected terminal, for scripts. */
@@ -45,7 +45,9 @@ export interface Hooks {
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
 }
-export type Mark = "" | "output" | "bell";
+export type Mark = "" | "output" | "bell" | "lost";
+const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
+export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -135,7 +137,8 @@ export class Term {
       e.stopImmediatePropagation();
       void this.paste(e.clipboardData?.getData("text/plain") ?? "");
     }, true);
-    this.observer = new ResizeObserver(() => this.fit());
+    // One out of sight is fitted when it is shown; fitting them all makes a drag slow.
+    this.observer = new ResizeObserver(() => { if (this.seen) this.fit(); });
     this.observer.observe(this.el);
   }
 
@@ -170,7 +173,7 @@ export class Term {
   }
 
   private mark(what: Mark) {
-    if (this.seen || this.marked === what || this.marked === "bell") return;
+    if (this.seen || MARKS.indexOf(what) <= MARKS.indexOf(this.marked)) return;
     this.hooks.mark((this.marked = what));
   }
   visible(v: boolean) {
@@ -252,6 +255,7 @@ export class Term {
     // was the reason: never after a refused login or a logout.
     const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < this.prefs.retries;
     if (!again) this.tries = 0;
+    if (this.up > 0 && (error || retry)) this.mark("lost");
     this.stream = null;
     st?.close();
     this.set("closed");
@@ -264,7 +268,7 @@ export class Term {
       this.resetModes();
       this.note(`${t("Disconnected")}${text ? `: ${terr(text)}` : ""}`, error ? 31 : 33);
       if (again && wish === this.wish && !this.stream && !this.gone) this.retry();
-      else this.note(t("Press Enter to reconnect"));
+      else if (!this.stream) this.note(t("Press Enter to reconnect"));
     });
   }
 
@@ -272,6 +276,7 @@ export class Term {
     const wait = retryDelay(this.tries++);
     this.note(t("Reconnecting in {n} s. Press Enter to do it now, or Esc to stop.", { n: Math.round(wait) }));
     clearTimeout(this.retryTimer);
+    this.hooks.waiting(true, { at: Date.now() + wait * 1000, n: this.tries, of: this.prefs.retries });
     this.retryTimer = window.setTimeout(() => this.connect(), wait * 1000);
   }
   private stopRetry() {
@@ -345,7 +350,7 @@ export class Term {
    */
   command(text: string, enter: boolean): Promise<boolean> { return this.lines(keystrokes(text, enter)); }
   private lines(text: string): Promise<boolean> {
-    const keys = text.split(/(?<=\r)/), st = this.stream;
+    const keys = text.match(/[^\r]*\r|[^\r]+$/g) ?? [""], st = this.stream;
     const run = async () => {
       for (let i = 0; i < keys.length; i++) {
         if (i) {

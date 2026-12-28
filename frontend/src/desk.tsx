@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { api, message, type KeyMap, type NamedLayout } from "./api";
 import { t } from "./i18n";
-import { keyOf, keyText, layoutSize, mappable, matches } from "./logic";
+import { keyOf, keyText, layoutSize, mappable, matches, type Status } from "./logic";
 import type { State } from "./term";
-import { Icon, Modal, Row } from "./ui";
+import { Icon, Modal, Row, statusText } from "./ui";
 
 // ---- named layouts ----
 export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layout: string, connect: boolean) => void; onClose: () => void }) {
@@ -37,7 +37,7 @@ export function LayoutsDialog({ now, open, onClose }: { now: string; open: (layo
 }
 
 // ---- open terminals ----
-export interface OpenPane { id: string; title: string; detail: string; state: State; again: boolean; waits: boolean }
+export interface OpenPane { id: string; title: string; detail: string; state: State; again: boolean; status: Status }
 export type Act = "connect" | "disconnect" | "close";
 export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPane[]; show: (id: string) => void; act: (a: Act, ids: string[]) => void; onClose: () => void }) {
   const [q, setQ] = useState(""), [only, setOnly] = useState<"" | State>(""), [picked, setPicked] = useState<Set<string>>(new Set());
@@ -46,7 +46,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
   const panes = given.map((p, i) => ({ ...p, title: given.some((x) => x !== p && x.title === p.title) ? `${p.title} (${given.slice(0, i + 1).filter((x) => x.title === p.title).length})` : p.title }));
   const up = (p: OpenPane) => p.state !== "closed" || p.again;
   const names = { connecting: t("Connecting"), connected: t("Connected"), closed: t("Disconnected") };
-  const text = (p: OpenPane) => p.waits ? t("Waiting for you") : p.again ? t("Connects again by itself") : names[p.state];
+  const text = (p: OpenPane) => statusText()[p.status];
   const seen = panes.filter((p) => (!only || p.state === only) && matches(q, `${p.title} ${p.detail}`));
   // Only what is in sight is acted on, so a filter never hides what happens.
   const chosen = seen.filter((p) => picked.has(p.id));
@@ -68,7 +68,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
         <select aria-label={t("Status")} value={only} onChange={(e) => setOnly(e.target.value as "" | State)}><option value="">{t("All")}</option>{(["connected", "connecting", "closed"] as const).map((s) => <option key={s} value={s}>{names[s]}</option>)}</select></div>
       <label className="pickall"><input type="checkbox" aria-label={t("Choose all")} disabled={!seen.length} checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(new Set(all ? [] : seen.map((p) => p.id)))} /> {t("Choose all")} · {t("{n} of {m} chosen", { n: chosen.length, m: seen.length })}</label>
       <ul className="list open">{seen.map((p) => <li key={p.id}><input type="checkbox" aria-label={`${p.title}, ${text(p)}`} checked={picked.has(p.id)} onChange={() => flip(p.id)} />
-        <i className={`dot ${p.waits ? "wait" : p.state}`} role="img" aria-label={text(p)} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}{p.again && <small>{t("Connects again by itself")}</small>}</span>
+        <i className={`dot ${p.status}`} role="img" aria-label={text(p)} /><span><b>{p.title}</b>{p.detail && p.detail !== p.title && <small>{p.detail}</small>}{p.status !== "connected" && <small>{text(p)}</small>}</span>
         <button type="button" aria-label={`${t("Show")}: ${p.title}`} onClick={() => show(p.id)}>{t("Show")}</button></li>)}</ul>
       <div className="acts"><button type="button" disabled={!chosen.some((p) => p.state === "closed")} onClick={() => start("connect")}>{t("Connect")}</button>
         <button type="button" disabled={!chosen.some(up)} onClick={() => start("disconnect")}>{t("Disconnect")}</button>
@@ -79,7 +79,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
 
 // ---- keys ----
 export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
-  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["network", "Network tools"], ["update", "Look for a new version"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"],
+  ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["network", "Network tools"], ["update", "Look for a new version"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["pane-alone", "Show the terminal alone, or all"], ["pane-left", "Move the terminal left"], ["pane-right", "Move the terminal right"], ["pane-up", "Move the terminal up"], ["pane-down", "Move the terminal down"], ["pane-tab", "Move the terminal to a tab of its own"], ["wider", "Make the terminal wider"], ["narrower", "Make the terminal narrower"], ["taller", "Make the terminal taller"], ["shorter", "Make the terminal shorter"], ["arrange-grid", "Arrange the terminals as a grid"], ["arrange-row", "Arrange the terminals side by side"], ["arrange-col", "Arrange the terminals on top of each other"], ["undo-move", "Undo the move of a terminal"], ["panel-side", "Move the panel to the other side"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"], ["tab-left", "Move tab left"], ["tab-right", "Move tab right"],
   ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"], ["lock", "Lock GeekTerm"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 

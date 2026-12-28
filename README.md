@@ -4,6 +4,16 @@ An open source, fully local terminal and session manager for network engineers.
 
 **Status: 0.4.0, early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
 
+## Download
+
+| Computer | Installer |
+|---|---|
+| Mac with macOS 13 or later, Apple silicon or Intel | [`GeekTerm-0.4.0.dmg`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0.dmg) |
+| Windows 10 (1809) or later, Intel/AMD or ARM | [`GeekTerm-0.4.0-setup.exe`](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-setup.exe) |
+| Computers managed by an IT department | [`.pkg` for Mac](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0.pkg), [`.msi` for Intel/AMD](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-x64.msi), [`.msi` for ARM](https://github.com/patricklind/GeekTerm/releases/download/v0.4.0/GeekTerm-0.4.0-arm64.msi) |
+
+They are not notarized by Apple or signed for Windows yet, so both systems show a warning the first time. All versions are on the [releases page](https://github.com/patricklind/GeekTerm/releases); the installers are under **Assets** at the bottom of each.
+
 ## What works
 
 - SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
@@ -12,7 +22,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
 - Folders with inherited settings, tested with 100,000 sessions
-- Tabs, split panes, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
+- Tabs and terminals that you drag and snap in place, several windows, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH, PuTTY and CSV, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it

@@ -18,13 +18,14 @@ export function useChanges(): [ConfigChange[], () => void] {
 
 export function Changes({ list, clear, title, compare }: { list: ConfigChange[]; clear: () => void; title: (term: string) => string; compare: (c: ConfigChange) => void }) {
   if (!list.length) return null;
-  const step = (c: ConfigChange) => ({ waiting: t("Waits for the one before…"), before: t("Reading the configuration first…"), sending: t("Sent {n} of {m} lines", { n: c.lines, m: c.total }), keeping: t("Saving on the equipment…"), after: t("Reading the configuration again…") })[c.step];
+  const step = (c: ConfigChange) => ({ waiting: t("Waits for the one before…"), before: t("Reading the configuration first…"), sending: t("Sending the lines…"), keeping: t("Saving on the equipment…"), after: t("Reading the configuration again…") })[c.step];
   const end = (c: ConfigChange) => c.state === "done" ? (c.same ? t("Sent, but no difference is seen") : t("Sent")) : c.state === "stopped" ? t("Stopped") : t("Failed");
   // What the user must know about how the equipment was left.
   const left = (c: ConfigChange) => c.state === "running" || c.state === "done" || !c.before ? "" : c.undone ? t("Nothing was changed.") : c.after ? (c.same ? t("No difference is seen in the configuration.") : t("{n} of {m} lines are sent, and may be in effect. See the changes.", { n: c.lines, m: c.total }))
     : t("{n} of {m} lines were sent. Look in the terminal: it may still be in the configuration, or ask something.", { n: c.lines, m: c.total });
   return <section className="changes" aria-label={t("Changes sent")}><ul className="runs reads">{list.map((c) => <li key={c.run}>
     <div className="head"><span role="status"><b>{title(c.term) || c.name}</b> · {c.state === "running" ? step(c) : end(c)}</span>{c.state === "running" ? <button onClick={() => void api.stopConfigs([c.run])}>{t("Stop")}</button> : c.before && c.after && !c.same && <button onClick={() => compare(c)}>{t("See changes")}</button>}</div>
+    {c.state === "running" && c.step === "sending" && <div className="part"><progress max={Math.max(1, c.total)} value={c.lines} aria-label={title(c.term) || c.name} /><small>{t("Sent {n} of {m} lines", { n: c.lines, m: c.total })}</small></div>}
     {c.error && <p className="error" role="alert">{c.error.split("\n").map((l, i) => <span key={i}>{terr(l)}<br /></span>)}</p>}
     {left(c) && <p className="note">{left(c)}</p>}
     {c.said.length > 0 && <details><summary>{t("What the equipment answered ({n})", { n: c.said.length })}</summary><pre>{c.said.join("\n\n")}</pre></details>}</li>)}</ul>

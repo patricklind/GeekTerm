@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/sshconfig"
 	"golang.org/x/sys/windows"
 )
 
 // dialAgent opens the named pipe that Windows OpenSSH and 1Password use.
 func dialAgent(path string) (io.ReadWriteCloser, error) {
-	if !strings.HasPrefix(strings.ToLower(path), `\\.\pipe\`) {
+	if !sshconfig.LocalPipe(path) {
 		return nil, fmt.Errorf(`%q is not a local named pipe (\\.\pipe\...)`, path)
 	}
 	name, err := windows.UTF16PtrFromString(path)

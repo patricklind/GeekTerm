@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,8 +45,12 @@ type Target struct {
 
 	proxyLogin *proxyLogin // set while one connection is made in two steps
 
-	// Set for a second try, after a server that was offered too many keys.
+	// Set for another try, after a server that was offered too many keys.
+	round      int
+	shown      map[string]bool // public keys that it has seen
 	ownKeyOnly bool
+	ownRefused bool // the key file of the profile was not accepted
+	noLocked   bool // the user did not want to open a key
 	user       string
 }
 
@@ -331,8 +336,22 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 	}
 	alg := algorithms(t.LegacyAlgorithms)
-	a := &auth{d: d, ctx: ctx, t: t, w: w, user: user}
+	if t.shown == nil {
+		t.shown = map[string]bool{}
+		defer func() { t.shown = nil }()
+	}
+	line := &watched{Conn: nc}
+	a := &auth{d: d, ctx: ctx, t: t, w: w, user: user, line: line}
 	defer a.close()
+	// once more makes a new connection. Nothing of this one may live on: its
+	// clock would close the route while the user is asked.
+	onceMore := func(again Target) (*ssh.Client, error) {
+		w.timer.Stop()
+		stop()
+		a.close()
+		again.user, again.ownRefused = user, again.ownRefused || t.shown[a.own]
+		return d.handshake(ctx, via, &again, kill, false)
+	}
 	// The login starts after the host key. A proxy command may have logged in
 	// to something on the way, and nobody can tell from here.
 	accepted := t.ProxyCommand != ""
@@ -354,7 +373,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		BannerCallback: func(m string) error { d.UI.Notice(m); return nil },
 		Auth:           a.methods(),
 	}
-	conn, chans, reqs, err := ssh.NewClientConn(nc, addr, cfg)
+	conn, chans, reqs, err := ssh.NewClientConn(line, addr, cfg)
 	if err != nil {
 		nc.Close()
 		if ctx.Err() != nil {
@@ -362,6 +381,11 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		if errors.Is(err, errVerified) {
 			return nil, errVerified
+		}
+		if a.declined && !t.noLocked && !w.fired.Load() {
+			again := *t
+			again.noLocked, again.shown = true, nil
+			return onceMore(again)
 		}
 		if a.err != nil {
 			return nil, a.err
@@ -384,11 +408,18 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		}
 		// A server counts each key as an attempt, and hangs up after some: with
 		// an agent full of keys nobody would get as far as the password.
-		if accepted && !verifyOnly && !t.ownKeyOnly && t.Key == "" && a.offered > 1 && !a.login && !strings.Contains(err.Error(), "unable to authenticate") {
-			d.UI.Notice("The server hung up after too many SSH keys. Trying again without those of the agent. A credential profile can name the one to use.")
+		if accepted && !verifyOnly && !t.ownKeyOnly && t.Key == "" && (a.offered > 1 || t.round > 0) && !a.login && !a.signed && (line.broken() != nil || !strings.Contains(err.Error(), "unable to authenticate")) {
 			again := *t
-			again.ownKeyOnly, again.user = true, user
-			return d.handshake(ctx, via, &again, kill, false)
+			again.round++
+			// It may have hung up without looking at the last one.
+			delete(t.shown, a.last)
+			if t.round == 0 && len(t.shown) < a.offered {
+				d.UI.Notice("The server hung up after too many SSH keys. Trying again with the next ones. ~/.ssh/config or a credential profile can name the one to use.")
+			} else {
+				d.UI.Notice("The server hung up after too many SSH keys. Trying again without those of the agent. A credential profile can name the one to use.")
+				again.ownKeyOnly = true
+			}
+			return onceMore(again)
 		}
 		return nil, fmt.Errorf("SSH to %s: %w", addr, err)
 	}
@@ -411,6 +442,28 @@ var (
 // authLimit is how long a server may take to answer a login step. It is long
 // because approval on a phone or in an agent happens inside that step.
 var authLimit = 2 * time.Minute
+
+// watched remembers that the server closed the connection. The library would go
+// on to the password there, and the user would be asked for nothing.
+type watched struct {
+	net.Conn
+	err atomic.Pointer[error]
+}
+
+func (c *watched) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err != nil {
+		c.err.CompareAndSwap(nil, &err)
+	}
+	return n, err
+}
+
+func (c *watched) broken() error {
+	if err := c.err.Load(); err != nil {
+		return *err
+	}
+	return nil
+}
 
 // watchdog closes a connection that keeps the user waiting.
 type watchdog struct {
@@ -504,9 +557,15 @@ type auth struct {
 	tried     string // remembered, and sent
 	pwUsed    bool
 	otpUsed   bool
-	offered   int  // keys
-	login     bool // it came as far as a password
-	cancelled bool // the user wants no more questions
+	line      *watched
+	own, last string // the key file of the profile, and what was shown last
+	offered   int    // keys
+	keys      bool   // the server takes keys
+	signed    bool   // it accepted one
+	declined  bool   // the user did not open the key it accepted
+	told      bool   // why a password is asked for
+	login     bool   // it came as far as a password
+	cancelled bool   // the user wants no more questions
 	agent     io.ReadWriteCloser
 }
 
@@ -594,15 +653,12 @@ func (a *auth) ask(text string, f []Field) ([]string, error) {
 }
 
 func (a *auth) question(q Question) (Answer, error) {
-	q.Kind, q.Host = "auth", a.t.addr()
-	q.Remember = q.Remember && a.d.Memory != nil
 	// The library tries the next method after a refusal, which must not
 	// bring up another prompt.
 	if a.cancelled {
 		return Answer{}, a.err
 	}
-	defer a.w.pause()()
-	r, err := a.d.UI.Ask(a.ctx, q)
+	r, err := a.prompt(q)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -610,13 +666,48 @@ func (a *auth) question(q Question) (Answer, error) {
 		a.cancelled = true
 		return Answer{}, a.fail(errCancelled)
 	}
-	r.Remember = r.Remember && q.Remember
 	return r, nil
+}
+
+func (a *auth) prompt(q Question) (Answer, error) {
+	q.Kind, q.Host = "auth", a.t.addr()
+	q.Remember = q.Remember && a.d.Memory != nil
+	defer a.w.pause()()
+	r, err := a.d.UI.Ask(a.ctx, q)
+	r.Remember = r.Remember && q.Remember
+	return r, err
+}
+
+// why tells once what came of the keys, before the user types a password.
+func (a *auth) why() {
+	if a.told || a.signed || a.t.Key != "" {
+		return
+	}
+	a.told = true
+	switch n := len(a.t.shown); {
+	case !a.keys:
+		a.d.UI.Notice("This server does not take SSH keys")
+	case n == 0:
+		a.d.UI.Notice("No SSH key was found to try")
+	case n == 1:
+		a.d.UI.Notice("The server did not accept the SSH key that was tried")
+	default:
+		a.d.UI.Notice(fmt.Sprintf("The server accepted none of the %d SSH keys that were tried", n))
+	}
 }
 
 func (a *auth) signers() (out []ssh.Signer, err error) {
 	p := a.profile()
-	defer func() { a.offered = len(out) }()
+	defer func() {
+		// Those that the server refused before it hung up are not shown again.
+		var fresh []ssh.Signer
+		for _, s := range out {
+			if a.t.ownKeyOnly || !a.t.shown[string(s.PublicKey().Marshal())] {
+				fresh = append(fresh, a.watch(s))
+			}
+		}
+		out, a.offered, a.keys = fresh, len(fresh), true
+	}()
 	safe := func(s ssh.Signer) ssh.Signer {
 		if a.t.LegacyAlgorithms {
 			return s
@@ -633,22 +724,31 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 		}
 	}
 	cert := a.certificate(p)
-	// with offers the certificate before the bare key.
-	with := func(s ssh.Signer) {
-		if cert != nil && bytes.Equal(cert.Key.Marshal(), s.PublicKey().Marshal()) {
-			if c, err := ssh.NewCertSigner(cert, s); err == nil {
+	same := func(a, b ssh.PublicKey) bool { return bytes.Equal(a.Marshal(), b.Marshal()) }
+	// with offers the certificate before the bare key, and nothing twice.
+	with := func(s ssh.Signer, own *ssh.Certificate) {
+		if cert != nil && same(cert.Key, s.PublicKey()) {
+			own, cert = cert, nil
+		}
+		for _, x := range out {
+			if same(x.PublicKey(), s.PublicKey()) {
+				return
+			}
+		}
+		if own != nil {
+			if c, err := ssh.NewCertSigner(own, s); err == nil {
 				out = append(out, c)
-				cert = nil
 			}
 		}
 		out = append(out, s)
 	}
-	if p.KeyPath != "" {
+	if p.KeyPath != "" && !a.t.ownRefused { // its passphrase is not asked for in vain
 		s, err := a.keyFile(p)
 		if err != nil {
 			return nil, a.noKey(err)
 		}
-		with(safe(s))
+		a.own = string(s.PublicKey().Marshal())
+		with(safe(s), nil)
 	}
 	if inAgent != "" {
 		s, err := a.fromAgent(p.AgentSocket, inAgent)
@@ -656,40 +756,64 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 			return nil, a.noKey(a.fail(err))
 		}
 		for _, x := range s {
-			with(safe(x))
+			with(safe(x), nil)
 		}
 	}
-	if a.t.Key != "" {
+	if a.t.Key != "" || a.t.ownKeyOnly {
 		return out, nil
 	}
-	if sock := credentials.AgentPath(p.AgentSocket); sock != "" && !a.t.ownKeyOnly {
+	conf := a.sshConfig()
+	var held []ssh.Signer // by the agent
+	sock, chose := credentials.AgentPath(p.AgentSocket), p.AgentSocket != "" && p.AgentSocket != "system"
+	if chose && sock != "" {
+		conf.Only = false // the user has said here which agent to use
+	} else if conf.Off {
+		return out, nil
+	}
+	if !chose && conf.Agent != "" {
+		sock, chose = credentials.AgentPath(conf.Agent), true
+	}
+	if sock != "" {
 		if c, err := dialAgent(sock); err == nil {
 			a.agent = c
-			if s, err := agent.NewClient(c).Signers(); err == nil {
-				for _, x := range s {
-					with(safe(x))
-				}
-			} else {
+			if held, err = agent.NewClient(c).Signers(); err != nil {
 				a.d.UI.Notice("SSH agent: " + err.Error())
 			}
-		} else if p.AgentSocket != "" && p.AgentSocket != "system" {
+		} else if chose {
 			a.d.UI.Notice("SSH agent: " + err.Error())
 		}
 	}
-	if a.t.Profile == nil && !a.d.NoDefaultKeys && !a.t.ownKeyOnly {
-		home, _ := os.UserHomeDir()
-		for _, n := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
-			// Only keys that open without a passphrase; others belong in an agent.
-			if b, err := os.ReadFile(filepath.Join(home, ".ssh", n)); err == nil {
-				if s, err := ssh.ParsePrivateKey(b); err == nil {
-					cert, _ = keys.Certificate(filepath.Join(home, ".ssh", n) + "-cert.pub")
-					with(safe(s))
-				}
-				clear(b)
+	files, usual := conf.Files, false
+	if conf.Off {
+		files = nil
+	} else if len(files) == 0 && p.KeyPath == "" && !a.d.NoDefaultKeys {
+		files, usual = usualKeys(), true
+	}
+	own := a.ownKeys(files)
+	for _, k := range own {
+		for _, s := range held {
+			if raw, err := ssh.ParsePublicKey(s.PublicKey().Marshal()); err == nil && same(bare(raw), k.pub) {
+				with(safe(s), k.cert)
+				k.signer = nil // no passphrase is needed
+			}
+		}
+		if k.signer != nil && !usual {
+			with(safe(k.signer), k.cert)
+		}
+	}
+	if !conf.Only {
+		for _, s := range held {
+			with(safe(s), nil)
+		}
+	}
+	if usual {
+		for _, k := range own {
+			if k.signer != nil {
+				with(safe(k.signer), k.cert)
 			}
 		}
 	}
-	if cert != nil && p.CertPath != "" {
+	if cert != nil && p.CertPath != "" && !a.t.ownRefused {
 		a.d.UI.Notice("Certificate " + p.CertPath + ": its key is neither in the key file nor in the SSH agent")
 	}
 	return out, nil
@@ -721,7 +845,7 @@ func (a *auth) certificate(p credentials.Profile) *ssh.Certificate {
 // withoutSHA1 keeps an RSA key from signing with SHA-1, which the library
 // would do for a server that does not say what it supports.
 func withoutSHA1(s ssh.Signer) ssh.Signer {
-	if as, ok := s.(ssh.AlgorithmSigner); ok && s.PublicKey().Type() == ssh.KeyAlgoRSA {
+	if as, ok := s.(ssh.AlgorithmSigner); ok && slices.Contains([]string{ssh.KeyAlgoRSA, ssh.CertAlgoRSAv01}, s.PublicKey().Type()) {
 		if m, err := ssh.NewSignerWithAlgorithms(as, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}); err == nil {
 			return m
 		}
@@ -786,7 +910,21 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 	return s, nil
 }
 
+// over tells why nobody should be asked for more on this connection.
+func (a *auth) over() error {
+	if a.declined && !a.t.noLocked {
+		return errCancelled // the other keys come first, on a new one
+	}
+	if a.line == nil { // the login of a proxy
+		return nil
+	}
+	return a.line.broken()
+}
+
 func (a *auth) password() (string, error) {
+	if err := a.over(); err != nil {
+		return "", err
+	}
 	a.login = true
 	if ref := a.profile().PasswordRef; ref != "" && !a.pwUsed {
 		a.pwUsed = true
@@ -806,6 +944,7 @@ func (a *auth) password() (string, error) {
 
 func (a *auth) typedPassword(text string) (string, error) {
 	a.typed = ""
+	a.why()
 	r, err := a.question(Question{Text: text, Fields: []Field{{Label: "Password"}}, Remember: a.profile().PasswordRef == ""})
 	if err != nil {
 		return "", err
@@ -824,6 +963,9 @@ var (
 // interactive answers what it safely can and asks the user for the rest. A
 // stored secret is only sent for a hidden prompt that clearly names it.
 func (a *auth) interactive(name, instruction string, questions []string, echos []bool) ([]string, error) {
+	if err := a.over(); err != nil {
+		return nil, err
+	}
 	a.login = true
 	if len(questions) == 0 {
 		if instruction != "" {
@@ -868,6 +1010,7 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 	if len(fields) > 0 {
 		if pw != -1 {
 			a.typed = ""
+			a.why()
 		}
 		r, err := a.question(Question{Text: strings.TrimSpace(name + "\n" + instruction), Fields: fields, Remember: pw >= 0 && p.PasswordRef == ""})
 		if err != nil {

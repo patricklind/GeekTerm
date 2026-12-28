@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { around, arrange, beside, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -14,6 +14,64 @@ test("split, measure and remove panes", () => {
   expect(measure(setRatio(l, "", 5)).rects["1"].w).toBeCloseTo(0.9);
   expect(remove(l, "2")).toEqual({ dir: "row", ratio: 0.5, a: { pane: "1" }, b: { pane: "3" } });
   expect(remove({ pane: "1" }, "1")).toBeNull();
+});
+
+const both = (a: Layout, b: Layout, dir: "row" | "col" = "row"): Layout => ({ dir, ratio: 0.5, a, b });
+const one = (pane: string): Layout => ({ pane });
+
+test("a terminal is put beside another or beside all", () => {
+  const l = both(one("1"), one("2"));
+  expect(panes(place(l, one("3"), { at: "2", side: "left" }))).toEqual(["1", "3", "2"]);
+  expect(measure(place(l, one("3"), { at: "1", side: "bottom" })).rects["3"]).toEqual({ x: 0, y: 0.5, w: 0.5, h: 0.5 });
+  // Beside all of them it gets a third, as the others.
+  const m = measure(place(l, one("3"), { at: "", side: "right" })).rects;
+  for (const id of ["1", "2", "3"]) expect(m[id].w).toBeCloseTo(1 / 3);
+  expect(measure(place(l, both(one("3"), one("4")), { at: "", side: "left" })).rects["3"].w).toBeCloseTo(0.25);
+  expect(measure(place(l, one("3"), { at: "", side: "top" })).rects["3"]).toEqual({ x: 0, y: 0, w: 1, h: 0.5 });
+  expect(panes(swap(l, "1", "2"))).toEqual(["2", "1"]);
+  expect(around([m["1"], m["2"]]).w).toBeCloseTo(2 / 3);
+});
+
+test("terminals are arranged with equal room", () => {
+  for (let n = 1; n <= 9; n++) {
+    const ids = Array.from({ length: n }, (_, i) => `${i}`), l = arrange(ids, "grid"), r = Object.values(measure(l).rects);
+    expect(panes(l)).toEqual(ids);
+    expect(r.reduce((sum, x) => sum + x.w * x.h, 0)).toBeCloseTo(1);
+    expect(new Set(r.map((x) => x.h.toFixed(6))).size).toBe(1);
+  }
+  const long = arrange(Array.from({ length: 40 }, (_, i) => `${i}`), "row");
+  expect(Object.values(measure(long).rects).every((r) => Math.abs(r.w - 1 / 40) < 1e-9)).toBe(true);
+  expect(measure(arrange(["1", "2", "3"], "row")).rects["2"].w).toBeCloseTo(1 / 3);
+  expect(measure(arrange(["1", "2", "3"], "col")).rects["3"].h).toBeCloseTo(1 / 3);
+});
+
+test("a terminal is moved and sized with the keyboard", () => {
+  const l = both(one("1"), both(one("2"), one("3"), "col")), r = measure(l).rects;
+  expect([beside(r, "1", "right"), beside(r, "3", "left"), beside(r, "3", "top"), beside(r, "1", "left")]).toEqual(["2", "1", "2", ""]);
+  expect(panes(shift(l, "3", "left"))).toEqual(["3", "2", "1"]);
+  // At the edge it takes the whole side, and then it can go no further.
+  const down = shift(l, "1", "bottom");
+  expect(measure(down).rects["1"]).toEqual({ x: 0, y: expect.closeTo(2 / 3), w: 1, h: expect.closeTo(1 / 3) });
+  expect(shift(down, "1", "bottom")).toBe(down);
+  expect(shift(one("1"), "1", "left")).toEqual(one("1"));
+  expect(measure(grow(l, "3", "col", 0.05)).rects["3"].h).toBeCloseTo(0.55);
+  expect(measure(grow(l, "3", "row", 0.05)).rects["3"].w).toBeCloseTo(0.55);
+  expect(grow(l, "1", "col", 0.05)).toEqual(l);
+});
+
+test("where the pointer lets go", () => {
+  const l = both(one("1"), one("2")), r = measure(l).rects, at = (x: number, y: number) => spotAt(r, x, y, 1000, 600);
+  expect(at(5, 300)).toEqual({ at: "", side: "left" });
+  expect(at(60, 300)).toEqual({ at: "1", side: "left" });
+  expect(at(250, 300)).toEqual({ at: "1", side: "middle" });
+  expect(at(520, 300)).toEqual({ at: "2", side: "left" });
+  expect(at(750, 560)).toEqual({ at: "2", side: "bottom" });
+  expect(at(750, 596)).toEqual({ at: "", side: "bottom" });
+  expect(at(-1, 5)).toBeNull();
+  // One terminal has no other edge than its own.
+  expect(spotAt({ 1: { x: 0, y: 0, w: 1, h: 1 } }, 5, 300, 1000, 600)).toEqual({ at: "1", side: "left" });
+  const half = measure(place(l, one("3"), { at: "1", side: "left" })).rects;
+  expect([roomy(r, half, 1000, 600), roomy(r, half, 900, 600), roomy(half, half, 300, 100)]).toEqual([true, false, true]);
 });
 
 test("quick connect addresses", () => {
@@ -120,4 +178,41 @@ test("variables in saved commands", () => {
 test("the host of a terminal", () => {
   for (const [x, want] of [["admin@10.0.0.1:22", "10.0.0.1"], ["sw1.lan", "sw1.lan"], ["a@b@sw1", "sw1"], ["[fe80::1%en0]:22", "fe80::1%en0"], ["2001:db8::1", "2001:db8::1"], ["/dev/cu.usb0", ""], ["COM3", ""], ["Local terminal", ""], ["", ""]])
     expect(hostOf(x)).toBe(want);
+});
+
+test("one word for how a terminal is doing", () => {
+  expect(statusOf({ state: "connected", again: false }, true)).toBe("wait");
+  expect(statusOf({ state: "closed", again: true }, false)).toBe("again");
+  expect(statusOf({ state: "connecting", again: true }, false)).toBe("connecting");
+  expect(statusOf({ state: "closed", again: false }, false)).toBe("closed");
+  expect(worst(["connected", "closed", "again"])).toBe("again");
+  expect(worst(["connected", "wait"])).toBe("wait");
+  expect(best(["closed", "connected", "connecting"])).toBe("connected");
+  expect(worst([])).toBe("closed");
+});
+
+test("tabs can be moved", () => {
+  const l = ["a", "b", "c"];
+  expect(moveTo(l, 0, 2)).toEqual(["b", "c", "a"]);
+  expect(moveTo(l, 2, 0)).toEqual(["c", "a", "b"]);
+  expect(moveTo(l, 0, -1)).toEqual(l);
+  expect(moveTo(l, 2, 9)).toEqual(l);
+  expect(moveTo(l, -1, 0)).toBe(l);
+});
+
+test("the time of a ping", () => {
+  expect(pingTime("64 bytes from 10.0.0.1: icmp_seq=0 ttl=64 time=12.345 ms")).toBe("12.345");
+  expect(pingTime("Svar fra 10.0.0.1: byte=32 tid<1ms TTL=128")).toBe("<1");
+  expect(pingTime("Reply from 10.0.0.1: bytes=32 time=4ms TTL=57")).toBe("4");
+  expect(pingTime("Request timeout for icmp_seq 3")).toBe("");
+  expect(pingTime("round-trip min/avg/max/stddev = 1.1/2.2/3.3/0.4 ms")).toBe("");
+});
+
+test("how long a transfer has left", () => {
+  const seen = [{ at: 0, done: 0 }, { at: 2000, done: 200 }, { at: 5000, done: 500 }];
+  expect(pace(seen, 1000, 5000)).toEqual({ left: 5, still: 0 });
+  expect(pace(seen, 1000, 17_000)).toEqual({ left: -1, still: 12 });
+  expect(pace(seen.slice(0, 2), 1000, 2000).left).toBe(-1); // too early to tell
+  expect(pace(seen, 0, 5000).left).toBe(-1); // nobody knows how large it is
+  expect(pace([], 10, 0)).toEqual({ left: -1, still: 0 });
 });

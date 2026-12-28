@@ -20,6 +20,7 @@ import (
 	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/geekterm/geekterm/internal/sshconfig"
 )
 
 // saved is one session of PuTTY or KiTTY: names and values.
@@ -106,7 +107,7 @@ func readRegistry(text, name string) (*Plan, error) {
 				continue
 			}
 			if len(list) >= maxSessions {
-				return nil, errTooLarge
+				return nil, sshconfig.ErrTooLarge
 			}
 			at = &saved{unescape(path[i+1:]), strings.ToLower(path[:i]), map[string]string{}}
 			list = append(list, at)
@@ -165,7 +166,7 @@ func puttyFolder(dir string) ([]*saved, error) {
 		return nil, err
 	}
 	if len(files) > maxSessions {
-		return nil, errTooLarge
+		return nil, sshconfig.ErrTooLarge
 	}
 	var list []*saved
 	for _, f := range files {
@@ -363,7 +364,7 @@ func (p *Plan) puttyKey(id, name, key string) {
 		return
 	}
 	// The path belongs to the computer that the file came from.
-	if network(key) || !filepath.IsAbs(key) {
+	if sshconfig.Network(key) || !filepath.IsAbs(key) {
 		p.left(NoKey, name, key)
 	} else if st, err := os.Stat(key); err != nil || !st.Mode().IsRegular() {
 		p.left(NoKey, name, key)

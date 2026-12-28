@@ -91,6 +91,10 @@ The database has file mode 0600 and holds host names, user names, references and
 - New keys are saved with access for the owner only. On Windows, Go does not set this: the file gets the permissions of its folder.
 - A PuTTY key file is used only if its checksum is right and its private part belongs to its public part. How much memory and time it may ask for is limited.
 - Putting a key on a server gives whoever has the key access to it. It is done only after a confirmation that names the server, sends only the public part, and is noted in the audit list.
-- Default key files are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.
+- Key files in `~/.ssh` are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.
+- A server that you accept sees the public keys that are offered to it, as with `ssh`. `IdentitiesOnly yes` in `~/.ssh/config`, or a key chosen for the session, limits it to one.
+- A password is never sent, nor asked for, on a connection where you said no to a passphrase or that the server has closed. When the agent refuses to sign, you are told so and no other keys are tried in its place.
+- An agent that a credential profile names is used also when `~/.ssh/config` says `IdentitiesOnly` or `PubkeyAuthentication no`, as you chose it in GeekTerm.
+- `~/.ssh/config` is only read. Its commands are never run, and a path to another computer is not followed on Windows.
 - `~/.ssh/known_hosts` is trusted for reading, and never written.
 - No external security review has been made.

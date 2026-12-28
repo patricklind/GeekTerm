@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/geekterm/geekterm/internal/sshconfig"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -21,7 +22,7 @@ func puttySessions() ([]*saved, error) {
 		return nil, err
 	}
 	if len(names) > maxSessions {
-		return nil, errTooLarge
+		return nil, sshconfig.ErrTooLarge
 	}
 	var list []*saved
 	for _, n := range names {
