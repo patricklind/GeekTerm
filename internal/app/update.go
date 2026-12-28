@@ -33,6 +33,8 @@ type UpdateState struct {
 	// Cannot tells why this copy cannot replace itself. The user can still
 	// fetch the new version from the page.
 	Cannot string `json:"cannot"`
+	// Admin is when Windows will ask for an administrator before it is installed.
+	Admin bool `json:"admin"`
 }
 
 // UpdateService finds, fetches and installs new versions of GeekTerm.
@@ -41,6 +43,10 @@ type UpdateService struct {
 	u      *updater.Updater
 	source *update.Source
 	place  func() error
+	kind   string // of installer, when that does the update
+	hand   func(update.Job) error
+	quit   func()
+	job    update.Job // that is ready
 	// restart closes GeekTerm in the way that the user expects, and calls do.
 	restart func(do func() error, failed func(error))
 	emit    func(UpdateState)
@@ -60,11 +66,16 @@ const notReplaced = "the new version could not take the place of this one; fetch
 
 // NewUpdateService takes the updater of Wails, which replaces the program.
 func NewUpdateService(c *Core, u *updater.Updater, restart func(do func() error, failed func(error))) *UpdateService {
-	s := &UpdateService{c: c, u: u, place: update.Place, restart: restart, now: UpdateState{State: "off"}, emit: func(x UpdateState) {
+	s := &UpdateService{c: c, u: u, place: update.Place, kind: update.Kind(), hand: update.Hand, restart: restart, now: UpdateState{State: "off"}, emit: func(x UpdateState) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("update", x)
 		}
 	}}
+	s.quit = func() {
+		if a := application.Get(); a != nil {
+			a.Quit()
+		}
+	}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	if !update.Enabled() {
 		return s
@@ -204,10 +215,10 @@ func (s *UpdateService) check(quiet bool) error {
 	}
 	s.set(func(x *UpdateState) {
 		if *x = (UpdateState{State: "latest"}); r != nil {
-			*x = UpdateState{State: "available", Version: r.Version, Notes: r.Notes, Page: update.Base + "/tag/v" + r.Version}
+			*x = UpdateState{State: "available", Version: r.Version, Notes: r.Notes, Page: update.Base + "/tag/v" + r.Version, Admin: s.kind != ""}
 			if err := s.place(); err != nil {
 				x.Cannot = err.Error()
-			} else if r.Artifact.Filename == "" {
+			} else if s.kind == "" && r.Artifact.Filename == "" || s.kind != "" && !s.source.Has(s.kind) {
 				x.Cannot = "there is no new version for this kind of computer"
 			}
 			if r.Version == s.failed {
@@ -233,7 +244,16 @@ func (s *UpdateService) Fetch() error {
 	s.busy.Add(1)
 	s.mu.Unlock()
 	defer s.busy.Done()
-	err := s.u.DownloadAndInstall(ctx)
+	var err error
+	if s.kind == "" {
+		err = s.u.DownloadAndInstall(ctx)
+	} else {
+		var job update.Job
+		job, err = s.source.Installer(ctx, s.kind)
+		s.mu.Lock()
+		s.job = job
+		s.mu.Unlock()
+	}
 	s.set(func(x *UpdateState) {
 		s.cancel = nil
 		if x.State = "ready"; err != nil {
@@ -272,6 +292,13 @@ func (s *UpdateService) Restart() error {
 			return nil // asked for in two windows
 		}
 		_ = s.c.DB.SetSetting(context.Background(), "update-wanted", want)
+		if s.kind != "" {
+			if err := s.hand(s.job); err != nil {
+				return err
+			}
+			s.quit()
+			return nil
+		}
 		if err := s.u.Restart(context.Background()); !errors.Is(err, updater.ErrRestartPending) {
 			return err
 		}
@@ -295,7 +322,13 @@ func (s *UpdateService) Close() {
 	case <-time.After(3 * time.Second):
 	}
 	if s.State().State != "ready" {
-		return // when it restarts, the files belong to the helper of Wails
+		return // when it restarts, the files belong to the helper
+	}
+	if s.kind != "" {
+		if err := s.job.Discard(); err != nil {
+			slog.Warn("remove the new version", "error", err)
+		}
+		return
 	}
 	if dir := filepath.Dir(s.u.DownloadedPath()); strings.HasPrefix(filepath.Base(dir), "wails-update-") {
 		if err := os.RemoveAll(dir); err != nil {

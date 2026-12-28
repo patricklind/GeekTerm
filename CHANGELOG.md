@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- GeekTerm can update itself on Windows also when it is installed for all users, with the installer or with an `.msi` file. It fetches the same kind of installer, checks that GeekTerm has signed it, closes, and Windows asks for an administrator. If you say no, the version that you have opens again. This works from 0.10.0 on, so 0.10.0 itself must be installed by hand on those computers.
+
 ## 0.9.0
 
 - The settings are easier to find your way in: clearer groups, a picture for each page, and updates on a page of their own. A setting that you have changed has a small arrow that puts the standard value back. The window opens on the page where you left it.

@@ -160,7 +160,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         pick("updates", t("Look for new versions"), [...(p.updates === "ask" ? [["ask", t("Not chosen: only when I ask")] as ["ask", string]] : []), ["tell", t("Look once a day and tell me")], ...(!info?.noUpdate || p.updates === "fetch" ? [["fetch", t("Fetch them too, and ask before restarting")] as ["fetch", string]] : []), ["off", t("Only when I ask")]],
           `${p.updates === "ask" ? t("GeekTerm does not look by itself until you choose it here.") + " " : ""}${t("Asks GitHub for the newest version. Nothing about you or your sessions is sent.")}`),
         button(t("Look for a new version"), t("Look now…"), "update"),
-        !!info?.noUpdate && { label: t("This copy cannot update itself"), hint: os === "windows" ? t("It is installed for all users or with the .msi file. Get the new version from the page with the releases, or install GeekTerm for yourself only with the .exe file; then it can.") : terr(info.noUpdate), keys: [], plain: true, el: <button type="button" onClick={() => api.openURL(RELEASES).catch((e) => setErr(message(e)))}>{t("Open the page…")}</button> } ] } ] },
+        !!info?.noUpdate && { label: t("This copy cannot update itself"), hint: terr(info.noUpdate), keys: [], plain: true, el: <button type="button" onClick={() => api.openURL(RELEASES).catch((e) => setErr(message(e)))}>{t("Open the page…")}</button> } ] } ] },
     { name: t("About"), icon: "info", groups: [
       { name: "GeekTerm", rows: [
         { label: t("Version"), keys: [], plain: true, el: <span className="mono">{info && `${info.version} · ${{ darwin: "macOS", windows: "Windows", linux: "Linux" }[os]} · ${info.arch === "arm64" ? "ARM64" : "x64"}`}</span> },

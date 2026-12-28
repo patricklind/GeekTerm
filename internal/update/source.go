@@ -25,6 +25,7 @@ type Source struct {
 	client *http.Client
 	mu     sync.Mutex
 	err    error
+	feed   *Feed // of the last new version
 }
 
 var _ updater.Provider = (*Source)(nil)
@@ -83,6 +84,9 @@ func (s *Source) check(ctx context.Context, req updater.CheckRequest) (*updater.
 	if !Newer(f.Version, req.CurrentVersion) {
 		return nil, nil
 	}
+	s.mu.Lock()
+	s.feed = f
+	s.mu.Unlock()
 	r := &updater.Release{Version: f.Version, Notes: f.Notes, PublishedAt: f.Published}
 	// Without a file the user can still be told that there is a new version.
 	if x := f.file(req.Platform, req.Arch); x != nil {

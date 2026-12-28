@@ -122,7 +122,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 | Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
 |  | Choose the configuration folder | Done | At the first start and later; also through an environment variable. Tried on macOS | 8 |
-|  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, not on Windows | 8 |
+|  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, and is tried on Windows for each change. Also when it is installed for all users on Windows | 8 |
 |  | Report a bug | Partly | Through the browser. The receiver that makes an account unnecessary is built and tested against a simulated GitHub, but not put up | 8 |
 
 ## Beyond the list

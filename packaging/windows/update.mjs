@@ -37,7 +37,7 @@ fs.writeFileSync(door, source.replace(options, `${options}AdditionalBrowserArgs:
 fs.writeFileSync(overlay, JSON.stringify({ Replace: { [main]: door } }));
 execFileSync("go", ["build", "-overlay", overlay, "-trimpath", "-tags", "production", "-ldflags", `-s -w -H windowsgui ${flags}`, "-o", exe, "./cmd/desktop"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOARCH: arch } });
 for (const a of ["amd64", "arm64"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-windows-${a}.exe`), Buffer.concat([fs.readFileSync(exe), Buffer.from("the new version")]));
-fs.writeFileSync(path.join(files, `GeekTerm-${version}-macos.zip`), "not used");
+for (const n of ["macos.zip", "setup.exe", "x64.msi", "arm64.msi"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-${n}`), "not used");
 fs.writeFileSync(path.join(at, "notes"), "A version for trying");
 execFileSync("go", ["run", "-ldflags", flags, "./packaging/release", "sign", version, files, path.join(at, "notes")], { stdio: "inherit", env: { ...process.env, UPDATE_KEY: raw(privateKey, "d") } });
 const before = sum(exe), wanted = sum(path.join(files, `GeekTerm-${version}-windows-${arch}.exe`));
