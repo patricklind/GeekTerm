@@ -54,6 +54,8 @@ const running = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Com
 
 // page runs a function in the window of the program.
 async function page(run, ...values) {
+  // This computer only; the debugging port has no HTTPS.
+  // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
   const t = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).find((x) => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl);
   // One question at a time.

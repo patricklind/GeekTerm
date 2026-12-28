@@ -51,7 +51,23 @@ func TestShells(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			c.Write([]byte("echo re''ady\n"))
+			// Enter again and again: PowerShell takes one that comes before it is
+			// ready as a new line in the same command.
+			c.Write([]byte("echo re''ady\r"))
+			enter := time.NewTicker(time.Second)
+			defer enter.Stop()
+			stop := make(chan struct{})
+			defer close(stop)
+			go func() {
+				for {
+					select {
+					case <-stop:
+						return
+					case <-enter.C:
+						c.Write([]byte("\r"))
+					}
+				}
+			}()
 			expect(t, answering{c}, "ready")
 			if got := c.(*localConn).cmd.Path; got != s.ID {
 				t.Fatal(got)
