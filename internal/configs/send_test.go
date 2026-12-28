@@ -52,6 +52,7 @@ type box struct {
 	prompt string
 	run    func(b *box, cmd string) (string, error)
 	got    []string
+	denies string // what it says to a banner that it does not take
 }
 
 func (b *box) Prompt() string { return b.prompt }
@@ -60,9 +61,13 @@ func (b *box) Run(cmd string, _ time.Duration) (string, error) {
 	return b.run(b, strings.TrimSpace(cmd))
 }
 
-func (b *box) Text(lines []string, _ time.Duration) (string, error) {
+func (b *box) Text(lines []string, _ time.Duration) (string, bool, error) {
+	if b.denies != "" {
+		b.got = append(b.got, lines[0])
+		return strings.TrimPrefix(b.denies, "-"), false, nil
+	}
 	b.got = append(b.got, "text:"+strings.Join(lines, "/"))
-	return "", nil
+	return "", true, nil
 }
 
 func cisco(b *box, cmd string) (string, error) {
@@ -247,6 +252,21 @@ func TestSend(t *testing.T) {
 				t.Errorf("%q", said)
 			}
 		})
+	}
+}
+
+// The text of a banner that was refused would be commands.
+func TestRefusedBanner(t *testing.T) {
+	for denies, want := range map[string]string{"% Authorization failed.": "refused at line 2: % Authorization failed.", "-": "refused at line 2: the equipment did not ask"} {
+		p, err := Prepare("ios", "sw#", "vlan 1\nbanner motd ^C\nno vlan 10\n^C\nvlan 2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := &box{prompt: "sw#", run: cisco, denies: denies}
+		d, err := Send(b, p, func(int, string) {})
+		if err == nil || !strings.Contains(err.Error(), want) || d.Lines != 1 || strings.Join(b.got, "|") != "configure terminal|vlan 1|banner motd ^C|end" {
+			t.Errorf("%v %+v %q", err, d, b.got)
+		}
 	}
 }
 
