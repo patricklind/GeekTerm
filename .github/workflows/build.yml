@@ -146,6 +146,8 @@ jobs:
       - name: Start the program
         shell: pwsh
         run: packaging/windows/smoke.ps1 build/windows/amd64/GeekTerm.exe
+      - name: Update to a new version
+        run: node packaging/windows/update.mjs
       - name: Installer
         shell: pwsh
         run: |

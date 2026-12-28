@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+- The settings are easier to find your way in: clearer groups, a picture for each page, and updates on a page of their own. A setting that you have changed has a small arrow that puts the standard value back. The window opens on the page where you left it.
+- The settings suit the computer you use. They name the things of macOS, Windows or Linux, such as Finder or File Explorer, and offer only the fonts that are installed.
+- Choose the shell of local terminals under Settings > Terminal: on Windows PowerShell 7, Windows PowerShell, Command Prompt, WSL or Git Bash, and on macOS and Linux those that are installed.
+- Open the folders with logs and data in the file manager, straight from the settings.
+- On a Mac, Settings and Check for Updates are in the GeekTerm menu, as in other programs.
+- The subnet calculator has a button, a list of masks, and a list of the ways a network can be divided. It no longer shows an error while you are still writing.
+- Settings > Updates tells when a copy cannot update itself, and why. On Windows that is one that is installed for all users or with an `.msi` file.
+- After an update on Windows the old program is removed from the folder, and the list of installed programs shows the right version.
+- Now and then a local terminal could not be opened on a Mac. GeekTerm now tries again.
+
 ## 0.8.1
 
 - An upload that lost its connection and is given up leaves no half file on the server. It is removed when you clear the transfer or quit GeekTerm, and if there is no connection then, the next time you open the file panel in the same session. GeekTerm first compares the file with yours, and leaves it if it is not the part that was sent.

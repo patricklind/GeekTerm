@@ -11,7 +11,7 @@ import (
 
 func TestLocalShell(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	c, err := Local("xterm-256color", 91, 33)
+	c, err := Local("", "xterm-256color", 91, 33)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,10 +24,48 @@ func TestLocalShell(t *testing.T) {
 	}
 }
 
+// Every shell in the list starts, with an environment of the user's own.
+func TestShells(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	list := Shells()
+	if len(list) == 0 {
+		t.Skip("no list of shells here")
+	}
+	for _, s := range list {
+		t.Run(s.ID, func(t *testing.T) {
+			c, err := Local(s.ID, "xterm-256color", 80, 24)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.Write([]byte("echo re''ady\n"))
+			expect(t, c, "ready")
+			if got := c.(*localConn).cmd.Path; got != s.ID {
+				t.Fatal(got)
+			}
+			c.Close() // it may write its history before it ends
+			c.Wait()
+		})
+	}
+}
+
+func TestShellList(t *testing.T) {
+	if got := shells([]string{"# a list", "", "/bin/sh", " /bin/sh ", "bash", "/bin/ls", "/nowhere/zsh", "/bin/../bin/sh"}); len(got) != 1 || got[0].ID != "/bin/sh" {
+		t.Fatalf("%+v", got)
+	}
+	// One that is gone, or a program that is no shell, gives the standard one.
+	t.Setenv("SHELL", "/bin/sh")
+	for _, id := range []string{"", "/nowhere/zsh", "/bin/ls", "pwsh"} {
+		if s, err := shellFor(id); err != nil || s.path != "/bin/sh" {
+			t.Errorf("%q: %+v %v", id, s, err)
+		}
+	}
+}
+
 // Closing the tab at an idle prompt must end the shell and leave no zombie.
 func TestLocalShellClose(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	c, err := Local("xterm", 80, 24)
+	c, err := Local("", "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

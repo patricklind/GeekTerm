@@ -100,6 +100,7 @@ func (s *UpdateService) Run() {
 	s.load()
 	go func() {
 		update.Sweep(updateEvery)
+		update.Listed(Version)
 		for wait := updateFirst; ; wait = time.Hour {
 			select {
 			case <-s.ctx.Done():

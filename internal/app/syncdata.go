@@ -68,7 +68,7 @@ const (
 
 // The preferences that belong to one computer: its screen, its fonts and disks,
 // what it starts with, and how careful it is.
-var ownPreferences = []string{"logDir", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+var ownPreferences = []string{"logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
 
 // lists are settings that hold several things, each with a name of its own.
 var lists = map[string]struct {

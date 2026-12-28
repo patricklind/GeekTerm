@@ -208,6 +208,8 @@ export function keyOf(e: Press): string {
 }
 /** Keys needed for writing cannot be taken without Ctrl, Alt or Cmd. */
 export const mappable = (key: string) => /(Ctrl|Alt|Meta)\+/.test(key) || /(^|\+)(F\d+|Numpad\w+|Insert|Delete|Home|End|Page\w+|Arrow\w+|Pause|ScrollLock|PrintScreen|ContextMenu)$/.test(key);
+export type System = "darwin" | "windows" | "linux";
+export const systemOf = (platform: string): System => (platform.startsWith("Mac") ? "darwin" : platform.startsWith("Win") ? "windows" : "linux");
 export const keyText = (key: string, mac = navigator.platform.startsWith("Mac")) =>
   key.replace(/(^|\+)(Key|Digit)(\w)$/, "$1$3").replace("Meta+", mac ? "Cmd+" : "Win+").replace("Alt+", mac ? "Option+" : "Alt+");
 const ESCAPES: Record<string, string> = { r: "\r", n: "\n", t: "\t", e: "\x1b", "\\": "\\" };
@@ -383,4 +385,14 @@ export function pace(seen: Sample[], total: number, now: number): { left: number
   if (!last) return { left: -1, still: 0 };
   const from = seen.find((x) => now - x.at <= 10_000) ?? last, time = now - from.at, moved = last.done - from.done;
   return { still: Math.floor((now - last.at) / 1000), left: total > 0 && time >= 3000 && moved > 0 ? Math.max(0, (total - last.done) * time / moved / 1000) : -1 };
+}
+
+/** How a network of this length can be divided. The networks of IPv6 end at /64, unless it is smaller itself. */
+export function divisions(bits: number, width: number): { bits: number; parts: bigint; hosts: bigint }[] {
+  const last = width === 128 && bits < 64 ? 64 : width, out = [];
+  for (let n = bits + 1; n <= last; n++) {
+    const size = 1n << BigInt(width - n);
+    out.push({ bits: n, parts: 1n << BigInt(n - bits), hosts: width === 32 && n < 31 ? size - 2n : size });
+  }
+  return out;
 }

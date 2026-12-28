@@ -50,6 +50,7 @@
 - [x] Scripts: editor, send, wait, run with paging, passwords from the profile, files, several terminals
 - [x] Command palette, and variables in saved commands
 - [x] Settings window with search, preview, colour schemes and values for all sessions
+- [x] Settings that suit macOS, Windows and Linux, and a choice of shell for local terminals
 - [x] Simpler interface after a review of usability, design and accessibility
 - [x] Script engine corrected after a security review (21 findings)
 - [x] Script recorder

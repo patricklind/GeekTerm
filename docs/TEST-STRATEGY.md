@@ -68,6 +68,7 @@
 | Integration | TFTP server: both directions, block sizes, text mode, lost and repeated packets, networks, hostile names, links, long pauses, equipment that starts over, the address that answers, too many transfers | Simulated clients, and the `tftp` program in macOS |
 | Integration | Updates: false and foreign signatures, another file or length, older versions, redirects, a server that is gone, the choice of the user, once a day | `internal/update`, `internal/app/update_test.go` |
 | Manual | A copy of the real application on macOS fetched a newer one from a local server, was exchanged and started again, with an intact signature | 2026-12-27 |
+| Windows | A whole update: a real GeekTerm finds, fetches and starts a new version signed with a key made for the test, and removes the old one | GitHub's Windows computer, `packaging/windows/update.mjs` |
 | Integration | Network tools: subnets, masks and parts, port lists, open and closed ports, DNS answers from a small server in the test, ping and traceroute to this computer with the real programs, stopping, the lock | `internal/nettools`, `internal/app/nettools_test.go`; also run on Windows by GitHub Actions |
 | Manual | All five network tools by a script inside the real app on macOS | 2026-12-27 |
 | Integration | Who an address belongs to: answers, redirects, refusals and too long ones from a server in the test, special addresses, MAC addresses in all ways of writing, small lists of makers | `internal/nettools/owner_test.go` |
