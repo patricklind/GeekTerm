@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The subnet tool can allocate variable-length IPv4 and IPv6 subnets from requested host counts. IPv4 allocations account for network and broadcast addresses, including `/31` links and `/32` host routes.
+- Configuration sending can import a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`, after an explicit risk acknowledgement. Fingerprint-based certificate authentication remains manual.
+
 ## 0.10.0
 
 - GeekTerm can update itself on Windows also when it is installed for all users, with the installer or with an `.msi` file. It fetches the same kind of installer, checks that GeekTerm has signed it, closes, and Windows asks for an administrator. If you say no, the version that you have opens again. This works from 0.10.0 on, so 0.10.0 itself must be installed by hand on those computers.

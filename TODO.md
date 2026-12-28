@@ -37,9 +37,10 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
+- [x] Variable-length IPv4 and IPv6 subnet plans from requested host counts
 - [ ] 👤 Fetch the real list of makers of MAC addresses once from GeekTerm. It was only tried with small lists made for the tests
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
-- [ ] 💻 Send texts over several lines other than banners, such as certificates
+- [x] 💻 Send a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`; test against real equipment remains
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH, PuTTY and those with XML or `.ini` files
 - [ ] 👤 Import of an XML export and a folder of `.ini` files that a terminal program has written itself, through the file dialogs
 - [ ] 👤 Import from PuTTY on a Windows computer, with sessions that PuTTY itself has saved

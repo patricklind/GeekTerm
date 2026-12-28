@@ -11,6 +11,19 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+func TestPlanSubnetsService(t *testing.T) {
+	keyring.MockInit()
+	c, err := NewCore(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	plan, err := NewNetService(c).PlanSubnets("192.0.2.0/28", "6,2,1")
+	if err != nil || len(plan) != 3 || plan[0].Prefix != "192.0.2.0/29" || plan[2].Prefix != "192.0.2.10/31" {
+		t.Fatalf("PlanSubnets: %+v, %v", plan, err)
+	}
+}
+
 func TestNetService(t *testing.T) {
 	keyring.MockInit()
 	ctx := context.Background()

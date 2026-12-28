@@ -456,13 +456,14 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 // opensText is what equipment says when it takes the next lines as a text, as
 // in "Enter TEXT message.  End with the character '#'."
 var opensText = regexp.MustCompile(`(?im)^\W*enter\b.*\b(text|message|banner)\b`)
+var opensCertificate = regexp.MustCompile(`(?im)^\W*enter the base 64 encoded (?:ca )?certificate\.?\s*$`)
 
 // openLimit is long, as the right to a command may be asked for on a server.
 var openLimit = 30 * time.Second
 
-// Text sends a command that goes on over several lines, as a banner, which has
-// no prompt before its end. The lines after the first are only sent when the
-// equipment says that it waits for a text, since they would be commands
+// Text sends a command that goes on over several lines, such as a banner or a
+// certificate import. The lines after the first are only sent when the
+// equipment says that it waits for text, since they would be commands
 // otherwise. If it does not, opened is false and out is what it said. Else out
 // is what came after the last line.
 func (p *Tap) Text(lines []string, limit time.Duration) (out string, opened bool, err error) {
@@ -598,7 +599,7 @@ func (p *Tap) result(cmd, prompt string, limit time.Duration, text bool) (out st
 		if at < 0 { // the command was not repeated as it was written
 			at = bytes.IndexByte(p.done, '\n') + 1
 		}
-		if text && (last == "" || last == ">") && opensText.Match(p.done[at:]) {
+		if text && ((last == "" || last == ">") && opensText.Match(p.done[at:]) || opensCertificate.Match(p.done[at:])) {
 			opened = true
 			p.reset()
 			return true

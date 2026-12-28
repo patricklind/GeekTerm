@@ -1,7 +1,7 @@
 // Small tools beside the terminal: ping, traceroute, ports, DNS, subnets and owners.
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
-import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type Subnet } from "./api";
+import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
 import { locale, t, terr } from "./i18n";
 import { divisions, hostOf, pingTime } from "./logic";
 import { CopyButton, Icon, Pages } from "./ui";
@@ -11,7 +11,7 @@ const PING = 0, TRACE = 1, PORTS = 2, DNS = 3, NET = 4, WHO = 5;
 const TOOLS = ["ping", "trace", "ports"] as const;
 const TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"];
 // What was written is kept while the panel is closed.
-const wrote = { at: PING, host: "", family: "", count: "0", size: "", whole: false, ports: "22, 23, 80, 443", kind: "", server: "", net: "", split: "", who: "", through: false };
+const wrote = { at: PING, host: "", family: "", count: "0", size: "", whole: false, ports: "22, 23, 80, 443", kind: "", server: "", net: "", split: "", hostCounts: "", who: "", through: false };
 
 const IP = /^\d{1,3}(\.\d{1,3}){3}$/;
 const lengthOf = (x: Subnet) => Number(x.network.split("/")[1]);
@@ -32,9 +32,10 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   const set = (x: Partial<typeof wrote>) => setV((old) => ({ ...old, ...x }));
   Object.assign(wrote, v);
   const [lines, setLines] = useState<string[]>([]), [ports, setPorts] = useState<NetPort[]>([]), [records, setRecords] = useState<DnsRecord[] | null>(null), [net, setNet] = useState<Subnet | null>(null), [asked, setAsked] = useState(false); // asked: not only written, so a mistake is told as one
+  const [plan, setPlan] = useState<PlannedSubnet[] | null>(null), [planError, setPlanError] = useState("");
   const [live, setLive] = useState(""), [err, setErr] = useState(""), [owner, setOwner] = useState<Owner | null>(null), [makers, setMakers] = useState(""), [fetching, setFetching] = useState(false), [of, setOf] = useState(0), [from, setFrom] = useState(""); // of: whose results are shown
   const [answer, setAnswer] = useState<{ ms: string; at: number } | null>(null), [, tick] = useState(0);
-  const id = useRef(""), gone = useRef(false), pre = useRef<HTMLPreElement>(null), low = useRef(true);
+  const id = useRef(""), gone = useRef(false), pre = useRef<HTMLPreElement>(null), low = useRef(true), planRun = useRef(0);
   const over = () => { id.current = ""; setLive(""); };
   useEffect(() => {
     gone.current = false;
@@ -59,6 +60,13 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
       if (on()) { setNet(x); setErr(""); }
     } catch (e) { if (on()) { setNet(null); setErr(message(e)); } }
   };
+  const planSubnets = async () => {
+    const run = ++planRun.current;
+    setPlanError("");
+    try { const result = await api.planSubnets(v.net, v.hostCounts); if (planRun.current === run) setPlan(result); }
+    catch (e) { if (planRun.current === run) { setPlan(null); setPlanError(message(e)); } }
+  };
+  const invalidatePlan = () => { planRun.current++; setPlan(null); setPlanError(""); };
   useEffect(() => {
     if (v.at !== NET) return;
     let on = true;
@@ -125,12 +133,14 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
       <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
       <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
         {v.at === NET ? <>
-          <label><span>{t("Address or network")}</span><input className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); set({ net: e.target.value }); }} /></label>
-          {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => set({ net: terminal + "/24" })}>{t("Use {host} from the terminal", { host: terminal })}</button>}
+          <label><span>{t("Address or network")}</span><input className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); invalidatePlan(); set({ net: e.target.value }); }} /></label>
+          {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => { invalidatePlan(); set({ net: terminal + "/24" }); }}>{t("Use {host} from the terminal", { host: terminal })}</button>}
           {net && <>
-            <label><span>{net.mask ? t("Mask") : t("Prefix length")}</span><select className="mono" value={lengthOf(net)} onChange={(e) => set({ net: `${net.address}/${e.target.value}` })}>{Array.from({ length: widthOf(net) + 1 }, (_, n) => <option key={n} value={n}>/{n}{net.mask && ` ${maskOf(n)}`}</option>)}</select></label>
+            <label><span>{net.mask ? t("Mask") : t("Prefix length")}</span><select className="mono" value={lengthOf(net)} onChange={(e) => { invalidatePlan(); set({ net: `${net.address}/${e.target.value}` }); }}>{Array.from({ length: widthOf(net) + 1 }, (_, n) => <option key={n} value={n}>/{n}{net.mask && ` ${maskOf(n)}`}</option>)}</select></label>
             {choices.length > 0 && <label><span>{t("Divide into")}</span><select value={choices.some((d) => String(d.bits) === v.split) ? v.split : ""} onChange={(e) => set({ split: e.target.value })}><option value="">{t("Not divided")}</option>{choices.map((d) => <option key={d.bits} value={d.bits}>{net.mask && d.bits < 32 ? t("{n} × /{bits}, {hosts} addresses in each", { n: d.parts.toLocaleString(locale()), bits: d.bits, hosts: d.hosts.toLocaleString(locale()) }) : `${d.parts.toLocaleString(locale())} × /${d.bits}`}</option>)}</select></label>}
           </>}
+          <label><span>{t("Host counts (comma-separated)")}</span><input className="mono" value={v.hostCounts} placeholder="100, 50, 2" spellCheck={false} inputMode="numeric" onChange={(e) => { invalidatePlan(); set({ hostCounts: e.target.value }); }} /></label>
+          <button type="button" className="primary" disabled={!net || !v.hostCounts.trim()} onClick={() => void planSubnets()}>{t("Plan subnets")}</button>
         </> : v.at === WHO ? <label><span>{t("Address")}</span><input className="mono" value={v.who} placeholder={t("IP, AS or MAC")} spellCheck={false} autoCapitalize="off" disabled={!!live} onChange={(e) => set({ who: e.target.value })} /></label> : <>
           <label><span>{v.at === DNS ? t("Name or address") : t("Host")}</span><input className="mono" value={v.host} spellCheck={false} autoCapitalize="off" disabled={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
           {terminal && terminal !== v.host && !live && <button type="button" className="link" onClick={() => set({ host: terminal })}>{t("Use {host} from the terminal", { host: terminal })}</button>}
@@ -150,6 +160,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
         <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>
       </form>
       {err && (v.at === NET && !asked ? <p className="note" role="status">{err}</p> : <p className="error" role="alert">{err}</p>)}
+      {planError && v.at === NET && <p className="error" role="alert">{terr(planError)}</p>}
       <p className="hear" role="status">{!here ? "" : live ? (v.at === PING && answer ? (silent ? t("No answer") : answer.ms ? t("Answers") : "") : "") : lines.length || records || owner ? t("Finished") : ""}</p>
       <div className="found" aria-busy={!!live}>
         {here && from && (lines.length > 0 || records) && <p className="note">{t("From {name}", { name: from })}</p>}
@@ -159,7 +170,9 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
         {here && v.at === DNS && records && <table><tbody>{records.map((r, i) => <tr key={i}><td>{r.type}</td>{r.error ? <td className="blocked">{terr(r.error)}</td> : <td className="mono">{r.value}</td>}</tr>)}</tbody></table>}
         {v.at === NET && !net && !err && <p className="note">{t("Write an address with a length or a mask, such as {a} or {b}. Then you see the network, the addresses in it and how it can be divided.", { a: "10.1.2.0/24", b: "10.1.2.0 255.255.255.0" })}</p>}
         {v.at === NET && net && <><table><tbody>{facts.filter(([, x]) => x).map(([k, x]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{x}</td></tr>)}</tbody></table>
-          {net.parts.length > 0 && <><p className="note">{net.parts.length < Number(net.total) ? t("The first {n} of {total} parts:", { n: net.parts.length, total: net.total }) : t("{n} parts:", { n: net.total })}</p><pre tabIndex={0} aria-label={t("Divide into")}>{net.parts.join("\n")}</pre></>}</>}
+          {net.parts.length > 0 && <><p className="note">{net.parts.length < Number(net.total) ? t("The first {n} of {total} parts:", { n: net.parts.length, total: net.total }) : t("{n} parts:", { n: net.total })}</p><pre tabIndex={0} aria-label={t("Divide into")}>{net.parts.join("\n")}</pre></>}
+          {plan && <><h3>{t("Variable-length subnet plan")}</h3><table><thead><tr><th>{t("Request number")}</th><th>{t("Requested hosts")}</th><th>{t("Allocated network")}</th></tr></thead><tbody>{plan.map((x) => <tr key={x.request}><td>{x.request}</td><td>{x.count}</td><td className="mono">{x.prefix}</td></tr>)}</tbody></table><CopyButton text={plan.map((x) => x.prefix).join("\n")} /></>}
+        </>}
         {here && v.at === WHO && owner && <>
           <table><tbody>{about.map(([k, x]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{x}</td></tr>)}</tbody></table>
           {owner.use && <p className="note">{t("Nobody else was asked, as it is not a public one.")}</p>}

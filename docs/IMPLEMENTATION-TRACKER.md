@@ -75,7 +75,7 @@
 - [x] Equipment from LibreNMS, tried against LibreNMS 26.12.2
 - [x] Profiles for 13 kinds of equipment
 - [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
-- [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
+- [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator and variable-length subnet planning
 - [x] Port check and DNS lookup through the SSH connection of a terminal
 - [x] Ping and traceroute on the server of a terminal
 - [x] Who an IP address, an AS number or a MAC address belongs to

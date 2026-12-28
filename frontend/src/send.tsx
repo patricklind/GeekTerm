@@ -55,7 +55,7 @@ export function SendDialog({ terms, now, failed, starts, onClose }: { failed: (t
         <p><b>{plan.name}</b>: {good.map((p, i) => <span key={p.term}>{i > 0 && ", "}{name(p.term)} <code>{p.prompt}</code></span>)}</p>
         <div className="diff mono" tabIndex={0} data-first="" role="region" aria-label={t("All that is sent")}><table className="sends"><tbody>
           {plan.before.map((l, i) => <tr key={`b${i}`} className="own"><td /><td>{l}</td><td /></tr>)}
-          {plan.lines.map((l, i) => <tr key={i} className={why.has(i) ? "minus" : undefined}><td>{i + 1}</td><td>{l}</td><td>{why.get(i) === "cut" ? t("may cut the connection") : why.get(i) === "lose" ? t("removes or restarts something") : ""}</td></tr>)}
+          {plan.lines.map((l, i) => <tr key={i} className={why.has(i) ? "minus" : undefined}><td>{i + 1}</td><td>{l}</td><td>{why.get(i) === "cut" ? t("may cut the connection") : why.get(i) === "lose" ? t("removes or restarts something") : why.get(i) === "certificate" ? t("imports or replaces a certificate") : ""}</td></tr>)}
           {plan.maybe && <tr className="own"><td /><td>{plan.maybe}</td><td>{t("only if the equipment waits for it")}</td></tr>}
           {plan.after.map((l, i) => <tr key={`a${i}`} className="own"><td /><td>{l}</td><td /></tr>)}
           {keep && plan.save && <tr className="own"><td /><td>{plan.save}</td><td /></tr>}</tbody></table></div>

@@ -2,6 +2,8 @@ package configs
 
 import (
 	"cmp"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"regexp"
@@ -88,7 +90,7 @@ var ways = map[string]way{
 // Risk is a line to think about once more.
 type Risk struct {
 	Line int    `json:"line"` // counted from 0 in Lines
-	Why  string `json:"why"`  // "cut" or "lose"
+	Why  string `json:"why"`  // "cut", "lose" or "certificate"
 }
 
 // Plan is all that will be sent to one kind of equipment.
@@ -122,9 +124,27 @@ var (
 	loses = regexp.MustCompile(`(?i)^(/|do |run )?\s*(system[ /])?(reload|reboot|reset|erase|format|delete|wr\w* er|execute (reboot|shutdown|factory|erase|format|restore|disk)|default |factory|purge|unset|remove|restore|undo (vlan|interface)|no (vlan|int\w*|feature|router|vrf|username|ip route|crypto|aaa)\b)|/(system )?(reset-configuration|reboot|shutdown)|^/.*\bremove\b`)
 	cuts  = regexp.MustCompile(`(?i)^(/\S+ )?\s*(shut(down)?$|no switchport$|disable$|deactivate |set .* disable$|set status down|(no |undo )?ip (address|access-group|default-gateway|route)|(no |undo )?(aaa|username|line vty|transport input|access-class|login|enable (secret|password)|ip ssh|crypto key|ssh |management|switchport trunk allowed vlan \d|spanning-tree mode|user-interface|stelnet)|set (allowaccess|ip |vdom)|set (system (login|services)|firewall|interfaces fxp|interfaces em))|/ip (address|firewall|service|route)|/interface .*disable|/user |admin-state disable$|^(/?configure )?(system (security|management-interface)|router .*(interface|static-route))`)
 
-	banner    = regexp.MustCompile(`(?i)^banner\s+(?:[a-z-]+\s+)?(\S.*)$`)
-	eosBanner = regexp.MustCompile(`(?i)^banner\s+(login|motd)$`)
+	banner     = regexp.MustCompile(`(?i)^banner\s+(?:[a-z-]+\s+)?(\S.*)$`)
+	eosBanner  = regexp.MustCompile(`(?i)^banner\s+(login|motd)$`)
+	certImport = regexp.MustCompile(`(?i)^crypto pki import \S+ (?:cert|certificate)$`)
+	certAuth   = regexp.MustCompile(`(?i)^crypto pki authenticate \S+$`)
 )
+
+func acceptsCertificateText(id string) bool {
+	return id == "ios"
+}
+
+func validCertificateText(lines []string) bool {
+	if len(lines) < 3 || strings.TrimSpace(lines[0]) != "-----BEGIN CERTIFICATE-----" || strings.TrimSpace(lines[len(lines)-1]) != "-----END CERTIFICATE-----" {
+		return false
+	}
+	block, rest := pem.Decode([]byte(strings.Join(lines, "\n")))
+	if block == nil || block.Type != "CERTIFICATE" || strings.TrimSpace(string(rest)) != "" {
+		return false
+	}
+	_, err := x509.ParseCertificate(block.Bytes)
+	return err == nil
+}
 
 func bad(n int, why string) error { return fmt.Errorf("line %d: %s", n, why) }
 
@@ -149,29 +169,56 @@ func Prepare(id, prompt, text string) (*Plan, error) {
 		s string
 	}
 	var all []line
-	texts := map[int]int{} // the number of the line where one begins, and of its last
-	end, from := "", 0     // of the text that we are in
+	texts := map[int]int{} // how many lines to send together at each starting line
+	end, from := "", 0
+	textStart, certStart, certText := 0, 0, false
 	for i, s := range strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n") {
 		s = strings.TrimRight(strings.ReplaceAll(s, "\t", " "), " ")
 		if from > 0 {
 			all = append(all, line{i + 1, s})
+			if certText {
+				if strings.TrimSpace(s) == end {
+					body := make([]string, 0, len(all)-certStart-1)
+					for _, l := range all[certStart+1:] {
+						body = append(body, l.s)
+					}
+					if !validCertificateText(body) {
+						return nil, bad(from, "write one complete PEM certificate after the import command")
+					}
+					all = append(all, line{i + 1, "quit"})
+					texts[from] = len(all) - textStart
+					from, certText = 0, false
+				}
+				continue
+			}
 			over, err := ending(s, end)
 			if err != nil {
 				return nil, bad(i+1, err.Error())
 			}
 			if over {
-				texts[from], from = i+1, 0
+				texts[from], from = len(all)-textStart, 0
 			}
 			continue
 		}
 		if t := strings.TrimSpace(s); t != "" && !w.remark.MatchString(t) {
 			all = append(all, line{i + 1, s})
-			mark, err := w.begins(id, t)
+			if acceptsCertificateText(id) && certAuth.MatchString(t) {
+				return nil, bad(i+1, "certificate authentication requires a separate fingerprint check; use the import certificate command for a pasted PEM")
+			}
+			certText = acceptsCertificateText(id) && certImport.MatchString(t)
+			mark, err := "", error(nil)
+			if certText {
+				mark = "-----END CERTIFICATE-----"
+			} else {
+				mark, err = w.begins(id, t)
+			}
 			if err != nil {
 				return nil, bad(i+1, err.Error())
 			}
 			if mark != "" {
 				end, from = mark, i+1
+				textStart = len(all) - 1
+				certStart = textStart
 			}
 		}
 	}
@@ -191,9 +238,11 @@ func Prepare(id, prompt, text string) (*Plan, error) {
 	if len(all) > maxChange {
 		return nil, fmt.Errorf("at most %d lines can be sent at a time", maxChange)
 	}
-	depth, inside := 0, 0
-	for i, l := range all {
+	depth := 0
+	for i := 0; i < len(all); {
+		l := all[i]
 		t := strings.TrimSpace(l.s)
+		n := max(texts[l.n], 1)
 		switch {
 		case len(l.s) > maxLine:
 			return nil, bad(l.n, "it is too long")
@@ -201,18 +250,22 @@ func Prepare(id, prompt, text string) (*Plan, error) {
 			return nil, bad(l.n, "it holds a character that cannot be sent")
 		case strings.Contains(l.s, "?"):
 			return nil, bad(l.n, "a question mark asks the equipment for help, so it cannot be sent")
-		case l.n <= inside:
-			p.Lines = append(p.Lines, l.s)
-			continue
 		case w.never != nil && w.never.MatchString(t), w.only != nil && !w.only.MatchString(t):
 			return nil, bad(l.n, "this cannot be sent as part of a change; GeekTerm opens, ends and saves it itself")
 		case w.quotes && strings.Count(strings.ReplaceAll(strings.ReplaceAll(t, `\\`, ""), `\"`, ""), `"`)%2 != 0,
 			id == "routeros" && strings.HasSuffix(t, `\`):
 			return nil, bad(l.n, "a text that goes on over several lines cannot be sent here")
 		}
-		if last := texts[l.n]; last > 0 {
-			inside = last
-			p.texts[i] = last - l.n + 1
+		for j := 1; j < n; j++ {
+			body := all[i+j]
+			switch {
+			case len(body.s) > maxLine:
+				return nil, bad(body.n, "it is too long")
+			case strings.ContainsFunc(body.s, func(r rune) bool { return unicode.IsControl(r) || r == unicode.ReplacementChar }):
+				return nil, bad(body.n, "it holds a character that cannot be sent")
+			case strings.Contains(body.s, "?"):
+				return nil, bad(body.n, "a question mark asks the equipment for help, so it cannot be sent")
+			}
 		}
 		if w.blocks {
 			if word, _, _ := strings.Cut(t, " "); word == "config" {
@@ -224,12 +277,21 @@ func Prepare(id, prompt, text string) (*Plan, error) {
 				return nil, bad(l.n, "this end has no config before it")
 			}
 		}
-		if loses.MatchString(t) {
+		if certImport.MatchString(t) && acceptsCertificateText(id) {
+			p.Risks = append(p.Risks, Risk{i, "certificate"})
+		} else if loses.MatchString(t) {
 			p.Risks = append(p.Risks, Risk{i, "lose"})
 		} else if cuts.MatchString(t) {
 			p.Risks = append(p.Risks, Risk{i, "cut"})
 		}
 		p.Lines = append(p.Lines, l.s)
+		if n > 1 {
+			p.texts[i] = n
+			for j := 1; j < n; j++ {
+				p.Lines = append(p.Lines, all[i+j].s)
+			}
+		}
+		i += n
 	}
 	if depth > 0 {
 		return nil, errors.New("a config is without its end")
