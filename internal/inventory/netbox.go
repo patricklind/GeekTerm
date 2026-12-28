@@ -1,5 +1,6 @@
-// Package inventory reads which equipment there is from NetBox and LibreNMS. It
-// only ever asks (GET), and only the server that the user has written.
+// Package inventory reads which equipment there is from NetBox and LibreNMS, and
+// which consoles GNS3, EVE-NG and Cisco Modeling Labs have. It only ever asks
+// (GET), apart from logging in, and only the server that the user has written.
 package inventory
 
 import (
@@ -27,6 +28,8 @@ const (
 	mostSize = 32 << 20 // one answer
 	mostAll  = 20000    // devices
 	longest  = 5 * time.Minute
+
+	logoutTime = 5 * time.Second
 )
 
 // NMS is the kind of a source that is LibreNMS. "" is NetBox.
@@ -38,6 +41,8 @@ type Source struct {
 	URL      string // of its first page
 	Filter   string // as in the address of NetBox's own list: status=active&site=cph
 	Machines bool   // virtual machines too
+	User     string // of a lab; without one the secret is a token
+	Plain    bool   // the user has agreed to a lab without encryption
 	Pin      string // the certificate that the user trusts, if the system does not
 }
 
@@ -55,6 +60,13 @@ type Device struct {
 	Model    string // with the manufacturer
 	Kind     string // of equipment, as in configs, when it can be told
 	Tags     []string
+
+	// Of a node in a lab: how its console is reached, or why it cannot be.
+	Protocol string // "" for SSH to the equipment itself
+	Port     int
+	User     string
+	Command  string
+	Why      string
 }
 
 // Certificate is one that the system does not trust.
@@ -71,7 +83,19 @@ type Certificate struct {
 func (c *Certificate) Error() string { return "the certificate of the server is not trusted" }
 
 // Address tidies the address of a server.
-func Address(text string) (string, error) {
+func Address(text string) (string, error) { return address(text, false) }
+
+// LabAddress does the same for a lab. GNS3 and EVE-NG have no encryption when
+// they are installed, so the user can agree to that with plain.
+func LabAddress(text string, plain bool) (string, error) { return address(text, plain) }
+
+// Open tells whether an address has no encryption on its way over the network.
+func Open(text string) bool {
+	u, err := url.Parse(text)
+	return err == nil && u.Scheme == "http" && !local(u.Hostname())
+}
+
+func address(text string, plain bool) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(text))
 	switch {
 	case err != nil || u.Host == "" || u.Hostname() == "" || len(text) > 500:
@@ -80,7 +104,7 @@ func Address(text string) (string, error) {
 		return "", errors.New("write no user name or password in the address")
 	case u.RawQuery != "" || u.Fragment != "":
 		return "", errors.New("write the address of the first page of the server, without what follows ? or #")
-	case u.Scheme == "http" && !local(u.Hostname()):
+	case u.Scheme == "http" && !local(u.Hostname()) && !plain:
 		return "", errors.New("the address must begin with https://, or the token could be read by others on the network")
 	case u.Scheme != "https" && u.Scheme != "http":
 		return "", errors.New("the address must begin with https://")
@@ -103,6 +127,9 @@ var ours = []string{"limit", "offset", "start", "ordering", "format", "fields", 
 func Filter(kind, text string) (string, error) {
 	if kind == NMS {
 		return nmsFilter(text)
+	}
+	if Lab(kind) {
+		return labFilter(text)
 	}
 	text = strings.TrimPrefix(strings.TrimSpace(text), "?")
 	v, err := url.ParseQuery(text)
@@ -196,7 +223,8 @@ func clean(s string) string {
 // Fetch reads all that fits the filter. token may be empty for a server that
 // answers anyone.
 func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
-	base, err := Address(src.URL)
+	lab := Lab(src.Kind)
+	base, err := address(src.URL, lab && src.Plain)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +232,11 @@ func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(token) > 512 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if lab && src.User != "" { // a password, which is only put where any text can be
+		if len(token) > 512 || strings.ContainsFunc(token, unicode.IsControl) || len(src.User) > 256 || strings.ContainsFunc(src.User, unicode.IsControl) {
+			return nil, errors.New("a field is too long or contains control characters")
+		}
+	} else if len(token) > 512 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return nil, errors.New("the token has characters that a token cannot have")
 	}
 	ctx, cancel := context.WithTimeout(ctx, longest)
@@ -215,6 +247,9 @@ func Fetch(ctx context.Context, src Source, token string) ([]Device, error) {
 	}
 	c := client(at.Hostname(), src.Pin)
 	defer c.CloseIdleConnections()
+	if lab {
+		return readLabs(ctx, c, at.Hostname(), base, filter, src, token)
+	}
 	if src.Kind == NMS {
 		return readNMS(ctx, c, base, filter, token)
 	}
@@ -394,48 +429,59 @@ func get(ctx context.Context, c *http.Client, who, address, header, value string
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "GeekTerm")
 	if value != "" {
 		req.Header.Set(header, value)
 	}
-	r, err := c.Do(req)
+	code, _, body, err := exchange(c, req, who, most)
 	if err != nil {
-		var cert *Certificate
-		if errors.As(err, &cert) {
-			return nil, cert
-		}
-		var at *url.Error
-		if errors.As(err, &at) {
-			err = at.Err
-		}
-		return nil, fmt.Errorf("%s did not answer: %w", who, err)
-	}
-	defer r.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(r.Body, most+1))
-	if err != nil {
-		return nil, fmt.Errorf("%s did not answer: %w", who, err)
+		return nil, err
 	}
 	switch {
-	case int64(len(body)) > most:
-		return nil, fmt.Errorf("the answer from %s is too large", who)
-	case r.StatusCode >= 300 && r.StatusCode < 400:
-		return nil, fmt.Errorf("the server sends GeekTerm on to another address; write the address that %s has in the browser", who)
-	case r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden:
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
 		return nil, fmt.Errorf("%s did not accept the token, or the token may not see devices", who)
-	case r.StatusCode == http.StatusNotFound:
+	case code == http.StatusNotFound:
 		return nil, fmt.Errorf("there is no %s at that address", who)
-	case r.StatusCode == http.StatusBadRequest:
+	case code == http.StatusBadRequest:
 		text := string(body)
 		if value != "" { // before it is cut, or a part could be left
 			text = strings.ReplaceAll(text, value[strings.LastIndexByte(value, ' ')+1:], "…")
 		}
 		text = clean(text[:min(len(text), 300)])
 		return nil, fmt.Errorf("%s does not accept the filter: %s", who, text)
-	case r.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("%s answered with error %d", who, r.StatusCode)
+	case code != http.StatusOK:
+		return nil, fmt.Errorf("%s answered with error %d", who, code)
 	}
 	return body, nil
+}
+
+// exchange sends a question and reads the answer, whatever its code is.
+func exchange(c *http.Client, req *http.Request, who string, most int64) (int, http.Header, []byte, error) {
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "GeekTerm")
+	r, err := c.Do(req)
+	if err != nil {
+		var cert *Certificate
+		if errors.As(err, &cert) {
+			return 0, nil, nil, cert
+		}
+		var at *url.Error
+		if errors.As(err, &at) {
+			err = at.Err
+		}
+		return 0, nil, nil, fmt.Errorf("%s did not answer: %w", who, err)
+	}
+	defer r.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(r.Body, most+1))
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("%s did not answer: %w", who, err)
+	}
+	switch {
+	case int64(len(body)) > most:
+		return 0, nil, nil, fmt.Errorf("the answer from %s is too large", who)
+	case r.StatusCode >= 300 && r.StatusCode < 400:
+		return 0, nil, nil, fmt.Errorf("the server sends GeekTerm on to another address; write the address that %s has in the browser", who)
+	}
+	return r.StatusCode, r.Header, body, nil
 }
 
 var makers = []string{"cisco", "arista", "juniper", "nokia", "huawei", "hpe", "hp", "h3c", "paloaltonetworks", "paloalto", "aruba", "fortinet", "mikrotik"}

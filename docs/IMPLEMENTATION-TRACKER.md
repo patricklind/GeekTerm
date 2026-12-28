@@ -77,6 +77,9 @@
 - [x] Port check and DNS lookup through the SSH connection of a terminal
 - [x] Ping and traceroute on the server of a terminal
 - [x] Who an IP address, an AS number or a MAC address belongs to
+- [x] Consoles from GNS3, tried against 2.2.54 and 3.0.5
+- [x] Consoles from EVE-NG and Cisco Modeling Labs, with imitated servers
+- [ ] Try EVE-NG and Cisco Modeling Labs for real
 - [ ] Fetch the real list of makers from GeekTerm
 - [x] The icon shows that something happened while another program is used
 - [ ] Try the icon on Windows and Linux

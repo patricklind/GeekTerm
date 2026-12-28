@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Consoles from GNS3, EVE-NG and Cisco Modeling Labs as sessions, under File > Get Equipment from Servers and Labs. GeekTerm shows the nodes of your labs, saves those you tick in a folder for each lab, and finds the new port when you fetch again. It changes nothing in the lab. GNS3 was tried with real servers of version 2.2 and 3.0; EVE-NG and Cisco Modeling Labs only with imitated ones, so please report what does not work.
+- The consoles of GNS3 and EVE-NG use Telnet, which has no encryption. GeekTerm asks before it saves them. The same goes for a lab server that has no https.
+
 ## 0.6.0
 
 - See who an IP address, an AS number or a MAC address belongs to, under Terminal > Network Tools > Owner. Public addresses are looked up at the internet registry that has them, when you press the button. Private and other special addresses are explained without asking anybody.

@@ -131,6 +131,8 @@ Encryption of the data, and the same sessions on several computers through iClou
 
 Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
 
+Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with a console opened on each. EVE-NG and Cisco Modeling Labs are built from their published interfaces and tried with imitated servers only.
+
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
 Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.

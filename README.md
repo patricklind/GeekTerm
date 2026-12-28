@@ -38,6 +38,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Named layouts that open many terminals together, a list of the open ones, your own keys, also per session or folder, and a scratchpad
 - Highlighting of words in the output, a command line, and saved commands for one or many terminals
 - Sessions made from the equipment in NetBox or LibreNMS, which is only read
+- Consoles of GNS3, EVE-NG and Cisco Modeling Labs as sessions
 - Profiles for 13 kinds of network equipment: ready commands, colours, and output without pauses
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
 - Danish and English, dark and light, and your own colours, also per session or folder

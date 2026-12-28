@@ -40,9 +40,9 @@ export interface Settings {
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
 export interface KeyInfo { id: string; path: string; type: string; fingerprint: string; comment: string; public: string; encrypted: boolean; putty: boolean; cert: string }
-export interface Inventory { id: string; kind: "" | "librenms"; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string }
+export interface Inventory { id: string; kind: "" | "librenms" | "gns3" | "eveng" | "cml"; name: string; url: string; tokenRef: string; pin: string; filter: string; machines: boolean; group: "" | "site" | "role"; byName: boolean; credentialId: string; folderId: string; user: string; plain: boolean }
 export interface InventoryPreview {
-  id: string; unlock: string; folder: string; same: number; logins: string[];
+  id: string; unlock: string; folder: string; same: number; logins: string[]; plain: boolean;
   certificate: { fingerprint: string; subject: string; issuer: string; until: number; reason: string; changed: boolean; trusted: boolean } | null;
   new: { key: string; name: string; host: string; folder: string; info: string; known: boolean }[];
   changed: { session: string; name: string; host: string; newName: string; newHost: string }[];
@@ -316,7 +316,7 @@ export const api = {
   saveInventory: (x: Inventory, before: Inventory, follow = false) => n<Inventory>("Save", x, before, follow),
   deleteInventory: (id: string) => n<void>("Delete", id),
   fetchInventory: (id: string, master: string) => n<InventoryPreview>("Fetch", id, master),
-  importInventory: (id: string, c: { add: string[]; change: string[] }) => n<number>("Import", id, c),
+  importInventory: (id: string, c: { add: string[]; change: string[]; plain: boolean }) => n<number>("Import", id, c),
   templates: () => y<Template[]>("Templates"),
   saveTemplate: (x: Template) => y<void>("SaveTemplate", x),
   deleteTemplate: (id: string) => y<void>("DeleteTemplate", id),

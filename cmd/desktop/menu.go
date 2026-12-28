@@ -133,7 +133,7 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Importér sessioner…", "Import Sessions…", "", send("import"))
 	item(f, "Importér fra OpenSSH…", "Import from OpenSSH…", "", send("import-openssh"))
 	item(f, "Importér fra PuTTY…", "Import from PuTTY…", "", send("import-putty"))
-	item(f, "Hent udstyr fra NetBox eller LibreNMS…", "Get Equipment from NetBox or LibreNMS…", "", send("inventory"))
+	item(f, "Hent udstyr fra servere og labs…", "Get Equipment from Servers and Labs…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
 	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
 	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))

@@ -33,7 +33,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 // Core wires the components together. It has no dependency on a window.
 type Core struct {

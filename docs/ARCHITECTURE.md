@@ -27,7 +27,7 @@
 | `internal/report` | Bug reports: to the receiver in `relay` (JavaScript, for Cloudflare Workers) or to a form in the browser |
 | `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets, and who an address belongs to (RDAP, and the list of IEEE for MAC addresses). The port check and DNS can use the SSH connection of a terminal, and ping and traceroute can run on its server |
 | `internal/charset` | Character sets other than UTF-8, between the connection and the terminal |
-| `internal/inventory` | Reads devices from NetBox and LibreNMS |
+| `internal/inventory` | Reads devices from NetBox and LibreNMS, and consoles from GNS3, EVE-NG and Cisco Modeling Labs |
 | `internal/transfer` | Import from OpenSSH, PuTTY, CSV, GeekTerm files, and settings with typed values as XML or `.ini` files (`typed.go`); export |
 | `internal/credentials` | Profiles, references, providers, redacted secrets |
 | `internal/security` | Host key store, and import and export of host keys |
