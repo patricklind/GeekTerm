@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch: # how the job "tag" builds a new version
   schedule:
     - cron: "17 5 * * 1" # new vulnerabilities appear without any change here
 permissions:
@@ -163,7 +164,22 @@ jobs:
           packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
           packaging/windows/msi.ps1 (Get-Item build\GeekTerm-*-arm64.msi).FullName
 
-  # The draft is only visible to maintainers until one of them publishes it.
+  # A new version number on main becomes a tag when everything has passed. A tag
+  # made by a workflow starts nothing by itself, so the build is asked for.
+  # Only tags may use the environment "release", so main never sees its key.
+  tag:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, scan, macos, windows, start-on-arm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write, actions: write }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Tag a new version
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: sh packaging/release/tag.sh
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [version, scan, macos, windows, start-on-arm]
@@ -192,7 +208,7 @@ jobs:
         if: ${{ !contains(github.ref_name, '-') }}
         env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}" }
         run: go run ./packaging/release sign "${GITHUB_REF_NAME#v}" files notes.md
-      - name: Draft release
+      - name: Release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           v=${GITHUB_REF_NAME#v}
@@ -200,4 +216,4 @@ jobs:
           # GitHub does not count a prerelease as the latest, which is where
           # programs look for a new version.
           case $v in *-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft $pre --title "GeekTerm $v" --notes-file page.md files/*
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "GeekTerm $v" --notes-file page.md files/*

@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.5.0
 
 - First steps when GeekTerm is new: where the data is, encryption, several computers, language and colours, and a way to your first session. All of it can be skipped, and Help > First Steps shows it again.
 - Choose the folder for your data, under File > Data on This Computer. Everything is copied and compared before the new place is used, and the old files stay until you delete them. Folders of a cloud program and network drives are refused, as they damage a database.
