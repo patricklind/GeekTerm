@@ -12,6 +12,7 @@ import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
+import { Modes, screenOf } from "./screen";
 import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
@@ -44,14 +45,21 @@ export interface Hooks {
   look(scheme: string, kind: string, keys: KeyMap[], charset: string): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
+  /** Another window has it now, with its connection. */
+  moved(): void;
+  /** It was on its way to another window, but is still here. */
+  stayed(): void;
 }
 export type Mark = "" | "output" | "bell" | "lost";
 const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
+interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string }
+/** What a terminal takes along to another window, beside its screen. */
+interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** It has a connection. */ up: boolean }
 export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-const DATA = 0, CONTROL = 1, PASTE = 2, RAW = 3; // RAW is a report from the mouse: bytes, not text
+const DATA = 0, CONTROL = 1, PASTE = 2, RAW = 3, SCREEN = 4; // RAW is a report from the mouse: bytes, not text
 const mac = navigator.platform.startsWith("Mac");
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -99,14 +107,23 @@ export class Term {
   private retryTimer = 0;
   private wish = 0; // counts what the user has asked for
   private observer: ResizeObserver;
+  private modes: Modes;
+  // On its way to another window: nothing is typed here, and nothing is lost.
+  private away = false;
+  private hollow = false; // the stream is only for the move, as there is no connection
+  private arriving = false; // keeps the size it had until its screen is drawn
+  private packed: ((ticket: string) => void) | null = null;
+  private quiet = false;
+  private told: { look?: Look; term: string; files: string; log: LogState; offer: string } = { term: "", files: "", log: "off", offer: "" };
 
-  constructor(readonly spec: Spec, private prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false) {
+  constructor(readonly spec: Spec, private prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
     this.el.className = "xt";
     this.xterm = new Terminal({
       allowProposedApi: true, ...this.look(prefs, dark),
       // OSC 8 links can show one address and open another, so the real one is confirmed.
       linkHandler: { activate: (_e, uri) => hooks.link(uri) },
     });
+    this.modes = new Modes(this.xterm);
     this.marks = new Highlighter(this.xterm);
     this.marks.refresh(themeOf(prefs, dark));
     this.xterm.loadAddon(this.fitter);
@@ -167,7 +184,8 @@ export class Term {
       this.opened = true;
       this.xterm.open(this.el);
       this.fit();
-      if (this.idle) this.note(t("Press Enter to connect"));
+      if (this.ticket) this.listen((st) => { if (this.stream === st) this.control({ type: "move-join", ticket: this.ticket }); });
+      else if (this.idle) this.note(t("Press Enter to connect"));
       else this.connect();
     }
   }
@@ -198,7 +216,7 @@ export class Term {
   }
 
   fit() {
-    if (this.opened && this.el.offsetWidth > 20 && this.el.offsetHeight > 20) this.fitter.fit();
+    if (this.opened && !this.arriving && this.el.offsetWidth > 20 && this.el.offsetHeight > 20) this.fitter.fit();
   }
   focus() { this.xterm.focus(); }
 
@@ -208,11 +226,15 @@ export class Term {
     this.retryTimer = 0;
     this.hooks.waiting(false);
     this.up = 0;
+    this.set("connecting");
+    this.listen(() => this.control({ type: "open", ...this.spec, cols: this.xterm.cols, rows: this.xterm.rows }));
+  }
+
+  private listen(hello: (st: ReturnType<typeof Stream>) => void) {
     const st = (this.stream = Stream("terminal"));
     st.binaryType = "arraybuffer";
     this.unacked = 0;
-    this.set("connecting");
-    st.onopen = () => this.control({ type: "open", ...this.spec, cols: this.xterm.cols, rows: this.xterm.rows });
+    st.onopen = () => hello(st);
     st.onmessage = (ev: MessageEvent) => {
       if (this.stream !== st) return;
       const b = new Uint8Array(ev.data as ArrayBuffer);
@@ -222,24 +244,19 @@ export class Term {
         this.xterm.write(data, () => { this.heard = performance.now(); if (this.stream === st) this.ack(data.length); });
         return;
       }
+      if (b[0] === SCREEN) return this.xterm.write(b.subarray(1));
       const m = JSON.parse(dec.decode(b.subarray(1)));
+      if (m.type.startsWith("move-")) return this.moving(st, m);
       if (m.type === "notice") this.note(terr(m.text));
       else if (m.type === "question") this.hooks.question(m.id, m.question);
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
-      else if (m.type === "modem") this.hooks.offer(m.text);
-      else if (m.type === "look") {
-        const kind = m.kind ?? "";
-        this.hooks.look(m.text ?? "", kind, m.keys ?? [], m.charset ?? "");
-        if (this.own === (m.text ?? "") && this.marks.kind === kind) return;
-        this.own = m.text ?? "";
-        this.marks.kind = kind;
-        this.apply(this.prefs, this.dark);
-      }
-      else if (m.type === "log") this.hooks.log(m.state);
+      else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
+      else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "" });
+      else if (m.type === "log") this.hooks.log((this.told.log = m.state));
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
-          if (m.state === "connected") { this.up = performance.now(); this.hooks.term(m.term ?? ""); this.hooks.files(m.files ? m.term : ""); }
+          if (m.state === "connected") { this.up = performance.now(); this.told.offer = ""; this.hooks.term((this.told.term = m.term ?? "")); this.hooks.files((this.told.files = m.files ? m.term : "")); }
           this.set(m.state);
         }
       }
@@ -247,7 +264,99 @@ export class Term {
     st.onclose = () => { if (this.stream === st) this.ended("", false); };
   }
 
+  private dress(l: Look) {
+    this.told.look = l;
+    this.hooks.look(l.scheme, l.kind, l.keys, l.charset);
+    if (this.own === l.scheme && this.marks.kind === l.kind) return;
+    this.own = l.scheme;
+    this.marks.kind = l.kind;
+    this.apply(this.prefs, this.dark);
+  }
+
+  // ---- going to another window ----
+  /**
+   * Gets ready to go on in another window, which needs the ticket. It is ""
+   * when that cannot be now. Until somebody comes with it the terminal is here,
+   * and after a while it is given back.
+   */
+  async leave(): Promise<string> {
+    await this.sending; // several lines may be on their way
+    if (this.away || this.gone || !this.opened || this.arriving || this.state === "connecting") return "";
+    clearTimeout(this.retryTimer);
+    if (this.retryTimer) this.hooks.waiting(false);
+    this.retryTimer = this.tries = 0;
+    this.away = true;
+    this.quiet = false;
+    const ready = new Promise<string>((done) => { this.packed = done; });
+    if (this.stream) this.control({ type: "move-leave" }, true);
+    else {
+      this.hollow = true;
+      this.listen(() => { this.control({ type: "move-idle" }, true); this.control({ type: "move-leave" }, true); });
+    }
+    return ready;
+  }
+  /** Calls it back. */
+  stay() { this.quiet = true; this.control({ type: "move-stay" }, true); }
+
+  private here(ticket = "") {
+    this.away = false;
+    this.packed?.(ticket);
+    this.packed = null;
+  }
+  private moving(st: ReturnType<typeof Stream>, m: { type: string; ticket?: string; data?: Baggage }) {
+    // What came before must be drawn first, and be told so.
+    if (m.type === "move-left") this.xterm.write("", () => {
+      if (this.stream !== st || !this.away) return;
+      this.acked();
+      for (const part of screenOf(this.xterm, this.modes)) this.frame(SCREEN, enc.encode(part), true);
+      const data: Baggage = { ...this.told, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected" };
+      this.control({ type: "move-pack", data }, true);
+      this.packed?.(m.ticket!);
+      this.packed = null;
+    });
+    else if (m.type === "move-back") {
+      this.here();
+      if (this.hollow) this.empty(); else this.control({ type: "resize", cols: this.xterm.cols, rows: this.xterm.rows });
+      if (!this.quiet) this.hooks.stayed();
+    } else if (m.type === "move-done" || m.type === "move-gone") {
+      this.stream = null;
+      st.close();
+      this.hooks.moved();
+    } else if (m.type === "move-arrived") {
+      const d = m.data!;
+      this.arriving = true;
+      this.xterm.resize(d.cols, d.rows);
+      this.hollow = !d.up;
+      if (d.look) this.dress(d.look);
+      this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer };
+      if (!d.up) return;
+      this.up = performance.now();
+      this.hooks.term(d.term);
+      this.hooks.files(d.files);
+      this.hooks.log(d.log);
+      if (d.offer) this.hooks.offer(d.offer as "send" | "receive");
+      this.set("connected");
+    } else if (m.type === "move-settled") this.xterm.write("", () => {
+      if (this.gone) return;
+      this.arriving = false;
+      this.fit();
+      if (this.stream !== st) return;
+      if (!this.hollow) return this.control({ type: "resize", cols: this.xterm.cols, rows: this.xterm.rows });
+      this.empty();
+      this.set("closed");
+    });
+  }
+  /** Ends a stream that had no connection. */
+  private empty() {
+    const st = this.stream;
+    this.hollow = false;
+    this.stream = null;
+    st?.close();
+  }
+
   private ended(text: string, error: boolean, retry = false) {
+    if (this.away) this.here();
+    if (this.hollow) { this.arriving = false; this.empty(); return this.set("closed"); }
     const st = this.stream, wish = this.wish;
     // One that has just been made and is lost again counts as another failure.
     if (this.up && performance.now() - this.up > 30_000) this.tries = 0;
@@ -310,24 +419,24 @@ export class Term {
 
   private ack(n: number) {
     this.unacked += n;
-    const flush = () => {
-      clearTimeout(this.ackTimer);
-      this.ackTimer = 0;
-      if (this.unacked) this.control({ type: "ack", bytes: this.unacked });
-      this.unacked = 0;
-    };
-    if (this.unacked >= 128 * 1024) flush();
-    else if (!this.ackTimer) this.ackTimer = window.setTimeout(flush, 20);
+    if (this.unacked >= 128 * 1024) this.acked();
+    else if (!this.ackTimer) this.ackTimer = window.setTimeout(() => this.acked(), 20);
+  }
+  private acked() {
+    clearTimeout(this.ackTimer);
+    this.ackTimer = 0;
+    if (this.unacked) this.control({ type: "ack", bytes: this.unacked }, true);
+    this.unacked = 0;
   }
 
-  private frame(type: number, body: Uint8Array) {
-    if (!this.stream || this.stream.readyState !== 1) return;
+  private frame(type: number, body: Uint8Array, always = false) {
+    if (!this.stream || this.stream.readyState !== 1 || (this.away && !always)) return;
     const b = new Uint8Array(body.length + 1);
     b[0] = type;
     b.set(body, 1);
     this.stream.send(b);
   }
-  private control(v: object) { this.frame(CONTROL, enc.encode(JSON.stringify(v))); }
+  private control(v: { type: string; [k: string]: unknown }, always = false) { this.frame(CONTROL, enc.encode(JSON.stringify(v)), always); }
   private input(b: Uint8Array, text: string, kind = this.pasting ? PASTE : DATA) {
     if (this.state === "closed") {
       if (text === "\r") this.connect();
@@ -358,7 +467,7 @@ export class Term {
           do await new Promise((r) => setTimeout(r, 30)); while (now() - sent < 1000 && !(this.heard > sent && now() - this.heard > 60));
           if (this.secretPrompt || isShut()) return false;
         }
-        if (this.stream !== st || this.state !== "connected") return false;
+        if (this.stream !== st || this.state !== "connected" || this.away) return false;
         this.frame(DATA, enc.encode(keys[i]));
       }
       return true;
@@ -368,6 +477,7 @@ export class Term {
   /** Sends what a mapped key stands for. Of several lines, those after a question for a password are dropped. */
   type(text: string): Promise<boolean> {
     if (this.state !== "connected") return Promise.resolve(true);
+    if (this.away) return Promise.resolve(false);
     this.xterm.scrollToBottom();
     if (/\r./s.test(text)) return this.lines(text);
     this.frame(DATA, enc.encode(text));

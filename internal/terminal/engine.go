@@ -6,6 +6,8 @@
 //
 //	frontend -> core:  0 typed bytes | 1 JSON control | 2 pasted bytes
 //	core -> frontend:  0 output bytes | 1 JSON event
+//
+// A terminal can go on in another window; see relay.go.
 package terminal
 
 import (
@@ -67,11 +69,14 @@ type Engine struct {
 	Proxy func(ctx context.Context, id string) (*sessions.Proxy, error)
 
 	NoDefaultKeys bool // tests
+	// MoveWait is for tests; see moveWait.
+	MoveWait time.Duration
 
 	mu     sync.Mutex
 	closed bool
 	live   map[*term]chan struct{}
 	recs   map[string]*recorder // by terminal, also after it has closed
+	moving map[string]*relay    // by ticket
 
 	// Locked tells that nobody may type, as the windows are locked.
 	Locked func() bool

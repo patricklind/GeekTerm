@@ -32,7 +32,7 @@ export function useAim(aim: Aim) {
 const START = 5, REST = 600, NEAR = 28;
 const at = { x: 0, y: 0 };
 let ghost: HTMLElement | null = null;
-const follow = () => { if (ghost) ghost.style.transform = `translate(${Math.min(at.x + 14, innerWidth - ghost.offsetWidth - 4)}px, ${Math.min(at.y + 16, innerHeight - ghost.offsetHeight - 4)}px)`; };
+const follow = () => { if (ghost) ghost.style.transform = `translate(${Math.max(4, Math.min(at.x + 14, innerWidth - ghost.offsetWidth - 4))}px, ${Math.max(4, Math.min(at.y + 16, innerHeight - ghost.offsetHeight - 4))}px)`; };
 
 /** Begins when the pointer has moved a little, so that a click is still a click. */
 export function carry(e: React.PointerEvent, load: Load, label: string) {

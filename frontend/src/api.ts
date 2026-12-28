@@ -282,7 +282,14 @@ export const api = {
   setStartup: (ids: string[], on: boolean) => y<void>("SetStartup", ids, on),
   moveStartup: (id: string, down: boolean) => y<void>("MoveStartup", id, down),
   /** The tabs of the last run, and the sessions to connect at the start. */
-  takeLayout: () => w<{ layout: string; sessions: Item[]; error: string }>("Take"),
+  takeLayout: () => w<{ layout: string; sessions: Item[]; error: string; parcel: string }>("Take"),
+  /** What the window shows, for its title and the other windows. */
+  nameWindow: (name: string) => w<void>("Name", name),
+  otherWindows: () => w<{ id: number; name: string }[]>("Others"),
+  /** What is under a place outside this window: a window or 0, and where it is on the screen. */
+  under: (x: number, y: number) => w<{ window: number; spot: { x: number; y: number } }>("Under", x, y, innerWidth, innerHeight),
+  /** Passes terminals on to a window, or to a new one when it is 0. */
+  give: (to: number, at: { x: number; y: number } | null, parcel: string) => w<void>("Give", to, at, parcel),
   saveLayout: (json: string) => w<void>("Save", json),
   backup: () => y<string>("Backup"),
 };
