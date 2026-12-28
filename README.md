@@ -7,7 +7,7 @@ An open source, fully local terminal and session manager for network engineers.
 ## What works
 
 - SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
-- Telnet and raw TCP, off until you allow them for a session
+- Telnet over TLS; Telnet and raw TCP without encryption are off until you allow them for a session
 - SOCKS and HTTP proxies, also saved with a name, or a proxy command
 - Serial console (not tried with real hardware yet)
 - Local shell (macOS; Windows and Linux are written but untested)
@@ -17,7 +17,7 @@ An open source, fully local terminal and session manager for network engineers.
 - Tabs that come back after a restart, and reconnection when the network was lost
 - Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
-- Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal
+- Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal, from this computer or from the server you are logged in to
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))

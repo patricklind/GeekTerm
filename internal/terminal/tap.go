@@ -45,6 +45,7 @@ type Tap struct {
 	prompt   string    // the last one seen
 	strayed  bool      // a message came after the prompt, so it is not on the last line
 	dropped  bool      // what it had left to send is not sent
+	body     bool      // a text over several lines, with no prompt between them
 }
 
 // Attach gives a script the terminal. Only one at a time can have it.
@@ -222,6 +223,9 @@ func (p *Tap) next() error {
 	t.mu.Lock()
 	enter := p.entered >= 0 && time.Since(p.since) < 10*time.Second
 	e := t.eff
+	if p.body {
+		e.PastePrompt = ""
+	}
 	t.mu.Unlock()
 	if !enter {
 		return nil
@@ -445,6 +449,31 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if strings.ContainsAny(cmd, "\r\n") {
 		return "", errors.New("run() takes one line; use it once for each")
 	}
+	return p.run(cmd, limit)
+}
+
+// Text sends a command that goes on over several lines, as a banner, which has
+// no prompt before its end. It returns what came after the last line.
+func (p *Tap) Text(lines []string, limit time.Duration) (string, error) {
+	body := func(on bool) {
+		p.t.mu.Lock()
+		p.body = on
+		p.t.mu.Unlock()
+	}
+	body(true)
+	defer body(false)
+	out, err := p.run(strings.Join(lines, "\n"), limit)
+	// What was written must not be taken for an answer.
+	end, all := strings.TrimSpace(lines[len(lines)-1]), strings.Split(out, "\n")
+	for i := len(all) - 1; i >= 0; i-- {
+		if strings.HasSuffix(strings.TrimSpace(all[i]), end) {
+			return strings.Join(all[i+1:], "\n"), err
+		}
+	}
+	return out, err
+}
+
+func (p *Tap) run(cmd string, limit time.Duration) (string, error) {
 	t, prompt := p.t, ""
 	err := p.until(min(limit, 5*time.Second), func() bool {
 		prompt = strings.TrimSpace(Render(t.out.line))
@@ -475,7 +504,7 @@ func (p *Tap) Run(cmd string, limit time.Duration) (string, error) {
 	if err := p.Send(cmd + "\n"); err != nil {
 		return "", err
 	}
-	echo := strings.TrimSpace(cmd)
+	echo, _, _ := strings.Cut(strings.TrimSpace(cmd), "\n")
 	out, last := "", ""
 	asked, lost, cut, looked, paged := false, false, -1, 0, -1
 	err = p.until(limit, func() bool {

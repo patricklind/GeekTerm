@@ -17,7 +17,7 @@ import (
 func ios(c net.Conn, _ func() string) {
 	prompt, page := "sw1>", ""
 	fmt.Fprint(c, "\r\n"+prompt)
-	line, b := "", make([]byte, 1)
+	line, b, text := "", make([]byte, 1), false
 	for {
 		if _, err := c.Read(b); err != nil {
 			return
@@ -63,6 +63,15 @@ func ios(c net.Conn, _ func() string) {
 		case "conf t":
 			prompt = "sw1(config)#"
 		case "hang":
+			continue
+		case "banner motd ^C":
+			fmt.Fprint(c, "Enter TEXT message.  End with the character '^'.\r\n")
+			text = true
+		case "^C":
+			text = false
+			fmt.Fprint(c, "% Note: it is set\r\n")
+		}
+		if text {
 			continue
 		}
 		fmt.Fprint(c, prompt)
@@ -129,6 +138,14 @@ func TestTap(t *testing.T) {
 	}
 	run("conf t", "") // the prompt changes
 	run("vlan 10", "")
+	// Also when lines wait for a prompt, which there is none of here.
+	p.t.mu.Lock()
+	p.t.eff.PastePrompt = "#"
+	p.t.mu.Unlock()
+	if got, err := p.Text([]string{"banner motd ^C", "% Invalid input", "", " sw1#", "^C"}, 5*time.Second); err != nil || got != "% Note: it is set" {
+		t.Errorf("%q %v", got, err)
+	}
+	run("vlan 20", "")
 	if _, _, err := p.Wait([]*regexp.Regexp{regexp.MustCompile("never")}, 50*time.Millisecond); !errors.Is(err, ErrLate) {
 		t.Error(err)
 	}

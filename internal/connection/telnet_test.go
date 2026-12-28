@@ -68,7 +68,7 @@ func TestTelnetNegotiation(t *testing.T) {
 		c.Write([]byte("bye"))
 	})
 	u := &ui{}
-	c, err := (&Dialer{UI: u}).Plain(context.Background(), nil, tg, true, "xterm", 80, 24)
+	c, err := (&Dialer{UI: u}).Plain(context.Background(), nil, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestTelnetNegotiation(t *testing.T) {
 
 func TestTelnetLocalEcho(t *testing.T) {
 	tg := listen(t, func(c net.Conn) { io.Copy(io.Discard, c) })
-	c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, true, "xterm", 80, 24)
+	c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestTelnetLocalEcho(t *testing.T) {
 
 func TestRawTCPIsUntouched(t *testing.T) {
 	tg := listen(t, func(c net.Conn) { io.Copy(c, c) })
-	c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, false, "", 80, 24)
+	c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, Raw, "", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestTelnetThroughJumpHost(t *testing.T) {
 	}}
 	d := &Dialer{UI: u, NoDefaultKeys: true, HostKeys: &security.HostKeys{Path: t.TempDir() + "/kh"}}
 	jump := Target{Host: srv.Host, Port: srv.Port, Username: "admin", TimeoutSec: 5}
-	c, err := d.Plain(context.Background(), []Target{jump}, tg, true, "xterm", 80, 24)
+	c, err := d.Plain(context.Background(), []Target{jump}, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestTelnetBinary(t *testing.T) {
 		c.Write([]byte{iac, dont, optBinary, iac, wont, optBinary, '\r', 0, 'y'})
 		io.Copy(io.Discard, c)
 	})
-	x, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, true, "xterm", 80, 24)
+	x, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, Telnet, "xterm", 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

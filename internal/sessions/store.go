@@ -579,7 +579,7 @@ func (st *Store) Import(ctx context.Context, into Into, folders []Folder, list [
 		j, own := further(s)
 		for _, up := range used[s.FolderID] {
 			// A folder's port is meant for SSH.
-			if Plaintext(s.Protocol) {
+			if defaultPort(s.Protocol) != 0 {
 				up.Port = nil
 			}
 			into.under(&s.Settings, up)
@@ -869,8 +869,8 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 		e.Proxy, e.ProxyCredentialID = "", "" // the session's own choice
 	}
 	// A folder's port is meant for SSH.
-	if Plaintext(s.Protocol) && s.Settings.Port == nil {
-		e.Port, e.Origin["port"] = 23, "default"
+	if n := defaultPort(s.Protocol); n != 0 && s.Settings.Port == nil {
+		e.Port, e.Origin["port"] = n, "default"
 	}
 	return e, nil
 }

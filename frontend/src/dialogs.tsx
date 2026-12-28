@@ -258,14 +258,16 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
   // From what is there when it happens: a file is chosen while the rest can change.
   const up = (p: Partial<Session>) => setX((o) => ({ ...o, ...p }));
   const set: Setter = (p) => setX((o) => ({ ...o, settings: { ...o.settings, ...p } }));
-  const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", net = ssh || plain, serial = x.protocol === "serial";
+  const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", tls = x.protocol === "telnets", net = ssh || plain || tls, serial = x.protocol === "serial";
   const [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState(from);
   useEffect(() => { if (!initial.id) api.templates().then(setTemplates, fail); }, []);
   // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
   const otherHost = useRef("");
   const setProtocol = (protocol: string) => {
-    if ((protocol === "serial") === serial) return up({ protocol });
-    up({ protocol, host: otherHost.current });
+    // Permission for old algorithms is given to one protocol, not to the next.
+    const settings = { ...x.settings, legacyAlgorithms: undefined };
+    if ((protocol === "serial") === serial) return up({ protocol, settings });
+    up({ protocol, settings, host: otherHost.current });
     otherHost.current = x.host;
   };
   // What was typed since the last choice stays; only what came from a template goes.
@@ -302,10 +304,10 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
       <Pages tabs={tabs} at={tab} set={setTab} />
       <div data-page={0} hidden={tab !== 0}>
         {!x.id && templates.length > 0 && <Row label={t("Template")}><select value={template} onChange={(e) => begin(e.target.value)}><option value="">{t("(none)")}</option>{templates.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Row>}
-        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
+        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="telnets">Telnet over TLS</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
         {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
-          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
+          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={tls ? "992" : plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
         {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
@@ -326,7 +328,8 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
         {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
       </>}
-      {plain && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
+      {(plain || tls) && <AdvancedSettings ssh={false} s={x.settings} set={set} inh={inh} />}
+      {tls && <Row label={t("Allow old TLS versions")} hint={t("Allows TLS 1.0 and 1.1 and broken ciphers for this session only. Use it for equipment that cannot be upgraded.")}><input type="checkbox" checked={!!x.settings.legacyAlgorithms} onChange={(e) => set({ legacyAlgorithms: e.target.checked })} /></Row>}
       {ssh && <>
         <AdvancedSettings s={x.settings} set={set} inh={inh} />
         <Row label={t("Command instead of a shell")} hint={t("Runs on the server. The connection ends when it is done.")}><input className="mono" value={x.settings.remoteCommand ?? ""} onChange={(e) => set({ remoteCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
@@ -577,9 +580,13 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
       <Row label={t("Master password")} hint={t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}><input data-first="" type="password" autoComplete="off" value={v[0]} onChange={(e) => setV([e.target.value])} /></Row>
     </Modal>
   );
+  const cert = q.certificate && <><p>{t("The server identifies itself with a certificate:")}</p>
+    <dl><dt>{t("Issued to")}</dt><dd>{q.certificate.subject || "–"}</dd><dt>{t("Issued by")}</dt><dd>{q.certificate.issuer || "–"}</dd><dt>{t("Valid until")}</dt><dd>{q.certificate.until}</dd><dt>SHA-256</dt><dd className="mono">{q.certificate.sha256.replace(/(..)(?=.)/g, "$1:")}</dd></dl>
+    {q.certificate.why && <p className="note">{t("This computer does not trust it by itself: {why}", { why: q.certificate.why })}</p>}</>;
   if (q.kind === "hostkey") return (
     <Modal title={t("Unknown host key")} submit={t("Trust and connect")} describe cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
       <p>{t("You are connecting to {host} for the first time. Compare the fingerprint with one you trust.", { host: q.host })}</p>
+      {cert}
       <p className="mono finger">{q.fingerprint}</p>
     </Modal>
   );
@@ -587,6 +594,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
     <Modal title={t("The host key has changed")} submit={t("Replace key and connect")} describe danger disabled={v[0].trim() !== q.host} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true, v)} wide>
       <p>{t("{host} presented a different key than last time. Someone may be intercepting the connection, or the device was replaced or reinstalled. Do not continue until you know which.", { host: q.host })}</p>
       <dl><dt>{t("Recorded")}</dt>{q.recorded?.map((r) => <dd key={r} className="mono">{r}</dd>)}<dt>{t("Presented")}</dt><dd className="mono">{q.fingerprint}</dd></dl>
+      {cert}
       <Row label={t("Type {host} to replace the recorded key", { host: q.host })}><input value={v[0]} onChange={(e) => setV([e.target.value])} spellCheck={false} /></Row>
     </Modal>
   );

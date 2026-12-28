@@ -18,7 +18,7 @@ export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
 export interface Question {
   kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string;
-  fingerprint?: string; recorded?: string[]; fields?: { label: string; echo: boolean }[]; remember?: boolean;
+  fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
   state(s: State): void;

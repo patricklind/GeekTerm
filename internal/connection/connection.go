@@ -40,8 +40,10 @@ type Question struct {
 	Text        string   `json:"text"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
 	Recorded    []string `json:"recorded,omitempty"`
-	Fields      []Field  `json:"fields,omitempty"`
-	Remember    bool     `json:"remember,omitempty"` // the user may choose to have the answer remembered
+	// Certificate is set when the key is that of a TLS server.
+	Certificate *Certificate `json:"certificate,omitempty"`
+	Fields      []Field      `json:"fields,omitempty"`
+	Remember    bool         `json:"remember,omitempty"` // the user may choose to have the answer remembered
 }
 
 type Field struct {

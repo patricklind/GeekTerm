@@ -14,7 +14,7 @@
 | `cmd/desktop` | Windows, native menus, asset security headers, single instance |
 | `internal/app` | Services the interface may call |
 | `internal/terminal` | One terminal per stream: flow control, prompts, logging |
-| `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet, raw TCP, serial, local shell |
+| `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet with and without TLS, raw TCP, serial, local shell |
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/keys` | SSH key files: reading OpenSSH and PuTTY formats, certificates, making and saving keys, putting a public key on a server |
 | `internal/configs` | Reads, encrypts, keeps, compares and sends the configurations of equipment, through `terminal.Tap` |
@@ -23,7 +23,7 @@
 | `internal/modem` | Xmodem, Ymodem, Zmodem and Kermit over any line; it knows nothing about terminals or files |
 | `internal/tftp` | The TFTP server |
 | `internal/update` | Finds new versions, checks their signature and fetches them; Wails exchanges the program |
-| `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets. The port check and DNS can use the SSH connection of a terminal |
+| `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets. The port check and DNS can use the SSH connection of a terminal, and ping and traceroute can run on its server |
 | `internal/charset` | Character sets other than UTF-8, between the connection and the terminal |
 | `internal/inventory` | Reads devices from NetBox and LibreNMS |
 | `internal/transfer` | Import from OpenSSH, PuTTY, CSV and GeekTerm files; export |

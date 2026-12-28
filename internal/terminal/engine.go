@@ -792,8 +792,9 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		}
 	}
 
-	if sessions.Plaintext(s.Protocol) {
-		return d.Plain(ctx, hops[:len(hops)-1], *last, s.Protocol == sessions.ProtocolTelnet, eff.TermType, t.cols, t.rows)
+	kinds := map[string]connection.Kind{sessions.ProtocolTCP: connection.Raw, sessions.ProtocolTelnet: connection.Telnet, sessions.ProtocolTelnetTLS: connection.TelnetTLS}
+	if kind, ok := kinds[s.Protocol]; ok {
+		return d.Plain(ctx, hops[:len(hops)-1], *last, kind, eff.TermType, t.cols, t.rows)
 	}
 	return d.SSH(ctx, hops, eff.TermType, t.cols, t.rows)
 }

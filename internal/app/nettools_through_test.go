@@ -73,8 +73,8 @@ func TestPortsThroughATerminal(t *testing.T) {
 		t.Error(got)
 	}
 	s := NewNetService(c)
-	if s.Start(ctx, "p", NetAsk{Tool: "ping", Host: "127.0.0.1", Through: at.term}) == nil {
-		t.Error("ping through SSH")
+	if s.Start(ctx, "p", NetAsk{Tool: "ping", Host: "127.0.0.1", Through: "gone"}) == nil {
+		t.Error("a ping through no terminal, and maybe from here instead")
 	}
 	if _, err := s.Lookup(ctx, "h", "A", "127.0.0.1", "gone"); err == nil {
 		t.Error("a lookup through no terminal")
@@ -84,6 +84,37 @@ func TestPortsThroughATerminal(t *testing.T) {
 func TestLabThrough(t *testing.T) {
 	x := newLab(t)
 	at := x.open(x.jump)
+	far := func(ask NetAsk) string {
+		t.Helper()
+		s, events := NewNetService(x.c), make(chan NetEvent, 1000)
+		defer s.Close()
+		s.emit = func(e NetEvent) { events <- e }
+		ask.Through = at.term
+		if err := s.Start(x.ctx, "a", ask); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for {
+			select {
+			case e := <-events:
+				if e.End {
+					return strings.Join(append(got, e.Error), "\n")
+				}
+				got = append(got, e.Line)
+			case <-time.After(30 * time.Second):
+				t.Fatal("no end", got)
+			}
+		}
+	}
+	if got := far(NetAsk{Tool: "ping", Host: "inner", Count: 2, Size: 100}); !strings.HasPrefix(got, "$ ping -c 2 -s 100 inner\nPING inner") || !strings.Contains(got, "2 received") {
+		t.Error(got)
+	}
+	if got := far(NetAsk{Tool: "trace", Host: "inner"}); !strings.Contains(got, "\n 1  ") {
+		t.Error(got)
+	}
+	if got := far(NetAsk{Tool: "ping", Host: "no-such-host", Count: 1}); !strings.Contains(got, "no-such-host: ") {
+		t.Error(got)
+	}
 	if got := x.ports("inner", "22, 23", at.term); got != "map[22:open 23:closed]" {
 		t.Error(got)
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 func TestPrepare(t *testing.T) {
-	p, err := Prepare("ios", "conf t\r\n!\r\ninterface Gi1\r\n\tshutdown\r\n description a\r\n!\r\nend\r\n")
+	p, err := Prepare("ios", "", "conf t\r\n!\r\ninterface Gi1\r\n\tshutdown\r\n description a\r\n!\r\nend\r\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,27 +17,27 @@ func TestPrepare(t *testing.T) {
 		len(p.Risks) != 1 || p.Risks[0] != (Risk{1, "cut"}) {
 		t.Errorf("%+v", p)
 	}
-	if p, err := Prepare("junos", "configure\nset system host-name \"a b\"\ndelete vlans x\ncommit\n"); err != nil || len(p.Lines) != 2 || !p.Whole || !slices.Equal(p.After, []string{"top", "commit", "exit configuration-mode"}) || p.Risks[0] != (Risk{1, "lose"}) {
+	if p, err := Prepare("junos", "", "configure\nset system host-name \"a b\"\ndelete vlans x\ncommit\n"); err != nil || len(p.Lines) != 2 || !p.Whole || !slices.Equal(p.After, []string{"top", "commit", "exit configuration-mode"}) || p.Risks[0] != (Risk{1, "lose"}) {
 		t.Errorf("%+v %v", p, err)
 	}
 	for _, x := range [][2]string{
-		{"", "a"}, {"nobody", "a"}, {"sros", "a"}, {"panos", "set a"}, {"ios", "\n!\n"}, {"ios", "end"}, {"ios", "vlan 1\nend\nwrite memory"}, {"ios", "vlan 1\nend\nvlan 2"}, {"junos", "set a\ncomm"}, {"junos", "roll 0"}, {"iosxr", "do reload"}, {"iosxr", "hostname a\ncommi"}, {"comware", "vlan 1\nsave force"}, {"ios", "banner motd ^C\nhello\n^C"}, {"ios", "description what?"},
-		{"ios", "a\x1bb"}, {"ios", "a\x03"}, {"ios", strings.Repeat("a", 2000)}, {"ios", strings.Repeat("a\n", 6000)}, {"eos", "banner motd\nx\nEOF"},
+		{"", "a"}, {"nobody", "a"}, {"sros", "admin save"}, {"sros", "router\nexit all\nvprn 1"}, {"vrp", "vlan 1\ncommit\nvlan 2"}, {"vrp", "clear configuration candidate"}, {"panos", "set a"}, {"ios", "\n!\n"}, {"ios", "end"}, {"ios", "vlan 1\nend\nwrite memory"}, {"ios", "vlan 1\nend\nvlan 2"}, {"junos", "set a\ncomm"}, {"junos", "roll 0"}, {"iosxr", "do reload"}, {"iosxr", "hostname a\ncommi"}, {"comware", "vlan 1\nsave force"}, {"ios", "banner motd ^C\nhello"}, {"ios", "banner motd ^C\nhel^lo\n^C"}, {"ios", "banner motd #\nport #1\nreload\n#"}, {"ios", "banner motd #\nhi\n# reload"}, {"ios", "banner motd hi\nthere"}, {"ios", "banner motd ^C\nwhat?\n^C"}, {"asa", "banner motd a\x03"}, {"ios", "description what?"},
+		{"ios", "a\x1bb"}, {"ios", "a\x03"}, {"ios", strings.Repeat("a", 2000)}, {"ios", strings.Repeat("a\n", 6000)}, {"eos", "banner motd\nx"}, {"eos", "banner motd hello"},
 		{"junos", "set a\ncommit\nset b"}, {"junos", "set a \"b\nc\""}, {"junos", "run request system reboot"}, {"iosxr", "commit\nhostname a\ncommit\nhostname b"},
 		{"fortios", "config system global\nset hostname a"}, {"fortios", "end"}, {"fortios", "config a\nend\nexit"}, {"routeros", "/ip address add \\\naddress=1"}, {"routeros", "/quit"},
 	} {
-		if p, err := Prepare(x[0], x[1]); err == nil {
+		if p, err := Prepare(x[0], "", x[1]); err == nil {
 			t.Errorf("%s %q: %+v", x[0], x[1], p)
 		}
 	}
 	for _, x := range [][2]string{{"ios", "banner motd ^Chello^C"}, {"ios", "banner motd #hello#"}, {"ios", "description 24\" screen"}, {"asa", "banner motd hello"}, {"eos", "no banner motd"}, {"fortios", "config a\nedit \"x\"\nset b \"c \\\" d\"\nnext\nend"}} {
-		if _, err := Prepare(x[0], x[1]); err != nil {
+		if _, err := Prepare(x[0], "", x[1]); err != nil {
 			t.Errorf("%s %q: %v", x[0], x[1], err)
 		}
 	}
 	for l, why := range map[string]string{"reload": "lose", "do reload in 5": "lose", "no vlan 10": "lose", "write erase": "lose", "default interface Gi1": "lose", "ip address 10.0.0.1 255.0.0.0": "cut", "no ip route 0.0.0.0 0.0.0.0 10.0.0.1": "lose",
 		"switchport trunk allowed vlan 10": "cut", "switchport trunk allowed vlan add 10": "", "description shutdown soon": "", "switchport access vlan 10": "", "no shutdown": "", "name reload": ""} {
-		p, err := Prepare("ios", l)
+		p, err := Prepare("ios", "", l)
 		if err != nil {
 			t.Fatal(l, err)
 		}
@@ -58,6 +58,11 @@ func (b *box) Prompt() string { return b.prompt }
 func (b *box) Run(cmd string, _ time.Duration) (string, error) {
 	b.got = append(b.got, strings.TrimSpace(cmd))
 	return b.run(b, strings.TrimSpace(cmd))
+}
+
+func (b *box) Text(lines []string, _ time.Duration) (string, error) {
+	b.got = append(b.got, "text:"+strings.Join(lines, "/"))
+	return "", nil
 }
 
 func cisco(b *box, cmd string) (string, error) {
@@ -115,6 +120,55 @@ func TestSend(t *testing.T) {
 		}
 		return "", nil
 	}
+	huawei := func(commit string) func(b *box, cmd string) (string, error) {
+		return func(b *box, cmd string) (string, error) {
+			switch cmd {
+			case "system-view":
+				b.prompt = "[~h]"
+			case "commit":
+				if commit == "" {
+					b.prompt = "[~h-vlan10]"
+				}
+				return commit, nil
+			case "clear configuration candidate":
+				b.prompt = "[~h]"
+			case "return":
+				b.prompt = "<h>"
+			case "wrong":
+				return "           ^\nError: Unrecognized command found at '^' position.", nil
+			default:
+				b.prompt = "[*h-vlan10]"
+			}
+			return "", nil
+		}
+	}
+	nokia := func(commit string) func(b *box, cmd string) (string, error) {
+		at := "\n[/]"
+		return func(_ *box, cmd string) (string, error) {
+			out := ""
+			switch cmd {
+			case "edit-config exclusive":
+				at, out = "\n(ex)[/]", "INFO: CLI #2060: Entering exclusive configuration mode\nINFO: CLI #2061: Uncommitted changes are discarded on configuration mode exit\n"
+			case "/configure":
+				at = "\n(ex)[/configure]"
+			case "exit all":
+				at = strings.Replace(at, "/configure", "/", 1)
+			case "discard":
+				at = "\n(ex)[/]"
+			case "commit":
+				if out = commit; out == "" {
+					at = "\n(ex)[/]"
+				}
+			case "quit-config":
+				at, out = "\n[/]", "INFO: CLI #2064: Exiting exclusive configuration mode\n"
+			case "wrong":
+				out = "      ^^^^^\nMINOR: MGMT_CORE #2201: Unknown element - 'wrong'\n"
+			default:
+				at = "\n*(ex)[/configure]"
+			}
+			return out + at, nil
+		}
+	}
 	for name, x := range map[string]struct {
 		kind, prompt, text string
 		run                func(*box, string) (string, error)
@@ -151,12 +205,32 @@ func TestSend(t *testing.T) {
 		}, want{3, false, false, "", "config system global|set hostname new|end"}},
 		"menu": {"routeros", "[a@r] /ip>", "/ip address add address=192.0.2.1/24 interface=ether2", func(b *box, _ string) (string, error) { b.prompt = "[a@r] >"; return "", nil }, want{1, false, false, "", "/|/ip address add address=192.0.2.1/24 interface=ether2|/"}},
 		"huawei waits": {"vrp", "<h>", "vlan 10", func(b *box, cmd string) (string, error) {
-			b.prompt = map[string]string{"system-view": "[~h]", "return": "<h>"}[cmd]
+			b.prompt = map[string]string{"system-view": "[*h]"}[cmd]
 			return "", nil
-		}, want{0, true, false, "waits for a commit", "system-view|return"}},
+		}, want{0, true, false, "wait for a commit", "system-view"}},
+		"huawei commits":       {"vrp", "<h>", "vlan 10\n description a", huawei(""), want{2, false, false, "", "system-view|vlan 10|description a|commit|return"}},
+		"huawei refuses":       {"vrp", "<h>", "vlan 10\nwrong", huawei(""), want{1, true, false, "refused at line 2", "system-view|vlan 10|wrong|clear configuration candidate|return"}},
+		"huawei cannot commit": {"vrp", "<h>", "vlan 10", huawei("Something odd"), want{1, true, false, "did not accept", "system-view|vlan 10|commit|clear configuration candidate|return"}},
+		"huawei at once": {"vrp", "<h>", "vlan 10", func(b *box, cmd string) (string, error) {
+			b.prompt = map[string]string{"system-view": "[h]", "vlan 10": "[h-vlan10]", "return": "<h>"}[cmd]
+			return "", nil
+		}, want{1, false, false, "", "system-view|vlan 10|return"}},
+		"nokia older": {"sros", "A:pe1#", "router\n interface \"a\"\nexit", func(b *box, cmd string) (string, error) {
+			b.prompt = map[string]string{"/configure": "A:pe1>config#", "router": "A:pe1>config>router#", "interface \"a\"": "*A:pe1>config>router>if$", "exit": "*A:pe1>config>router#", "exit all": "*A:pe1#"}[cmd]
+			return "", nil
+		}, want{3, false, false, "", "/configure|router|interface \"a\"|exit|exit all"}},
+		"nokia":           {"sros", "A:admin@pe1#", "configure\nrouter \"Base\" interface \"a\" admin-state enable\ncommit", nokia(""), want{1, false, false, "", "edit-config exclusive|/configure|router \"Base\" interface \"a\" admin-state enable|exit all|commit|quit-config"}},
+		"nokia refuses":   {"sros", "A:admin@pe1#", "good\nwrong", nokia(""), want{1, true, false, "refused at line 2: MINOR", "edit-config exclusive|/configure|good|wrong|exit all|discard|quit-config"}},
+		"nokia no commit": {"sros", "A:admin@pe1#", "good", nokia("MINOR: LOG #12: configure log - Inconsistent Value error"), want{1, true, false, "did not accept", "edit-config exclusive|/configure|good|exit all|commit|exit all|discard|quit-config"}},
+		"nokia is busy": {"sros", "A:admin@pe1#", "good", func(*box, string) (string, error) {
+			return "MINOR: MGMT_CORE #2052: Exclusive datastore access unavailable\n\n[/]", nil
+		}, want{0, true, false, "did not open", "edit-config exclusive"}},
+		"nokia has changes": {"sros", "A:admin@pe1#", "good", func(*box, string) (string, error) { return "\n*(ex)[/]", nil }, want{0, true, false, "wait for a commit", "edit-config exclusive"}},
+		"banner":            {"ios", "sw#", "banner motd ^C\n! hello\n\n% Invalid input\n^C\nportfast", cisco, want{6, false, false, "", "configure terminal|text:banner motd ^C/! hello//% Invalid input/^C|portfast|end"}},
+		"banner of arista":  {"eos", "sw#", "banner motd\nend\nEOF\nvlan 1", cisco, want{4, false, false, "", "configure terminal|text:banner motd/end/EOF|vlan 1|end"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := Prepare(x.kind, x.text)
+			p, err := Prepare(x.kind, x.prompt, x.text)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -200,12 +274,12 @@ func TestAnswer(t *testing.T) {
 
 func TestInside(t *testing.T) {
 	for _, x := range [][2]string{{"ios", "sw(config)#"}, {"ios", "sw(config-if)#"}, {"ios", "sw(dhcp-config)#"}, {"ios", "sw(vlan)#"}, {"iosxr", "RP/0/RSP0/CPU0:r1(config-if)#"}, {"asa", "asa/pri/act(config)#"}, {"eos", "sw(s1)(config)#"}, {"eos", "sw(config-s-x)#"}, {"aoscx", "sw(vlan-10)#"},
-		{"aoscx", "(Aruba7010) (config) #"}, {"aoscx", "(host) *[mynode] (config) #"}, {"comware", "[H3C-GigabitEthernet1/0/1]"}, {"vrp", "HRP_M[USG6600]"}, {"junos", "u@r#"}, {"fortios", "fw (interface) #"}, {"fortios", "fw (root) $"}} {
+		{"aoscx", "(Aruba7010) (config) #"}, {"aoscx", "(host) *[mynode] (config) #"}, {"comware", "[H3C-GigabitEthernet1/0/1]"}, {"vrp", "HRP_M[USG6600]"}, {"junos", "u@r#"}, {"fortios", "fw (interface) #"}, {"fortios", "fw (root) $"}, {"sros", "*A:pe1>config>router#"}} {
 		if !Inside(x[0], x[1]) {
 			t.Error("not inside:", x)
 		}
 	}
-	for _, x := range [][2]string{{"ios", "sw#"}, {"ios", "sw>"}, {"eos", "sw(s1)#"}, {"aoscx", "(Aruba7010) #"}, {"aoscx", "(host) [mynode] #"}, {"comware", "<H3C>"}, {"vrp", "HRP_M<USG6600>"}, {"junos", "u@r>"}, {"fortios", "fw #"}, {"routeros", "[admin@r] >"}, {"asa", "asa/act/pri#"}} {
+	for _, x := range [][2]string{{"ios", "sw#"}, {"ios", "sw>"}, {"eos", "sw(s1)#"}, {"aoscx", "(Aruba7010) #"}, {"aoscx", "(host) [mynode] #"}, {"comware", "<H3C>"}, {"vrp", "HRP_M<USG6600>"}, {"junos", "u@r>"}, {"fortios", "fw #"}, {"routeros", "[admin@r] >"}, {"asa", "asa/act/pri#"}, {"sros", "*A:pe1#"}, {"sros", "A:pe1>show>router#"}} {
 		if Inside(x[0], x[1]) {
 			t.Error("inside:", x)
 		}
@@ -217,8 +291,8 @@ func TestKeep(t *testing.T) {
 		kind, out string
 		ok        bool
 	}{{"ios", "Building configuration...\n[OK]\n", true}, {"ios", "startup-config file open failed (Device or resource busy)", false}, {"ios", "", false}, {"nxos", "[####] 100%\nCopy complete, now saving to disk (please wait)...\nCopy complete.\n", true},
-		{"eos", "Copy completed successfully.\n", true}, {"aoscx", "", true}, {"aoscx", "Something went wrong", false}, {"comware", "Saved the current configuration to mainboard device successfully.\n", true}, {"junos", "", true}} {
-		err := Keep(&box{run: func(*box, string) (string, error) { return x.out, nil }}, x.kind)
+		{"eos", "Copy completed successfully.\n", true}, {"aoscx", "", true}, {"aoscx", "Something went wrong", false}, {"comware", "Saved the current configuration to mainboard device successfully.\n", true}, {"junos", "", true}, {"sros-md", "Writing configuration to cf3:\\config.cfg\nSaving configuration OK\nCompleted.", true}, {"sros", "MINOR: CLI Could not write", false}} {
+		err := Keep(&box{run: func(*box, string) (string, error) { return x.out, nil }}, &Plan{way: x.kind})
 		if (err == nil) != x.ok {
 			t.Errorf("%+v: %v", x, err)
 		}

@@ -15,6 +15,7 @@
 ## Next: phase 2
 
 - [x] Telnet and raw TCP, off until allowed for a session
+- [x] Telnet over TLS
 - [x] Serial
 - [x] Flow control on serial lines, corrected with the rest after a review (5 findings)
 - [ ] Try serial with real hardware
@@ -69,12 +70,14 @@
 - [x] Profiles, keys and LibreNMS corrected after two reviews (10 findings)
 - [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator
 - [x] Port check and DNS lookup through the SSH connection of a terminal
+- [x] Ping and traceroute on the server of a terminal
 - [x] Character sets other than UTF-8
 - [ ] Try the network tools by hand on Windows
 - [x] Updates: choice, signed description, exchange and restart
 - [x] Make the key that signs updates
 - [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download
-- [ ] Try an update between two real releases on macOS and Windows
+- [x] Try an update between two real releases on macOS (0.3.0 to 0.4.0)
+- [ ] Try an update between two real releases on Windows
 - [ ] Try the equipment profiles with real equipment
 - [x] Keys per session and folder, and keys that run a script
 - [ ] Keys that start another program
