@@ -92,6 +92,8 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         num("scrollSpeed", t("Scroll speed"), 1, 10), num("fastScroll", t("Scroll speed with Alt held down"), 1, 50) ] },
       { name: t("When you are looking at another terminal"), rows: [
         pick("bell", t("Bell"), [["off", t("Ignore")], ["mark", t("Mark the tab")], ["sound", t("Mark the tab and play a sound")]]), yes("activity", t("Mark tabs with new output")) ] },
+      { name: t("When you are working in another program"), rows: [
+        yes("notices", t("Show on GeekTerm's icon that something happened"), t("When a connection is lost or asks for something, and when scripts, transfers and scheduled readings are done.")) ] },
       { name: t("Accessibility"), rows: [yes("screenReader", t("Support screen readers"), t("Lets a screen reader read the terminal. Uses more power."))] } ] },
     { name: t("Keyboard and mouse"), groups: [
       { name: t("Copy and paste"), rows: [

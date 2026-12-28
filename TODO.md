@@ -36,7 +36,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 3. Missing functions that matter most to network engineers
 
-- [ ] 💻 A lookup of who an address or a MAC address belongs to
+- [ ] 👤 Fetch the real list of makers of MAC addresses once from GeekTerm. It was only tried with small lists made for the tests
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
 - [ ] 💻 Send texts over several lines other than banners, such as certificates
 - [ ] 💻 Import sessions from more terminal programs than OpenSSH, PuTTY and those with XML or `.ini` files
@@ -65,7 +65,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Drag a terminal out of the window with a real mouse, on macOS, Windows and several screens. The drag itself was only simulated
 - [ ] 👤 Drag and snap on a real Windows computer, on macOS 13 and with a screen reader
 - [ ] 💻 Panels that can be docked anywhere, and a toolbar and menus you can change
-- [ ] 💻 Messages through the notification centre of the system
+- [ ] 👤 See the number on the icon in the Dock with your own eyes, and the flashing button on the taskbar on Windows and Linux
+- [ ] 👤 Messages with text in the notification centre. macOS refuses them from a program without a signature from Apple, and Windows needs another library
 - [ ] 💻 Use less memory: a tab uses about 13 MB, and 100 tabs about 1.5 GB
 - [ ] 💻 Measure a cold start
 

@@ -67,7 +67,7 @@ export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
 export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
-  bell: "off" | "mark" | "sound"; activity: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
+  bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
   confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; defaults: Settings }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
@@ -96,6 +96,8 @@ export interface NetPort { port: number; name: string; state: "open" | "closed" 
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
+export interface Mac { colons: string; dots: string; hyphens: string; link: string; group: boolean; local: boolean; known: string; number: number; maker: string; block: string }
+export interface Owner { kind: "address" | "as" | "mac"; text: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
 export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
@@ -143,6 +145,7 @@ const n = bind("InventoryService");
 const m = bind("ModemService");
 const d = bind("TftpService");
 const e = bind("NetService");
+const no = bind("NoticeService");
 const up = bind("UpdateService");
 const rep = bind("ReportService");
 const su = bind("SetupService");
@@ -267,6 +270,10 @@ export const api = {
   stopNet: (id: string) => e<void>("Stop", id),
   lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
+  tell: (what: string) => no<void>("Tell", what),
+  owner: (text: string) => e<Owner>("Owner", text),
+  makers: () => e<string>("Makers"),
+  fetchMakers: () => e<string>("FetchMakers"),
   tftp: () => d<TftpState>("State"),
   tftpFolder: () => d<string>("Folder"),
   startTftp: (port: number, allow: string, write: boolean) => d<void>("Start", port, allow, write),

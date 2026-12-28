@@ -16,6 +16,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/cloud"
 	"github.com/geekterm/geekterm/internal/database"
+	"github.com/geekterm/geekterm/internal/nettools"
 	"github.com/geekterm/geekterm/internal/vault"
 )
 
@@ -26,7 +27,7 @@ const (
 
 // ownFiles are what GeekTerm keeps in its folder and takes along to another.
 // What belongs to this computer only is not among them.
-var ownFiles = []string{dbName, dbName + "-wal", dbName + "-journal", vault.FileName, "known_hosts", "logs", "output"}
+var ownFiles = []string{dbName, dbName + "-wal", dbName + "-journal", vault.FileName, "known_hosts", nettools.MakersFile, "logs", "output"}
 
 // location says where the data is, when that is not the standard folder. It is
 // in the standard folder, as it must be found first.

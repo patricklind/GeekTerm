@@ -6,7 +6,7 @@ import { Icon } from "./ui";
 
 export interface Said { id: number; text: string; error: boolean; n: number; act?: { label: string; run: () => void } }
 
-/** Those that are not errors go by themselves, but never from under the pointer or the keyboard, or behind a dialog. */
+/** Those that are not errors go by themselves, but never from under the pointer or the keyboard, behind a dialog, or while the user is in another program. */
 function Toast({ x, busy, close, gone }: { x: Said; busy: boolean; close: (id: number) => void; gone: () => void }) {
   const [held, setHeld] = useState(false), [out, setOut] = useState(false), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -27,18 +27,18 @@ export const Toasts = ({ list, ...p }: { list: Said[]; busy: boolean; close: (id
   <><div className="hear" role="status" aria-atomic="false">{list.filter((x) => !x.error).map((x) => <p key={x.id}>{x.text}{x.n > 1 && ` (${x.n})`}</p>)}</div>
     <div className="toasts">{list.map((x) => <Toast key={`${x.error}:${x.text}`} x={x} {...p} />)}</div></>;
 
-/** Tells when all that ran is over, unless it was in sight. skip: those that were told of already. */
-export function useEnded(list: { run: string; term: string; state: string }[], mine: (term: string) => boolean, inSight: boolean, tell: (n: number, bad: number) => void, skip?: Set<string>) {
+/** Tells when all that ran is over. skip: those that were told of already. */
+export function useEnded(list: { run: string; term: string; state: string }[], mine: (term: string) => boolean, inSight: boolean, tell: (n: number, bad: number, inSight: boolean) => void, skip?: Set<string>) {
   const live = useRef(new Set<string>()), over = useRef({ n: 0, bad: 0 });
   useEffect(() => {
     for (const x of list) {
       if (x.state === "running") { if (mine(x.term)) live.current.add(x.run); }
-      else if (live.current.delete(x.run) && !skip?.delete(x.run) && !inSight && x.state !== "stopped") { over.current.n++; if (x.state !== "done") over.current.bad++; }
+      else if (live.current.delete(x.run) && !skip?.delete(x.run) && x.state !== "stopped") { over.current.n++; if (x.state !== "done") over.current.bad++; }
     }
     if (live.current.size || !over.current.n) return;
     const { n, bad } = over.current;
     over.current = { n: 0, bad: 0 };
-    tell(n, bad);
+    tell(n, bad, inSight);
   }, [list]);
 }
 
