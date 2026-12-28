@@ -52,19 +52,26 @@ const server = http.createServer((q, r) => {
 
 const running = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command", "ConvertTo-Json -Compress @(Get-Process GeekTerm -ErrorAction SilentlyContinue | Select-Object Id, Path, @{n='Title';e={$_.MainWindowTitle}})"], { encoding: "utf8" }).trim() || "[]").filter((p) => p.Path?.toLowerCase() === exe.toLowerCase());
 
-// page runs an expression in the window of the program.
-async function page(expression) {
+// page runs a function in the window of the program.
+async function page(run, ...values) {
   const t = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).find((x) => x.type === "page");
   const ws = new WebSocket(t.webSocketDebuggerUrl);
+  let last = 0;
+  const waiting = new Map();
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
+  const ask = (method, params) => Promise.race([
+    new Promise((ok) => { waiting.set(++last, ok); ws.send(JSON.stringify({ id: last, method, params })); }),
+    sleep(5000).then(() => { throw new Error("no answer"); }),
+  ]);
   try {
     await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-    const answer = new Promise((ok) => (ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) ok(d); }));
-    ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-    return (await Promise.race([answer, sleep(5000).then(() => { throw new Error("no answer"); })])).result.result?.value;
+    const { objectId } = (await ask("Runtime.evaluate", { expression: "document" })).result.result;
+    const done = await ask("Runtime.callFunctionOn", { objectId, functionDeclaration: String(run), arguments: values.map((value) => ({ value })), awaitPromise: true, returnByValue: true });
+    return done.result.result?.value;
   } finally { ws.close(); }
 }
-const press = (name) => page(`(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(name)}); b?.click(); return !!b; })()`);
-const text = () => page("document.body.innerText");
+const press = (name) => page((name) => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === name); b?.click(); return !!b; }, name);
+const text = () => page(() => document.body.innerText);
 
 let failed = false;
 try {
@@ -73,7 +80,7 @@ try {
   p.on("exit", (code) => { ended = Date.now(); say("the old one ended with", code); });
   await until("the window", 60, text);
   await sleep(2000);
-  await page(`location.hash = "update"; location.reload()`);
+  await page(() => { location.hash = "update"; location.reload(); });
   await until("the choice", 20, () => press("Yes, and tell me"));
   await until("the new version", 30, () => press("Fetch the new version"));
   await until("fetching", 60, () => press("Restart now"));
