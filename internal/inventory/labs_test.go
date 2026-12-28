@@ -125,7 +125,7 @@ func TestGNS3(t *testing.T) {
 
 func TestEVE(t *testing.T) {
 	ok := func(v any) m { return m{"code": 200, "status": "success", "data": v} }
-	a := &answers{t: t, head: map[string]string{"Set-Cookie": "unetlab_session=abc-1; path=/api/"}, of: m{
+	a := &answers{t: t, head: map[string]string{"Set-Cookie": "unetlab_session=abc-1; Path=/api/; Secure; HttpOnly; SameSite=Strict"}, of: m{
 		"POST /api/auth/login": ok(nil),
 		"GET /api/auth/logout": ok(nil),
 		"GET /api/folders/": ok(m{"folders": []m{{"name": "My labs", "path": "/My labs"}, {"name": "Bad", "path": "//evil"}},

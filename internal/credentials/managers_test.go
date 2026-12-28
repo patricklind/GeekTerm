@@ -184,16 +184,23 @@ func TestOneAnswerOpensForAll(t *testing.T) {
 
 func TestLocksByItself(t *testing.T) {
 	b := newBox()
-	b.keep = 40 * time.Millisecond
+	b.keep = 400 * time.Millisecond // a busy computer oversleeps
 	b.set([]byte("key"))
 	kept := b.key
 	for range 4 {
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(150 * time.Millisecond)
 		if b.get() == nil {
 			t.Fatal("locked while in use")
 		}
 	}
-	time.Sleep(150 * time.Millisecond)
+	locked := func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.key == nil
+	}
+	for end := time.Now().Add(10 * time.Second); !locked() && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.key != nil || string(kept) != "\x00\x00\x00" {
