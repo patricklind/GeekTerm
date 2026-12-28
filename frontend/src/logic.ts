@@ -44,6 +44,94 @@ export function measure(l: Layout, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, path = 
   return { rects: { ...a.rects, ...b.rects }, dividers: [d, ...a.dividers, ...b.dividers] };
 }
 
+// ---- moving terminals about ----
+export type Side = "left" | "right" | "top" | "bottom";
+/** Where something is let go: beside a terminal, in the middle of it, or, when at is "", beside all of them. */
+export interface Spot { at: string; side: Side | "middle" }
+const alone = (l: Layout, dir: "row" | "col"): number => ("pane" in l ? 1 : l.dir === dir ? alone(l.a, dir) + alone(l.b, dir) : 1);
+
+/** Puts what beside a terminal, or beside everything, where it gets as much room as the others in the line. */
+export function place(l: Layout, what: Layout, { at, side }: Spot): Layout {
+  if (at === "" || ("pane" in l && l.pane === at)) {
+    const dir = side === "left" || side === "right" ? "row" : "col", first = side === "left" || side === "top";
+    const share = at === "" ? alone(what, dir) / (alone(what, dir) + alone(l, dir)) : 0.5;
+    return first ? { dir, ratio: share, a: what, b: l } : { dir, ratio: 1 - share, a: l, b: what };
+  }
+  return "pane" in l ? l : { ...l, a: place(l.a, what, { at, side }), b: place(l.b, what, { at, side }) };
+}
+export function swap(l: Layout, one: string, two: string): Layout {
+  if ("pane" in l) return l.pane === one ? { pane: two } : l.pane === two ? { pane: one } : l;
+  return { ...l, a: swap(l.a, one, two), b: swap(l.b, one, two) };
+}
+/** All of equal size: beside each other, below each other, or in rows. */
+export function arrange(ids: string[], how: "row" | "col" | "grid"): Layout {
+  // Halved and halved again: a long line one inside the other would be too deep to be kept.
+  const line = (all: Layout[], dir: "row" | "col"): Layout => {
+    const n = Math.ceil(all.length / 2);
+    return n === all.length ? all[0] : { dir, ratio: n / all.length, a: line(all.slice(0, n), dir), b: line(all.slice(n), dir) };
+  };
+  const single = ids.map((pane): Layout => ({ pane }));
+  if (how !== "grid") return line(single, how);
+  const wide = Math.ceil(Math.sqrt(ids.length)), high = Math.ceil(ids.length / wide), rows: Layout[] = [];
+  // The first rows are the full ones.
+  for (let at = 0, r = 0; r < high; r++) { const n = Math.ceil((ids.length - at) / (high - r)); rows.push(line(single.slice(at, at + n), "row")); at += n; }
+  return line(rows, "col");
+}
+/** The nearest terminal on that side of one, that it shares the most edge with. */
+export function beside(rects: Record<string, Rect>, id: string, side: Side): string {
+  const r = rects[id], near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  let best = "", most = 1e-6;
+  for (const [k, o] of Object.entries(rects)) {
+    if (k === id) continue;
+    const row = side === "left" || side === "right";
+    const touches = side === "left" ? near(o.x + o.w, r.x) : side === "right" ? near(r.x + r.w, o.x) : side === "top" ? near(o.y + o.h, r.y) : near(r.y + r.h, o.y);
+    const shared = row ? Math.min(o.y + o.h, r.y + r.h) - Math.max(o.y, r.y) : Math.min(o.x + o.w, r.x + r.w) - Math.max(o.x, r.x);
+    if (touches && shared > most) { best = k; most = shared; }
+  }
+  return best;
+}
+/** One step with the keyboard: changes place with the neighbour, or takes the whole side when there is none. */
+export function shift(l: Layout, id: string, side: Side): Layout {
+  const { rects } = measure(l), next = beside(rects, id, side);
+  if (next) return swap(l, id, next);
+  const r = rects[id], rest = remove(l, id);
+  return !rest || (side === "left" || side === "right" ? r.h : r.w) > 1 - 1e-6 ? l : place(rest, { pane: id }, { at: "", side });
+}
+/** Makes a terminal larger or smaller, by the dividing line nearest to it in that direction. */
+export function grow(l: Layout, id: string, dir: "row" | "col", by: number): Layout {
+  if ("pane" in l) return l;
+  const k = panes(l.a).includes(id) ? "a" : "b", inner = grow(l[k], id, dir, by);
+  if (inner !== l[k]) return { ...l, [k]: inner };
+  return l.dir === dir && panes(l).includes(id) ? { ...l, ratio: Math.min(0.9, Math.max(0.1, l.ratio + (k === "a" ? by : -by))) } : l;
+}
+const LEAST = { w: 240, h: 120 }; // pixels where a terminal is still of use
+/** Whether no terminal becomes too small. One that was so already does not count. */
+export function roomy(was: Record<string, Rect>, is: Record<string, Rect>, w: number, h: number): boolean {
+  return Object.entries(is).every(([id, r]) => (r.w * w >= LEAST.w - 1 || was[id]?.w <= r.w + 1e-6) && (r.h * h >= LEAST.h - 1 || was[id]?.h <= r.h + 1e-6));
+}
+/** What holds them all. */
+export function around(all: Rect[]): Rect {
+  const x = Math.min(...all.map((r) => r.x)), y = Math.min(...all.map((r) => r.y));
+  return { x, y, w: Math.max(...all.map((r) => r.x + r.w)) - x, h: Math.max(...all.map((r) => r.y + r.h)) - y };
+}
+const RIM = 16; // pixels at the edge of the work area that mean all of it
+const band = (n: number) => Math.min(120, Math.max(40, n / 4));
+/** What the pointer means, in pixels of a work area of w times h. */
+export function spotAt(rects: Record<string, Rect>, x: number, y: number, w: number, h: number): Spot | null {
+  if (x < 0 || y < 0 || x > w || y > h) return null;
+  const nearest = (d: Record<Side, number>) => (Object.keys(d) as Side[]).reduce((a, b) => (d[b] < d[a] ? b : a));
+  const all = { left: x, right: w - x, top: y, bottom: h - y }, out = nearest(all);
+  if (Object.keys(rects).length > 1 && all[out] <= RIM) return { at: "", side: out };
+  for (const [at, r] of Object.entries(rects)) {
+    const px = x - r.x * w, py = y - r.y * h, pw = r.w * w, ph = r.h * h;
+    if (px < 0 || py < 0 || px > pw || py > ph) continue;
+    // As shares of the band, so that the corners are divided fairly in a wide terminal.
+    const part = { left: px / band(pw), right: (pw - px) / band(pw), top: py / band(ph), bottom: (ph - py) / band(ph) }, side = nearest(part);
+    return { at, side: part[side] < 1 ? side : "middle" };
+  }
+  return null;
+}
+
 // ---- tabs kept for the next start ----
 export interface SavedPane { spec: Spec; title: string; detail: string; plain: boolean }
 export interface SavedTab { id: string; layout: Layout; focus: string }
@@ -245,4 +333,38 @@ export function hostOf(detail: string): string {
   if (/^[\da-f]*:[\da-f:.]*:[\da-f:.]*(%\w+)?$/i.test(s)) return s;
   const m = /^([\w.-]+?)(?::\d+)?$/.exec(s);
   return m && !/^COM\d+$/i.test(m[1]) ? m[1] : "";
+}
+
+// ---- how a terminal is doing ----
+/** The same word everywhere: tab, session list, status bar and the list of open terminals. */
+export type Status = "wait" | "connecting" | "again" | "closed" | "connected";
+export const statusOf = (p: { state: "connecting" | "connected" | "closed"; again: boolean }, waits: boolean): Status =>
+  waits ? "wait" : p.state === "closed" && p.again ? "again" : p.state;
+const NEEDS: Status[] = ["wait", "connecting", "again", "closed", "connected"], HAS: Status[] = ["wait", "connected", "connecting", "again", "closed"];
+/** Of several panes in a tab, the one that needs the user most. */
+export const worst = (l: Status[]): Status => NEEDS.find((s) => l.includes(s)) ?? "closed";
+/** Of several terminals of one session: open is open, whatever the others do. */
+export const best = (l: Status[]): Status => HAS.find((s) => l.includes(s)) ?? "closed";
+
+/** Moves one element. Both are places in the list as it is before. */
+export function moveTo<T>(list: T[], from: number, to: number): T[] {
+  if (from < 0 || from >= list.length || from === to) return list;
+  const rest = list.filter((_, i) => i !== from);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, list[from]);
+  return rest;
+}
+
+/** The time in an answer to a ping, of any of the programs that are used. */
+export function pingTime(line: string): string {
+  const m = /[=<](\d+(?:[.,]\d+)?)\s?ms\b/.exec(line);
+  return m ? `${line[m.index] === "<" ? "<" : ""}${m[1]}` : "";
+}
+
+export interface Sample { at: number; done: number }
+/** How long is left in seconds, judged by the last ten; -1 when it cannot be told. still is how long nothing has come. */
+export function pace(seen: Sample[], total: number, now: number): { left: number; still: number } {
+  const last = seen.at(-1);
+  if (!last) return { left: -1, still: 0 };
+  const from = seen.find((x) => now - x.at <= 10_000) ?? last, time = now - from.at, moved = last.done - from.done;
+  return { still: Math.floor((now - last.at) / 1000), left: total > 0 && time >= 3000 && moved > 0 ? Math.max(0, (total - last.done) * time / moved / 1000) : -1 };
 }

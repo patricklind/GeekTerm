@@ -29,7 +29,8 @@ Status: 52 done, 35 partly, 24 not started, of 111.
 |  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
-|  | Agent login | Partly | Windows agent written, never run | 1–3 |
+|  | Agent login | Partly | The agent of the system, of 1Password or the one in `~/.ssh/config`. Windows agent written, never run | 1–3 |
+|  | Keys as in `~/.ssh/config` | Partly | `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` by host. `Match` other than `all`, and `/etc/ssh/ssh_config`, are not used | 3 |
 |  | Agent forwarding | Partly | No test of its own | 1 |
 |  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
 |  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
@@ -96,8 +97,9 @@ Status: 52 done, 35 partly, 24 not started, of 111.
 |  | Configuration passphrase | No | Passwords are kept outside the database instead | 3 |
 | Interface | Tabs with status | Done |  | 1 |
 |  | Split panes | Done |  | 1 |
+|  | Drag tabs, terminals and sessions to snap in place | Done | Beside, along a side, change places, own tab; preview, undo, and the same from menus and keys. Not between windows | 2 |
 |  | Several windows | Partly | A tab cannot be moved between windows | 2 |
-|  | Tab groups, tile and cascade | No |  | 2 |
+|  | Tab groups, tile and cascade | Partly | Terminals in a tab are arranged as a grid, side by side or on top of each other. No groups, no cascade | 2 |
 |  | Command window: history, send to active, all or visible | Done | This terminal, the tab or all; asks before sending to several | 2 |
 |  | Button bar | Done | Text commands only | 2 |
 |  | Command Manager | Done | Create, edit, order, folders, and variables that are asked for | 2 |

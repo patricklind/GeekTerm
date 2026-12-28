@@ -21,7 +21,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 👤 Equipment profiles, saved and sent configurations, automatic login and scripts with real equipment: Cisco, Juniper, Fortinet, Arista, Nokia, Huawei, HPE, Aruba, Palo Alto and MikroTik
 - [ ] 👤 Serial port with a real cable, also RTS/CTS and XON/XOFF
-- [ ] 👤 1Password with a real account, also its SSH agent
+- [ ] 👤 1Password with a real account, also logging in with a key of its SSH agent through `~/.ssh/config`
+- [ ] 👤 The livelier interface on macOS 13 and on Windows; so far seen in Chromium, and briefly in the program on macOS 27
 - [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
 - [ ] 👤 The keychain of the system in the running program
 - [ ] 👤 PuTTY keys made by PuTTY itself
@@ -60,7 +61,9 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 5. Windows, tabs and appearance
 
 - [ ] 💻 Move a tab to another window
-- [ ] 💻 Tab groups, and tile and cascade
+- [ ] 💻 Tab groups
+- [ ] 💻 Drag a terminal out of the window to one of its own
+- [ ] 👤 Drag and snap on a real Windows computer, on macOS 13 and with a screen reader
 - [ ] 💻 Panels that can be docked anywhere, and a toolbar and menus you can change
 - [ ] 💻 Suggestions while typing in the connection field
 - [ ] 💻 Messages through the notification centre of the system

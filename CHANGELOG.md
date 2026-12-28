@@ -2,6 +2,18 @@
 
 ## Not released yet
 
+- Your SSH keys are tried before a password is asked for, also when they are in 1Password or another agent that only `~/.ssh/config` names. `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` are followed. Before, a program opened from the Finder saw only the empty agent of macOS.
+- With many keys in the agent, more of them are tried: when a server hangs up after some, GeekTerm connects again with the next ones.
+- A key in `~/.ssh` with a passphrase is no longer passed over. The passphrase is asked for when the server has accepted the key. Cancel, and you can use a password.
+- Before you type a password, the terminal says what came of the keys.
+- A livelier interface. Tabs, the session list and the status bar show the same state, and a terminal that lost its connection keeps a mark until you look. A lost connection shows when it is tried again, with Connect Now and Stop. Short movements show what appeared; they are off when the system asks for less motion.
+- The start page has your favourites, recent sessions and layouts.
+- Drag tabs, terminals and sessions to where you want them, and they snap in place: beside another terminal, along a whole side of the window, in place of another, or in a tab of their own. You see the place before you let go, and Escape cancels. Nothing is disconnected or typed by a move, and the last one can be undone.
+- Terminals that share a tab have a title with their name and state. Double-click it to show one alone. Terminal > Move and Arrange has the same without dragging, and puts them in a grid, side by side or on top of each other. Every command can have a key of its own.
+- The panel for files, scripts and tools can be on the left or the right. Drag its title.
+- What finishes while its panel is closed is told, with a button that shows it.
+- In a narrow window the session list gives way to an open panel, and can be shown on top of the terminal.
+- Transfers show speed and time left, and ping shows whether the host answers now.
 - Telnet over TLS, for equipment and gateways that offer it, on port 992 unless you choose another. An unknown certificate is shown before anything is sent, and one that has changed stops the connection. Old TLS versions need your permission for each session.
 - Ping and traceroute can run on the server of a terminal, so that you can see what it reaches. Tick it under Terminal > Network Tools.
 - A change can be sent to Nokia SR OS, with the classic or the newer (MD-CLI) command line, and to Huawei equipment that waits for a commit. If a line is refused there, the change is thrown away.

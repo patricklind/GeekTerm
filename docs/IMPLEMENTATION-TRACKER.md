@@ -38,7 +38,8 @@
 - [x] Session templates
 - [x] Import, joined folders and templates corrected after a review (12 findings)
 - [ ] Try the import from PuTTY on Windows
-- [x] Automatic reconnection
+- [x] Automatic reconnection, with the time left and a mark on the tab
+- [x] Drag tabs, terminals, sessions and the panel to snap in place, with menus and keys for the same
 - [ ] Lower the memory per tab
 - [x] Named layouts, list of open terminals, scratchpad, keys, copy with colours, highlighting of a selection
 - [x] Scripts: editor, send, wait, run with paging, passwords from the profile, files, several terminals
@@ -89,6 +90,7 @@
 - [x] 1Password references through `op`
 - [x] System keychain
 - [x] SSH agent selection
+- [x] The agent and keys of `~/.ssh/config` at login, and passphrases asked for only when the server accepts the key
 - [x] SSH keys: make, convert, add to agent, put on a server
 - [x] OpenSSH certificates
 - [x] Remember a typed password in memory

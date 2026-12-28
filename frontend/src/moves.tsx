@@ -5,7 +5,7 @@ import { Events } from "@wailsio/runtime";
 import { api, message, type Move, type TftpEvent, type TftpState } from "./api";
 import { t, terr } from "./i18n";
 import { bytes, showHidden } from "./logic";
-import { Icon, Modal, Row } from "./ui";
+import { Icon, Modal, Row, usePace } from "./ui";
 
 /** Those that run now, by terminal. ended is told of each when it is over. */
 export function useMoves(ended: (m: Move) => void): Record<string, Move> {
@@ -20,13 +20,14 @@ export function useMoves(ended: (m: Move) => void): Record<string, Move> {
 
 /** What is shown under a terminal that has given its connection to a file. */
 export function MoveStrip({ m, onError }: { m: Move; onError: (e: unknown) => void }) {
+  const left = usePace(m.done, m.size, !!m.name);
   const part = m.size > 0 ? Math.min(100, Math.floor(m.done / m.size * 100)) : -1;
   const what = !m.name ? t("Waiting for the other end…") : m.up ? t("Sending {name}", { name: showHidden(m.name) }) : t("Receiving {name}", { name: showHidden(m.name) });
   return (
     <div className="moving" role="group" aria-label={t("File through the terminal")}>
       <span className="clip">{what}</span>
       {m.name && part >= 0 && <progress max={100} value={part} aria-label={what} />}
-      {m.name && <small>{bytes(m.done)}{part >= 0 && ` · ${part} %`}</small>}
+      {m.name && <small>{bytes(m.done)}{part >= 0 && ` · ${part} %`}{left && ` · ${left}`}</small>}
       <span className="grow" /><small>{t("Typing is not sent meanwhile.")}</small>
       <button onClick={() => void api.stopMove(m.id).catch(onError)}>{t("Cancel")}</button>
     </div>

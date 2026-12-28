@@ -15,6 +15,7 @@
 | `internal/app` | Services the interface may call |
 | `internal/terminal` | One terminal per stream: flow control, prompts, logging |
 | `internal/connection` | SSH, jump hosts, proxies, forwarding, agent, Telnet with and without TLS, raw TCP, serial, local shell |
+| `internal/sshconfig` | Reads `~/.ssh/config`, for the import and for the keys at login. It runs nothing |
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/keys` | SSH key files: reading OpenSSH and PuTTY formats, certificates, making and saving keys, putting a public key on a server |
 | `internal/configs` | Reads, encrypts, keeps, compares and sends the configurations of equipment, through `terminal.Tap` |
@@ -35,6 +36,7 @@
 ## Decisions
 
 - **Wails v3 instead of Electron.** It uses the OS web view, so the binary is about 15 MB, and it has in-process streams, so terminal data needs no local socket.
+- **A terminal never moves in the document.** Layouts are fractions (`logic.ts`), and all terminals are in one list in the order they were made. A drag (`snap.tsx`, pointer events) only changes the layout, so connection, text and scroll position stay.
 - **A terminal lives as long as its stream.** Closing a tab, reloading or losing the window always ends the connection. No orphaned sessions can exist.
 - **Flow control.** The core sends at most 512 KB that the interface has not drawn. After that it stops reading, and SSH's own flow control slows the device. Memory stays bounded.
 - **A file transfer owns the terminal.** While it runs, what comes from the other end goes to the transfer and not to the screen, and typing is dropped. Only one of a transfer, a script and a reading can use a terminal at a time (`terminal.Tap`).

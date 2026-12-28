@@ -364,8 +364,10 @@ func TestParseForward(t *testing.T) {
 	}
 }
 
-// TestOpenSSHServer runs against the operating system's real sshd.
-func TestOpenSSHServer(t *testing.T) {
+// startSSHD runs the operating system's real sshd. It accepts the key in
+// userKey, and those that are added to the file authorized.
+func startSSHD(t *testing.T) (port int, userKey, authorized string, logs *bytes.Buffer, stop func()) {
+	t.Helper()
 	sshd := "/usr/sbin/sshd"
 	if _, err := os.Stat(sshd); err != nil {
 		t.Skip("no sshd")
@@ -384,27 +386,29 @@ func TestOpenSSHServer(t *testing.T) {
 	}
 	hostKey, _ := write("host")
 	userKey, us := write("user")
-	os.WriteFile(filepath.Join(dir, "auth"), ssh.MarshalAuthorizedKey(us.PublicKey()), 0o600)
+	authorized = filepath.Join(dir, "auth")
+	os.WriteFile(authorized, ssh.MarshalAuthorizedKey(us.PublicKey()), 0o600)
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
-	port := l.Addr().(*net.TCPAddr).Port
+	port = l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	conf := fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\n", port, hostKey, filepath.Join(dir, "auth"))
+	conf := fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nPidFile none\n", port, hostKey, authorized)
 	os.WriteFile(filepath.Join(dir, "conf"), []byte(conf), 0o600)
-	var logs bytes.Buffer
+	logs = new(bytes.Buffer)
 	cmd := exec.Command(sshd, "-D", "-e", "-f", filepath.Join(dir, "conf"))
-	cmd.Stderr = &logs
+	cmd.Stderr = logs
+	cmd.WaitDelay = time.Second // its children may still have the pipe
 	if err := cmd.Start(); err != nil {
 		t.Skip(err)
 	}
 	stopped := false
-	stop := func() {
+	stop = func() {
 		if !stopped {
 			stopped = true
 			cmd.Process.Kill()
 			cmd.Wait()
 		}
 	}
-	defer stop()
+	t.Cleanup(stop)
 	for i := 0; i < 50; i++ {
 		if c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
 			c.Close()
@@ -412,6 +416,11 @@ func TestOpenSSHServer(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return port, userKey, authorized, logs, stop
+}
+
+func TestOpenSSHServer(t *testing.T) {
+	port, userKey, _, logs, stop := startSSHD(t)
 	me, _ := user.Current()
 	d, _ := dialer(t, yes)
 	tg := Target{Host: "127.0.0.1", Port: port, Username: me.Username, TimeoutSec: 5, KeepaliveSec: 1, Profile: &credentials.Profile{KeyPath: userKey, AgentSocket: "none"}}
@@ -499,6 +508,19 @@ func TestRSAKeysDoNotSignWithSHA1(t *testing.T) {
 	m, ok := withoutSHA1(s).(ssh.MultiAlgorithmSigner)
 	if !ok || slices.Contains(m.Algorithms(), ssh.KeyAlgoRSA) {
 		t.Fatal("ssh-rsa is still offered")
+	}
+	// An agent may have the certificate as a key of its own.
+	c := &ssh.Certificate{Key: s.PublicKey(), CertType: ssh.UserCert, ValidPrincipals: []string{"admin"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := c.SignCert(rand.Reader, testssh.NewKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := ssh.NewCertSigner(c, struct{ ssh.AlgorithmSigner }{s.(ssh.AlgorithmSigner)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, ok = withoutSHA1(cs).(ssh.MultiAlgorithmSigner)
+	if !ok || slices.Contains(m.Algorithms(), ssh.KeyAlgoRSA) {
+		t.Fatal("ssh-rsa is still offered with a certificate")
 	}
 }
 

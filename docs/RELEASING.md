@@ -32,5 +32,6 @@ Until the key is made, releases are built without `update.json`, and GeekTerm do
    - `update.json`, which is signed, `SHA256SUMS` and the lists of components
    The text begins with what to download, from `packaging/release/notes.md`, and goes on with the section in `CHANGELOG.md`. The release stops if a file that the text names is missing.
 4. Read the draft and publish it as the latest release. From then on installed programs find it.
+5. Change the version in the download links of `README.md`.
 
 A tag with a suffix, such as `v0.3.0-test`, becomes a prerelease. Installed programs do not see it.

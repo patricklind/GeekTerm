@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, message, type Entry, type Transfer } from "./api";
 import { locale, t, terr } from "./i18n";
 import { bytes, joinPath, parentPath, showHidden } from "./logic";
-import { ContextMenu, Icon, Modal, Row, type MenuAt } from "./ui";
+import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./ui";
 
 type Ask = { k: "mkdir" } | { k: "rename" | "chmod"; e: Entry } | { k: "delete"; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | { k: "scp" } | null;
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
@@ -117,7 +117,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   };
 
   return (
-    <aside className="files" aria-label={`${t("Files")}: ${title}`} data-file-drop-target="" data-files={term}>
+    <aside className="files" aria-label={`${t("Files")}: ${title}`} data-file-drop-target="" data-files={term} data-drop={dir ? t("Upload to {dir}", { dir }) : undefined}>
       <header><strong title={title}>{t("Files")} · {title}</strong><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <form className="where" onSubmit={(e) => { e.preventDefault(); void go(typed); }}>
         <button type="button" title={t("Folder above")} aria-label={t("Folder above")} disabled={parentPath(dir) === dir} onClick={up}><Icon name="up" /></button>
@@ -168,13 +168,14 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
 }
 
 function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
+  const left = usePace(x.done, x.total, x.state === "running");
   const text = { waiting: t("Waiting"), running: "", done: t("Done"), failed: x.resume ? t("Stopped") : t("Failed"), cancelled: t("Cancelled") }[x.state];
   return (
     <div className="job" title={x.to}>
       <span>{x.up ? "↑" : "↓"} {showHidden(x.name)}</span>
       {!ended(x) ? <button aria-label={`${t("Cancel")}: ${x.name}`} title={t("Cancel")} onClick={() => void api.cancelTransfer(x.id)}><Icon name="close" /></button> : <small className={x.state === "failed" ? "error" : ""}>{text}</small>}
       {x.state === "running" && <progress max={Math.max(1, x.total)} value={x.done} aria-label={x.name} />}
-      <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${bytes(x.done)}${ended(x) ? "" : ` / ${bytes(x.total)}`}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
+      <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${ended(x) ? bytes(x.done) : amount(x.done, x.total, left)}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
       {x.resume && <button className="again" title={t("Goes on from where it stopped")} aria-label={`${t("Go on")}: ${x.name}`} onClick={() => resume(x)}>{t("Go on")}</button>}
       <small className="to">→ {showHidden(x.to)}</small>
     </div>

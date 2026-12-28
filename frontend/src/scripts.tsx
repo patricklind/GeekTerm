@@ -1,10 +1,10 @@
 // Scripts: a list, an editor and what each run printed.
-import { Clipboard, Events } from "@wailsio/runtime";
+import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
 import { api, message, type Script, type ScriptEvent } from "./api";
 import { t, terr } from "./i18n";
 import { isRisky } from "./logic";
-import { Icon, Modal } from "./ui";
+import { CopyButton, Icon, Modal } from "./ui";
 
 export interface Run { run: string; term: string; name: string; state: ScriptEvent["state"]; text: string; error: string; cut: boolean }
 const KEEP = 50, SHOWN = 200_000;
@@ -121,7 +121,7 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
         <dl>{help.map(([a, b]) => <div key={a}><dt><code>{a}</code></dt><dd>{b}</dd></div>)}</dl></details>
       {runs.length > 0 && <div className="acts"><b>{t("Results")}</b>{live.length > 1 && <button onClick={() => void api.stopScripts(live.map((r) => r.run))}>{t("Stop all")}</button>}<button disabled={live.length === runs.length} onClick={clear}>{t("Clear results")}</button></div>}
       <ul className="runs">{runs.map((r) => <li key={r.run}><div className="head"><span><b>{r.name}</b> · {titles.current[r.term] ?? "–"} · {states[r.state]}</span>
-        {terms.some((x) => x.run === r.term) && <button onClick={() => show(r.term)}>{t("Show")}</button>}{r.text && <button aria-label={t("Copy output")} onClick={() => void Clipboard.SetText(r.text)}>{t("Copy")}</button>}{r.state === "running" && <button onClick={() => void api.stopScripts([r.run])}>{t("Stop")}</button>}</div>
+        {terms.some((x) => x.run === r.term) && <button onClick={() => show(r.term)}>{t("Show")}</button>}{r.text && <CopyButton text={r.text} label={t("Copy output")} onError={(e) => setErr(message(e))} />}{r.state === "running" && <button onClick={() => void api.stopScripts([r.run])}>{t("Stop")}</button>}</div>
         {r.error && r.state !== "running" && <p className={r.state === "failed" ? "error" : "note"} role="status">{terr(r.error)}</p>}{r.text && <pre tabIndex={0}>{r.text}{r.cut && `\n${t("The output is cut off here.")}`}</pre>}</li>)}</ul>
       {ask && <Modal key={ask.title} title={ask.title} submit={ask.submit} danger={ask.danger} onClose={() => setAsk(null)} onSubmit={async () => { await ask.run(); setAsk(null); }}>{ask.body.split("\n").map((l, i) => <p key={i} className={ask.danger && i === 0 ? "error" : "note"}>{l}</p>)}</Modal>}
     </aside>

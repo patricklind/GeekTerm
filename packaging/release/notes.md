@@ -2,11 +2,11 @@ GeekTerm is a terminal and session manager for network engineers: SSH, Telnet, s
 
 | Computer | Download |
 |---|---|
-| Mac with macOS 13 or later, Apple silicon or Intel | `GeekTerm-@VERSION@.dmg` |
-| Windows 10 (1809) or later, Intel/AMD or ARM | `GeekTerm-@VERSION@-setup.exe` |
-| Macs managed by an IT department | `GeekTerm-@VERSION@.pkg` |
-| PCs managed by an IT department, Intel/AMD | `GeekTerm-@VERSION@-x64.msi` |
-| PCs managed by an IT department, ARM | `GeekTerm-@VERSION@-arm64.msi` |
+| Mac with macOS 13 or later, Apple silicon or Intel | [`GeekTerm-@VERSION@.dmg`](https://github.com/patricklind/GeekTerm/releases/download/v@VERSION@/GeekTerm-@VERSION@.dmg) |
+| Windows 10 (1809) or later, Intel/AMD or ARM | [`GeekTerm-@VERSION@-setup.exe`](https://github.com/patricklind/GeekTerm/releases/download/v@VERSION@/GeekTerm-@VERSION@-setup.exe) |
+| Macs managed by an IT department | [`GeekTerm-@VERSION@.pkg`](https://github.com/patricklind/GeekTerm/releases/download/v@VERSION@/GeekTerm-@VERSION@.pkg) |
+| PCs managed by an IT department, Intel/AMD | [`GeekTerm-@VERSION@-x64.msi`](https://github.com/patricklind/GeekTerm/releases/download/v@VERSION@/GeekTerm-@VERSION@-x64.msi) |
+| PCs managed by an IT department, ARM | [`GeekTerm-@VERSION@-arm64.msi`](https://github.com/patricklind/GeekTerm/releases/download/v@VERSION@/GeekTerm-@VERSION@-arm64.msi) |
 
 ## Good to know
 
