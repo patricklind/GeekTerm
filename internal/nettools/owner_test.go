@@ -56,10 +56,14 @@ func registry(t *testing.T) (*Registries, *Makers, *[]string) {
 	}))
 	s.StartTLS()
 	t.Cleanup(s.Close)
+	// The same server without TLS, where nobody must be sent.
+	plain := "http" + strings.TrimPrefix(s.URL, "https")
 	say := func(path, text string) {
-		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(strings.ReplaceAll(text, "BASE", s.URL))) })
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(strings.NewReplacer("BASE", s.URL, "PLAIN", plain).Replace(text)))
+		})
 	}
-	say("/iana/ipv4.json", `{"services":[[["8.0.0.0/8"],["http://plain.example/","BASE/far/"]],[["8.8.0.0/16","193.0.0.0/8"],["BASE/near"]]]}`)
+	say("/iana/ipv4.json", `{"services":[[["8.0.0.0/8"],["PLAIN/","BASE/far/"]],[["8.8.0.0/16","193.0.0.0/8"],["BASE/near"]]]}`)
 	say("/iana/ipv6.json", `{"services":[[["2001:600::/23"],["BASE/near/"]]]}`)
 	say("/iana/asn.json", `{"services":[[["3154-3353","7"],["BASE/near/"]]]}`)
 	say("/near/ip/8.8.8.8", `{"name":"GOGL","country":"US","port43":"whois.example","startAddress":"8.8.8.0","endAddress":"8.8.8.255",
@@ -72,7 +76,7 @@ func registry(t *testing.T) (*Registries, *Makers, *[]string) {
 	say("/near/ip/193.0.0.0/21", `{"name":"NET","startAddress":"193.0.0.0","endAddress":"193.0.7.255","remarks":[{"description":["A holder in a remark"]}]}`)
 	say("/near/autnum/3333", `{"name":"RIPE-NCC-AS","startAutnum":3333,"endAutnum":3333}`)
 	say("/near/autnum/7", `no JSON`)
-	mux.HandleFunc("/near/ip/193.0.0.1", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "http://plain.example/", 302) })
+	mux.HandleFunc("/near/ip/193.0.0.1", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, plain+"/", 302) })
 	mux.HandleFunc("/near/ip/193.0.0.2", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) })
 	say("/ieee/oui/oui.csv", "Registry,Assignment,Organization Name,Organization Address\r\nMA-L,00000C,\"Cisco Systems, Inc\",\"170 \"\"W\"\" Dr\"\r\nMA-L,70B3D5,IEEE Registration Authority,x\r\n")
 	say("/ieee/oui28/mam.csv", "Registry,Assignment,Organization Name,Organization Address\r\nMA-M,0055DA0,Shinko Technos,x\r\n")

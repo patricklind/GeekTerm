@@ -77,7 +77,7 @@ func parseMAC(s string) (*Mac, bool) {
 	for _, k := range known {
 		if rest, ok := strings.CutPrefix(h, k.prefix); ok && len(h) == 12 {
 			m.Known = k.name
-			if n, err := strconv.ParseUint(rest, 16, 32); err == nil && !m.Group && k.name != "GLBP" {
+			if n, err := strconv.ParseUint(rest, 16, 16); err == nil && !m.Group && k.name != "GLBP" {
 				m.Number = int(n)
 			}
 			break
