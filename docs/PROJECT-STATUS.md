@@ -13,7 +13,7 @@ Updated 2026-12-28, version 0.7.0.
 | – | First steps, choice of folder, encryption of the data, synchronisation through your own cloud | Built, tried on macOS with a folder that imitates iCloud Drive |
 | 6 | Plugins, themes, migration, optional AI | Not started |
 | 7 | Remaining features, performance, security testing | Not started |
-| 8 | Signed installers, releases | Unsigned packages; a new version on `main` is tagged and released by GitHub Actions, after a yes. 0.3.0, 0.4.0 and 0.4.1 are published, after their checksums, update signatures and Mac signatures were checked, and the update from 0.3.0 to 0.4.0 was tried on macOS |
+| 8 | Signed installers, releases | Unsigned packages; a new version on `main` is tagged and released by GitHub Actions when all tests pass. 0.3.0, 0.4.0, 0.4.1 and 0.6.0 are published, the first three after their checksums, update signatures and Mac signatures were checked, and the update from 0.3.0 to 0.4.0 was tried on macOS |
 
 ## Platforms
 
