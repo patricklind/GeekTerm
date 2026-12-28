@@ -169,6 +169,9 @@ func TestGoOnWithAnotherFile(t *testing.T) {
 		}
 		b.cut(t, all["t"], "t", 1<<20)
 		x := b.ends(t, "t2")
+		if replace && read(t, to, "f") != "old" {
+			t.Error("the old one was touched")
+		}
 		want, state := string(big), "done"
 		if strings.HasPrefix(how, "theirs") {
 			write(t, other, to, "f")
@@ -192,6 +195,9 @@ func TestGoOnWithAnotherFile(t *testing.T) {
 		}
 		if read(t, to, "f") != want {
 			t.Error(how, "is a mix, or replaced")
+		}
+		if n := names(to); len(n) != 1 {
+			t.Error(how, "left behind", n)
 		}
 	}
 }

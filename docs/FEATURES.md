@@ -4,7 +4,7 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 58 done, 35 partly, 22 not started, of 115.
+Status: 60 done, 34 partly, 21 not started, of 115.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@ Status: 58 done, 35 partly, 22 not started, of 115.
 |  | TAPI modem | No |  | 7 |
 |  | IPv6 addresses | Done |  | 1 |
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
-|  | RSA, ECDSA, Ed25519 keys | Partly | Ed25519 checked with OpenSSH | 1 |
+|  | RSA, ECDSA, Ed25519 keys | Done | Checked with OpenSSH, from a file and from an agent: RSA 2048 and 3072, P-256, P-384, P-521 and Ed25519 | 1 |
 |  | DSA keys | No | Broken algorithm; decision pending | 7 |
 |  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
 |  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then | 3 |
@@ -31,7 +31,7 @@ Status: 58 done, 35 partly, 22 not started, of 115.
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
 |  | Agent login | Partly | The agent of the system, of 1Password or the one in `~/.ssh/config`. Windows agent written, never run | 1–3 |
 |  | Keys as in `~/.ssh/config` | Partly | `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` by host. `Match` other than `all`, and `/etc/ssh/ssh_config`, are not used | 3 |
-|  | Agent forwarding | Partly | No test of its own | 1 |
+|  | Agent forwarding | Partly | Checked with OpenSSH on macOS; the Windows agent has not been tried | 1 |
 |  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
 |  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
 |  | Public Key Assistant (upload a key to a server) | Done | Servers with a Unix shell and `~/.ssh/authorized_keys` | 3 |
@@ -54,7 +54,7 @@ Status: 58 done, 35 partly, 22 not started, of 115.
 |  | Unicode and CJK | Partly | Æ, ø and å checked | 1 |
 |  | Right-to-left text | No |  | 7 |
 |  | Other character sets, national replacement sets | Partly | 23 sets, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. Not ISO 2022, and no national replacement sets | 2 |
-|  | 80/132 column switching, fixed column count | No |  | 2 |
+|  | 80/132 column switching, fixed column count | Done | For a session or a folder. Equipment may switch only after it has asked to (`CSI ? 40 h`) | 2 |
 |  | Scrollback | Done | Up to 1,000,000 lines | 1 |
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
 |  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |

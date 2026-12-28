@@ -134,7 +134,9 @@ func (Keychain) Resolve(_ context.Context, ref string) (*Secret, error) {
 // Store saves value under a new reference.
 func (Keychain) Store(value string) (string, error) {
 	id := uuid.NewString()
-	if err := keyring.Set(keychainService, id, value); err != nil {
+	if err := keyring.Set(keychainService, id, value); errors.Is(err, keyring.ErrSetDataTooBig) {
+		return "", errors.New("this is too long for the password store of the computer; keep it in a password manager instead")
+	} else if err != nil {
 		return "", fmt.Errorf("system credential store: %w", err)
 	}
 	return keychainScheme + "://" + id, nil

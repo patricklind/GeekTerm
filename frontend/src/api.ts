@@ -34,6 +34,8 @@ export interface Settings {
   scheme?: string;
   /** What the equipment writes in; empty is UTF-8. */
   charset?: string;
+  /** The width of the terminal; 0 follows the window. */
+  columns?: number;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { Modes, screenOf } from "./screen";
+import { columnsOf, Modes, screenOf } from "./screen";
 
 const make = (cols = 20, rows = 6) => { const x = new Terminal({ cols, rows, scrollback: 5000, allowProposedApi: true }); return { x, m: new Modes(x) }; };
 type Made = ReturnType<typeof make>;
@@ -56,4 +56,22 @@ test("a very long history loses its oldest lines", async () => {
   for (const part of screenOf(a.x, a.m, 1000, 80_000)) await put(b, part);
   expect(b.x.buffer.normal.length).toBeLessThan(1000);
   expect(b.x.buffer.normal.getLine(b.x.buffer.normal.length - 1)!.translateToString(true)).toBe("line number 2999");
+});
+
+test("80 and 132 columns, for equipment that asks to", async () => {
+  const a = make(100, 6), said: number[] = [];
+  columnsOf(a.x, (n) => { said.push(n); if (n) a.x.resize(n, 6); });
+  await put(a, "old\r\n\x1b[?3h\x1b[?3;4l"); // out of habit, as `reset` does
+  expect(said).toEqual([]);
+  expect(a.x.cols).toBe(100);
+  await put(a, "\x1b[3;3H\x1b[?40h\x1b[?1;3hnew" + "x".repeat(120));
+  expect(a.x.cols).toBe(132);
+  const top = () => a.x.buffer.active.getLine(a.x.buffer.active.baseY)!.translateToString(true);
+  expect(top()).toBe("new" + "x".repeat(120));
+  await put(a, "\x1b[?3;1l80");
+  expect([a.x.cols, top(), a.x.modes.applicationCursorKeysMode]).toEqual([80, "80", false]);
+  await put(a, "\x1b[?40l\x1b[?3h");
+  expect(said).toEqual([132, 80, 0]);
+  await put(a, "\x1b[?40h\x1b[?3h\x1bc\x1b[?3h");
+  expect(said).toEqual([132, 80, 0, 132, 0]);
 });

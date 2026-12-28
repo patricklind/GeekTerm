@@ -12,7 +12,7 @@ import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
-import { Modes, screenOf } from "./screen";
+import { columnsOf, Modes, screenOf } from "./screen";
 import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
@@ -52,9 +52,10 @@ export interface Hooks {
 }
 export type Mark = "" | "output" | "bell" | "lost";
 const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
-interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string }
+interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string; columns?: number }
 /** What a terminal takes along to another window, beside its screen. */
-interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** It has a connection. */ up: boolean }
+const BAR = 14; // the room xterm.js keeps for its scroll bar
+interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
 export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
@@ -101,6 +102,9 @@ export class Term {
   private seen = false; // on the screen now
   private marked: Mark = "";
   private own = ""; // colours of the session itself
+  private columns = 0; // a fixed width, 0 follows the window
+  private asked = 0; // the width the equipment has chosen
+  private typed = false; // the cursor is shown again when it answers
   private ackTimer = 0;
   private up = 0; // when the connection was made, 0 when there is none
   private tries = 0;
@@ -136,7 +140,12 @@ export class Term {
       e.preventDefault();
       return false;
     });
-    this.xterm.onData((d) => this.input(enc.encode(d), d));
+    columnsOf(this.xterm, (cols) => {
+      if (cols === this.asked) return;
+      this.asked = cols;
+      if (this.opened && !this.arriving) this.fit();
+    });
+    this.xterm.onData((d) => { this.typed = true; this.input(enc.encode(d), d); });
     this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d, RAW));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
     this.xterm.onBell(() => {
@@ -216,7 +225,26 @@ export class Term {
   }
 
   fit() {
-    if (this.opened && !this.arriving && this.el.offsetWidth > 20 && this.el.offsetHeight > 20) this.fitter.fit();
+    if (!this.opened || this.arriving || this.el.offsetWidth <= 20 || this.el.offsetHeight <= 20) return;
+    const cols = this.asked || this.columns, cell = () => (this.xterm as unknown as { _core: { _renderService: { dimensions: { css: { cell: { width: number } } } } } })._core._renderService.dimensions.css.cell.width;
+    if (!cols) {
+      if (this.el.classList.contains("wide")) { this.el.classList.remove("wide"); this.xterm.element!.style.width = ""; }
+      return this.fitter.fit();
+    }
+    // Wider than the pane it is scrolled sideways, which takes a little height.
+    const need = Math.ceil(cols * cell()) + BAR, wide = need > this.el.clientWidth;
+    this.el.classList.toggle("wide", wide);
+    this.xterm.element!.style.width = wide ? `${need}px` : "";
+    const rows = this.fitter.proposeDimensions()?.rows;
+    if (rows && (rows !== this.xterm.rows || cols !== this.xterm.cols)) this.xterm.resize(cols, rows);
+  }
+  /** Scrolls sideways to the cursor, after something was typed. */
+  private reveal() {
+    this.typed = false;
+    if (!this.el.classList.contains("wide")) return;
+    const cell = (this.xterm.element!.offsetWidth - BAR) / this.xterm.cols, x = this.xterm.buffer.active.cursorX * cell;
+    if (x < this.el.scrollLeft) this.el.scrollLeft = Math.max(0, x - 4 * cell);
+    else if (x + 2 * cell > this.el.scrollLeft + this.el.clientWidth) this.el.scrollLeft = x + 6 * cell - this.el.clientWidth;
   }
   focus() { this.xterm.focus(); }
 
@@ -241,7 +269,7 @@ export class Term {
       if (b[0] === DATA) {
         const data = b.subarray(1);
         if (!this.seen && this.prefs.activity) this.mark("output");
-        this.xterm.write(data, () => { this.heard = performance.now(); if (this.stream === st) this.ack(data.length); });
+        this.xterm.write(data, () => { this.heard = performance.now(); if (this.typed) this.reveal(); if (this.stream === st) this.ack(data.length); });
         return;
       }
       if (b[0] === SCREEN) return this.xterm.write(b.subarray(1));
@@ -251,7 +279,7 @@ export class Term {
       else if (m.type === "question") this.hooks.question(m.id, m.question);
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
-      else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "" });
+      else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "", columns: m.columns ?? 0 });
       else if (m.type === "log") this.hooks.log((this.told.log = m.state));
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
@@ -267,7 +295,10 @@ export class Term {
   private dress(l: Look) {
     this.told.look = l;
     this.hooks.look(l.scheme, l.kind, l.keys, l.charset);
-    if (this.own === l.scheme && this.marks.kind === l.kind) return;
+    const columns = l.columns ?? 0, same = this.columns === columns && !this.asked;
+    this.columns = columns;
+    this.asked = 0; // a new connection starts with its own width
+    if (this.own === l.scheme && this.marks.kind === l.kind) { if (!same) this.fit(); return; }
     this.own = l.scheme;
     this.marks.kind = l.kind;
     this.apply(this.prefs, this.dark);
@@ -309,7 +340,7 @@ export class Term {
       if (this.stream !== st || !this.away) return;
       this.acked();
       for (const part of screenOf(this.xterm, this.modes)) this.frame(SCREEN, enc.encode(part), true);
-      const data: Baggage = { ...this.told, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected" };
+      const data: Baggage = { ...this.told, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected", asked: this.asked };
       this.control({ type: "move-pack", data }, true);
       this.packed?.(m.ticket!);
       this.packed = null;
@@ -328,6 +359,7 @@ export class Term {
       this.xterm.resize(d.cols, d.rows);
       this.hollow = !d.up;
       if (d.look) this.dress(d.look);
+      this.asked = d.asked ?? 0;
       this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer };
       if (!d.up) return;
       this.up = performance.now();

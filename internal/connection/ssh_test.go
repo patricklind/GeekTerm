@@ -3,7 +3,10 @@ package connection
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/pem"
@@ -26,6 +29,7 @@ import (
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/testssh"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 type ui struct {
@@ -439,6 +443,92 @@ func TestOpenSSHServer(t *testing.T) {
 	if w := c.Wait(); w != "exit status 7" {
 		t.Fatal(w)
 	}
+}
+
+// Every kind of key, and an agent that is lent to a real OpenSSH server.
+func TestOpenSSHKeysAndForwarding(t *testing.T) {
+	port, _, authorized, logs, _ := startSSHD(t)
+	me, _ := user.Current()
+	dir, err := os.MkdirTemp("", "gt") // a socket's path must be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ring := agent.NewKeyring()
+	r2, _ := rsa.GenerateKey(rand.Reader, 2048)
+	r3, _ := rsa.GenerateKey(rand.Reader, 3072)
+	p256, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	p521, _ := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	_, ed, _ := ed25519.GenerateKey(rand.Reader)
+	for name, k := range map[string]crypto.Signer{"rsa2048": r2, "rsa3072": r3, "ecdsa256": p256, "ecdsa384": p384, "ecdsa521": p521, "ed25519": ed} {
+		s, err := ssh.NewSignerFromSigner(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(authorized, ssh.MarshalAuthorizedKey(s.PublicKey()), 0o600)
+		b, err := ssh.MarshalPrivateKey(k, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, name)
+		os.WriteFile(file, pem.EncodeToMemory(b), 0o600)
+		only := agent.NewKeyring()
+		only.Add(agent.AddedKey{PrivateKey: k})
+		ring.Add(agent.AddedKey{PrivateKey: k, Comment: name})
+		for how, p := range map[string]*credentials.Profile{"file": {KeyPath: file, AgentSocket: "none"}, "agent": {AgentSocket: serveAgent(t, dir, only)}} {
+			d, _ := dialer(t, yes)
+			c, err := d.SSH(ctxT(t), []Target{{Host: "127.0.0.1", Port: port, Username: me.Username, TimeoutSec: 5, Profile: p}}, "xterm", 80, 24)
+			if err != nil {
+				t.Errorf("%s from %s: %v\n%s", name, how, err, logs.String())
+				continue
+			}
+			c.Close()
+		}
+	}
+	// The server can use the agent when it is lent, and only then.
+	us, _ := ssh.NewSignerFromSigner(ed)
+	os.WriteFile(authorized, ssh.MarshalAuthorizedKey(us.PublicKey()), 0o600)
+	sock := serveAgent(t, dir, ring)
+	for _, lend := range []bool{true, false} {
+		d, _ := dialer(t, yes)
+		tg := Target{Host: "127.0.0.1", Port: port, Username: me.Username, TimeoutSec: 5, AgentForwarding: lend, Profile: &credentials.Profile{AgentSocket: sock}}
+		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 200, 24)
+		if err != nil {
+			t.Fatal(err, logs.String())
+		}
+		c.Write([]byte("unset HISTFILE; ssh-add -l; echo S=${SSH_AUTH_SOCK:+some}; exit\n"))
+		out, _ := io.ReadAll(c)
+		c.Close()
+		if got := strings.Contains(string(out), "ecdsa384") && strings.Contains(string(out), "rsa3072"); got != lend {
+			t.Errorf("lent %v: %q", lend, out)
+		}
+	}
+}
+
+func serveAgent(t *testing.T, dir string, ring agent.Agent) string {
+	t.Helper()
+	f, err := os.CreateTemp(dir, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	os.Remove(f.Name())
+	l, err := net.Listen("unix", f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go agent.ServeAgent(ring, c)
+		}
+	}()
+	return f.Name()
 }
 
 // A name from a provider is a secret too: SSH needs it early, but it must not
