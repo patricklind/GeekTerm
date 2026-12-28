@@ -1,4 +1,4 @@
-// The file panel: SFTP, or SCP for one file, over the connection of the terminal in use.
+// The file panel: SFTP, or SCP for files whose names are known, over the connection of the terminal in use.
 import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, message, type Entry, type Transfer } from "./api";
@@ -128,11 +128,11 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button disabled={!dir} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
         <button disabled={!dir} onClick={() => setAsk({ k: "mkdir" })}>{t("New folder")}</button>
-        <button title={t("One file by its name, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
+        <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
-      {err && !dir && <p className="note scp">{t("If the equipment only has SCP, one file can be moved by its name.")}</p>}
+      {err && !dir && <p className="note scp">{t("If the equipment only has SCP, files can be moved by their names.")}</p>}
       <div className="list" ref={list} data-area="" role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
         {shown.map((e, i) => (
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
@@ -184,11 +184,13 @@ function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
 
 function ScpDialog({ title, term, onClose }: { title: string; term: string; onClose: () => void }) {
   const [up, setUp] = useState(false), [path, setPath] = useState("");
-  const submit = async () => { if (await (up ? api.putScp : api.getScp)(term, path.trim())) onClose(); };
+  const files = path.split("\n").map((l) => l.trim()).filter(Boolean), to = files[0] ?? "";
+  const submit = async () => { if (await (up ? api.putScp(term, to) : api.getScp(term, files))) onClose(); };
   return (
-    <Modal title={`SCP: ${title}`} submit={up ? t("Choose a file and send…") : t("Download…")} disabled={!path.trim() || (!up && /[/:]$/.test(path.trim()))} onClose={onClose} onSubmit={submit}>
+    <Modal title={`SCP: ${title}`} submit={up ? t("Choose files and send…") : t("Download…")} disabled={!files.length || (!up && files.some((f) => /[/:]$/.test(f)))} onClose={onClose} onSubmit={submit}>
       <Row label={t("Direction")}><select value={up ? "up" : ""} onChange={(e) => setUp(!!e.target.value)}><option value="">{t("From the server to this computer")}</option><option value="up">{t("From this computer to the server")}</option></select></Row>
-      <Row label={t("File on the server")} hint={up ? t("If it ends with / or :, the file keeps its name.") : undefined}><input data-first="" className="mono" value={path} placeholder={up ? "flash:" : "flash:/config.text"} onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>
+      {up ? <Row label={t("Place on the server")} hint={t("If it ends with / or :, the files keep their names. Several files need that.")}><input data-first="" className="mono" value={to} placeholder="flash:" onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>
+        : <Row label={t("Files on the server")} hint={t("One on each line.")}><textarea data-first="" className="mono" rows={4} value={path} placeholder={"flash:/config.text\nflash:/vlan.dat"} onChange={(e) => setPath(e.target.value)} spellCheck={false} autoCapitalize="off" /></Row>}
       {up && <p className="error">{t("A file with the same name is replaced without a question, as SCP cannot tell whether there is one.")}</p>}
     </Modal>
   );

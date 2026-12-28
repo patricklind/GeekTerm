@@ -79,6 +79,7 @@
 - [x] Who an IP address, an AS number or a MAC address belongs to
 - [x] Consoles from GNS3, tried against 2.2.54 and 3.0.5
 - [x] Consoles from EVE-NG and Cisco Modeling Labs, with imitated servers
+- [x] Several files at a time with SCP
 - [ ] Try EVE-NG and Cisco Modeling Labs for real
 - [ ] Fetch the real list of makers from GeekTerm
 - [x] The icon shows that something happened while another program is used

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Several files at a time with SCP, for equipment without SFTP. Write the names of the files to fetch, one on each line, or choose several to send to a folder such as `flash:`. They go one after the other, each has its own line in the list, and one that fails does not stop the others.
+
 ## 0.7.0
 
 - Consoles from GNS3, EVE-NG and Cisco Modeling Labs as sessions, under File > Get Equipment from Servers and Labs. GeekTerm shows the nodes of your labs, saves those you tick in a folder for each lab, and finds the new port when you fetch again. It changes nothing in the lab. GNS3 was tried with real servers of version 2.2 and 3.0; EVE-NG and Cisco Modeling Labs only with imitated ones, so please report what does not work.

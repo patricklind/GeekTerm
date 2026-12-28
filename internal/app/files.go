@@ -105,9 +105,9 @@ func (s *FileService) Upload(term, dir, pick string, replace bool) error {
 	return s.c.Files.Upload(term, dir, pick, replace)
 }
 
-// GetSCP asks for a folder and fetches one file by its name. It returns false
+// GetSCP asks for a folder and fetches files by their names. It returns false
 // when cancelled.
-func (s *FileService) GetSCP(ctx context.Context, term, from string) (bool, error) {
+func (s *FileService) GetSCP(ctx context.Context, term string, from []string) (bool, error) {
 	to, err := s.folder(ctx)
 	if err != nil || to == "" {
 		return false, err
@@ -115,14 +115,14 @@ func (s *FileService) GetSCP(ctx context.Context, term, from string) (bool, erro
 	return true, s.c.Files.GetSCP(term, from, to)
 }
 
-// PutSCP asks for one file and sends it. It returns false when cancelled.
+// PutSCP asks for files and sends them. It returns false when cancelled.
 func (s *FileService) PutSCP(ctx context.Context, term, to string) (bool, error) {
-	from, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.start(&s.from, ""))).PromptForSingleSelection()
-	if err != nil || from == "" {
+	from, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.start(&s.from, ""))).PromptForMultipleSelection()
+	if err != nil || len(from) == 0 {
 		return false, err
 	}
-	s.used(&s.from, filepath.Dir(from))
-	return true, s.c.Files.PutSCP(term, to, s.c.Files.Pick([]string{from}))
+	s.used(&s.from, filepath.Dir(from[0]))
+	return true, s.c.Files.PutSCP(term, to, s.c.Files.Pick(from))
 }
 
 func (s *FileService) Transfers(term string) []files.Transfer { return s.c.Files.Transfers(term) }

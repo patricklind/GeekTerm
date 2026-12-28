@@ -117,7 +117,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
-|  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for one file at a time, tested with OpenSSH; the others not started | 5, 7 |
+|  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for files whose names are known, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
 |  | MSI for Group Policy | No |  | 8 |
