@@ -240,28 +240,30 @@ func (s *KeyService) AddToAgent(ctx context.Context, id, pass string, hours int)
 	return nil
 }
 
+// Target identifies the account and remote address of an already connected SSH terminal.
+type KeyTarget struct {
+	User    string `json:"user"`
+	Address string `json:"address"`
+}
+
+func (s *KeyService) Target(term string) (KeyTarget, error) {
+	c, err := s.c.Engine.SSH(term)
+	if err != nil {
+		return KeyTarget{}, err
+	}
+	return KeyTarget{User: c.User(), Address: c.RemoteAddr().String()}, nil
+}
+
 // Install puts the public key on the server that a terminal is connected to.
 // It returns false if the key was there already.
 func (s *KeyService) Install(ctx context.Context, id, term string) (bool, error) {
 	var line, fingerprint string
 	if strings.HasPrefix(id, "agent:") {
-		source, _, ok := strings.Cut(strings.TrimPrefix(id, "agent:"), ":")
-		if !ok || (source != "system" && source != "1password") {
-			return false, errors.New("not found")
-		}
-		list, err := s.InAgent(ctx, source)
+		x, err := connection.PublicAgentKey(ctx, id)
 		if err != nil {
 			return false, err
 		}
-		for _, x := range list {
-			if x.Key == id {
-				line, fingerprint = x.Public, x.Fingerprint
-				break
-			}
-		}
-		if line == "" {
-			return false, errors.New("the selected key is no longer available in the SSH agent")
-		}
+		line, fingerprint = x.Public, x.Fingerprint
 	} else {
 		p, err := s.path(id)
 		if err != nil {
