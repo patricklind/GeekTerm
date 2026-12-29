@@ -17,13 +17,13 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
   // Fixed when the dialog opens: the key must not end up on another server.
   const [to] = useState(server);
   const [target, setTarget] = useState<KeyTarget | null>(null), [targetLoading, setTargetLoading] = useState(!!server), [targetError, setTargetError] = useState("");
-  const [list, setList] = useState<KeyInfo[] | null>(null), [listFailed, setListFailed] = useState(false), [agentKeys, setAgentKeys] = useState<AgentChoice[] | null>(null), [agentsBusy, setAgentsBusy] = useState(false), [step, setStep] = useState<Step>(null), [err, setErr] = useState(""), [done, setDone] = useState("");
+  const [list, setList] = useState<KeyInfo[] | null>(null), [listError, setListError] = useState(""), [agentKeys, setAgentKeys] = useState<AgentChoice[] | null>(null), [agentsBusy, setAgentsBusy] = useState(false), [step, setStep] = useState<Step>(null), [err, setErr] = useState(""), [done, setDone] = useState("");
   const [kind, setKind] = useState("ed25519"), [comment, setComment] = useState(""), [pass, setPass] = useState(""), [p1, setP1] = useState(""), [p2, setP2] = useState(""), [hours, setHours] = useState(0);
   const fail = (e: unknown) => { setDone(""); setErr(message(e)); };
   // Keys from other folders stay in the list while the dialog is open.
-  const put = (x: KeyInfo) => setList((l) => [...(l ?? []).filter((y) => y.id !== x.id), x]);
+  const put = (x: KeyInfo) => { setListError(""); setList((l) => [...(l ?? []).filter((y) => y.id !== x.id), x]); };
   useEffect(() => {
-    api.sshKeys().then(setList, (e) => { setListFailed(true); setList([]); fail(e); });
+    api.sshKeys().then(setList, (e) => { setListError(message(e)); setList([]); });
     if (!to) return;
     let live = true;
     api.keyTarget(to.term).then((x) => { if (live) { setTarget(x); setTargetLoading(false); } }, () => {
@@ -99,11 +99,12 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
   return (
     <Modal key="list" title={t("SSH keys")} onClose={onClose} wide>
       {err && <p className="error" role="alert">{err}</p>}
+      {listError && <p className="error" role="alert">{listError}</p>}
       {targetError && <p className="error" role="alert">{targetError}</p>}
       {done && <p className="note" role="status">{done}</p>}
       {to && targetLoading && <p className="note" role="status">{t("Checking the connected server…")}</p>}
       {!to && <p className="note">{t("Connect a terminal with SSH before putting a key on a server.")}</p>}
-      {list?.length === 0 && !listFailed && <p className="note">{t("No private keys in ~/.ssh")}</p>}
+      {list?.length === 0 && !listError && <p className="note">{t("No private keys in ~/.ssh")}</p>}
       <ul className="list keys">{list?.map((x) => <li key={x.id}>
         <span><b>{fileName(x.path)}</b><small>{x.type}{x.putty && " · PuTTY"}{x.comment && ` · ${x.comment}`}{x.encrypted ? "" : ` · ${t("no passphrase")}`}</small>{x.fingerprint && <small className="mono">{x.fingerprint}</small>}{x.cert && <small>{t("Certificate")}: {x.cert}</small>}</span>
         <div>
