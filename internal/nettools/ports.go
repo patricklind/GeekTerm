@@ -69,6 +69,11 @@ func ParsePorts(text string) ([]int, error) {
 // CheckPorts connects to each port and hangs up at once. each is called from
 // one goroutine at a time.
 func CheckPorts(ctx context.Context, a netip.Addr, ports []int, each func(Port)) error {
+	for _, p := range ports {
+		if p < 1 || p > 65535 {
+			return errors.New(errPorts)
+		}
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var wg sync.WaitGroup
