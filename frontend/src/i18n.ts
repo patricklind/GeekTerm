@@ -1277,7 +1277,7 @@ const da: Record<string, string> = {
   "Analyze active terminal output": "Analysér output fra den aktive terminal",
   "Paste only the output excerpt you want to analyze. It is processed locally.": "Indsæt kun det outputudsnit, du vil analysere. Det behandles lokalt.",
   "Live CLI analysis": "Live CLI-analyse",
-  "CLI checks use 109 licensed parser signatures plus local generic interface and counter patterns · CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89": "CLI-kontroller bruger 109 licenserede parser-signaturer plus lokale generiske interface- og tællermønstre · CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89",
+  "CLI checks use 109 licensed parser signatures plus local generic interface and counter patterns · CSV SHA-256 {checksum}": "CLI-kontroller bruger 109 licenserede parser-signaturer plus lokale generiske interface- og tællermønstre · CSV SHA-256 {checksum}",
   "Connect a terminal to enable incoming CLI pattern recognition.": "Forbind en terminal for at aktivere mønstergenkendelse af indgående CLI-output.",
   "Saved equipment profile hint: {kind}. Confirm it; the release is not known.": "Gemt udstyrsprofil er et hint: {kind}. Kontrollér den; versionen kendes ikke.",
   "Terminal: {name}. Only incoming text is checked. No commands are sent; analysis stores no transcript.": "Terminal: {name}. Kun indgående tekst kontrolleres. Der sendes ingen kommandoer, og analysen gemmer intet transkript.",

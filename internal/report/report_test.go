@@ -45,7 +45,7 @@ func TestSend(t *testing.T) {
 		}
 	}
 	calls = 0
-	for _, r := range []Report{{}, {Title: "x"}, {Title: "x", Text: strings.Repeat("æ", 4001)}, {Title: strings.Repeat("x", 121), Text: "x"}, {Title: "x", Text: "-----BEGIN RSA PRIVATE KEY-----"}} {
+	for _, r := range []Report{{}, {Title: "x"}, {Title: "x", Text: strings.Repeat("æ", 4001)}, {Title: strings.Repeat("x", 121), Text: "x"}, {Title: "x", Text: "-----BEGIN " + "RSA PRIVATE KEY-----"}} {
 		if _, err := Send(t.Context(), r); err == nil {
 			t.Error("sent", r.Title)
 		}

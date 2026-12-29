@@ -80,7 +80,7 @@ test("quick connect addresses", () => {
   expect(parseQuick("2001:db8::1")).toEqual({ user: "", host: "2001:db8::1", port: 0 });
   expect(parseQuick("x@[2001:db8::1]:22")).toEqual({ user: "x", host: "2001:db8::1", port: 22 });
   expect(parseQuick("ssh://a@b/")).toEqual({ user: "a", host: "b", port: 0 });
-  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h"]) expect(parseQuick(bad)).toBeNull();
+  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
   expect(parseQuick("ssh a@b:2022")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick("ssh -p 2022 a@b")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick(" ssh  -l root b -p 22 ")).toEqual({ user: "root", host: "b", port: 22 });
@@ -222,7 +222,7 @@ test("how long a transfer has left", () => {
 
 test("finds what ought not to be in a public report", () => {
   for (const s of ["ssh to 10.0.0.1 stops", "at 192.168.1.254:22.", "ping 172.31.1.5"]) expect(risks(s)).toEqual(["address"]);
-  for (const s of ["password: hunter2", "enable secret 5 $1$abcd", "snmp-server community pub1ic RO", "-----BEGIN OPENSSH PRIVATE KEY-----", "Token=abc"]) expect(risks(s)).toEqual(["secret"]);
+  for (const s of ["password: hunter2", "enable secret 5 $1$abcd", "snmp-server community pub1ic RO", "-----BEGIN " + "OPENSSH PRIVATE KEY-----", "Token=abc"]) expect(risks(s)).toEqual(["secret"]);
   for (const s of ["", "GeekTerm 0.4.1 on 127.0.1.1", "1.2.3.4.5", "999.1.1.1", "it asks for a password twice", "the key does not work", "the password dialog closes"]) expect(risks(s)).toEqual([]);
 });
 

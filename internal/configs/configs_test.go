@@ -102,7 +102,9 @@ func TestCompare(t *testing.T) {
 		t.Error("a line that came by itself", d)
 	}
 	forti := func(user, key, name string) string {
-		return "#config-version=FGT60F-7.2.5:opmode=0:vdom=0:user=" + user + "\nset private-key \"-----BEGIN ENCRYPTED PRIVATE KEY-----\n" + key + "\n-----END ENCRYPTED PRIVATE KEY-----\"\nset name " + name
+		begin := "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----"
+		end := "-----END " + "ENCRYPTED PRIVATE KEY-----"
+		return "#config-version=FGT60F-7.2.5:opmode=0:vdom=0:user=" + user + "\nset private-key \"" + begin + "\n" + key + "\n" + end + "\"\nset name " + name
 	}
 	if !same(forti("a", "MII1", "n"), forti("b", "MII2\nMII3", "n"), "fortios") || same(forti("a", "MII1", "n"), forti("a", "MII1", "m"), "fortios") {
 		t.Error("fortios keys")

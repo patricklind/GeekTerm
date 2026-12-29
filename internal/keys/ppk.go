@@ -30,13 +30,15 @@ var errPPK = errors.New("the PuTTY key file is damaged or not supported")
 // ppk is a PuTTY key file, version 2 or 3. The format is described in
 // appendix C of the PuTTY manual.
 type ppk struct {
-	version          int
-	alg, enc         string
-	comment          string
-	kdf              string
-	mem, passes, par int
-	salt             []byte
-	pub, priv, mac   []byte
+	version        int
+	alg, enc       string
+	comment        string
+	kdf            string
+	mem            uint32
+	passes         uint32
+	par            uint8
+	salt           []byte
+	pub, priv, mac []byte
 }
 
 func isPPK(b []byte) bool { return bytes.HasPrefix(b, []byte("PuTTY-User-Key-File-")) }
@@ -58,6 +60,22 @@ func readPPK(b []byte) (*ppk, error) {
 		v, _ := next(name)
 		n, err := strconv.Atoi(v)
 		return n, err == nil && n > 0 && n <= limit
+	}
+	number32 := func(name string, limit uint32) (uint32, bool) {
+		v, _ := next(name)
+		n, err := strconv.ParseUint(v, 10, 32)
+		if err != nil || n == 0 || n > uint64(limit) {
+			return 0, false
+		}
+		return uint32(n), true
+	}
+	number8 := func(name string, limit uint8) (uint8, bool) {
+		v, _ := next(name)
+		n, err := strconv.ParseUint(v, 10, 8)
+		if err != nil || n == 0 || n > uint64(limit) {
+			return 0, false
+		}
+		return uint8(n), true
 	}
 	blob := func(name string) ([]byte, bool) {
 		n, ok := number(name, 1000)
@@ -87,12 +105,12 @@ func readPPK(b []byte) (*ppk, error) {
 		x.kdf, _ = next("Key-Derivation")
 		var a, b, c bool
 		// The file decides how much work this is, so there must be a limit.
-		x.mem, a = number("Argon2-Memory", 1<<20)
-		x.passes, b = number("Argon2-Passes", 1<<12)
-		x.par, c = number("Argon2-Parallelism", 255)
+		x.mem, a = number32("Argon2-Memory", 1<<20)
+		x.passes, b = number32("Argon2-Passes", 1<<12)
+		x.par, c = number8("Argon2-Parallelism", 255)
 		s, _ := next("Argon2-Salt")
 		var err error
-		if x.salt, err = hex.DecodeString(s); err != nil || !a || !b || !c || x.mem*x.passes > 1<<23 {
+		if x.salt, err = hex.DecodeString(s); err != nil || !a || !b || !c || uint64(x.mem)*uint64(x.passes) > 1<<23 {
 			return nil, errPPK
 		}
 	}
@@ -111,6 +129,9 @@ func readPPK(b []byte) (*ppk, error) {
 
 // open checks the file and returns the key in it.
 func (x *ppk) open(pass []byte) (any, error) {
+	if x.version == 3 && x.enc != "none" && (x.passes == 0 || x.passes > 1<<12 || x.mem == 0 || x.mem > 1<<20 || x.par == 0 || x.mem > (1<<23)/x.passes) {
+		return nil, errPPK
+	}
 	plain := bytes.Clone(x.priv)
 	defer clear(plain)
 	var macKey []byte
@@ -122,15 +143,17 @@ func (x *ppk) open(pass []byte) (any, error) {
 		if x.enc != "none" {
 			switch x.kdf {
 			case "Argon2id":
-				material = argon2.IDKey(pass, x.salt, uint32(x.passes), uint32(x.mem), uint8(x.par), 80)
+				material = argon2.IDKey(pass, x.salt, x.passes, x.mem, x.par, 80)
 			case "Argon2i":
-				material = argon2.Key(pass, x.salt, uint32(x.passes), uint32(x.mem), uint8(x.par), 80)
+				material = argon2.Key(pass, x.salt, x.passes, x.mem, x.par, 80)
 			default:
 				return nil, fmt.Errorf("the PuTTY key file uses %s, which is not supported; save it again with Argon2id", x.kdf)
 			}
 			macKey = bytes.Clone(material[48:])
 		}
 	} else {
+		// PuTTY PPK v2 specifies SHA-1 for its legacy derivation and MAC.
+		// PPK v3 uses SHA-256 and Argon2; this is only for opening old files.
 		h = sha1.New
 		if x.enc == "none" {
 			pass = nil
