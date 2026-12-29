@@ -240,27 +240,55 @@ func (s *KeyService) AddToAgent(ctx context.Context, id, pass string, hours int)
 	return nil
 }
 
+// Target identifies the account and remote address of an already connected SSH terminal.
+type KeyTarget struct {
+	User    string `json:"user"`
+	Address string `json:"address"`
+}
+
+func (s *KeyService) Target(term string) (KeyTarget, error) {
+	c, err := s.c.Engine.SSH(term)
+	if err != nil {
+		return KeyTarget{}, err
+	}
+	return KeyTarget{User: c.User(), Address: c.RemoteAddr().String()}, nil
+}
+
 // Install puts the public key on the server that a terminal is connected to.
 // It returns false if the key was there already.
-func (s *KeyService) Install(ctx context.Context, id, term string) (bool, error) {
-	p, err := s.path(id)
-	if err != nil {
-		return false, err
-	}
-	x, err := keys.Look(p)
-	if err != nil {
-		return false, err
-	}
-	if x.Public == "" {
-		return false, errors.New("the public key is not known; open the key once and save a copy")
+func (s *KeyService) Install(ctx context.Context, id, term string, expected KeyTarget) (bool, error) {
+	var line, fingerprint string
+	if strings.HasPrefix(id, "agent:") {
+		x, err := connection.PublicAgentKey(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		line, fingerprint = x.Public, x.Fingerprint
+	} else {
+		p, err := s.path(id)
+		if err != nil {
+			return false, err
+		}
+		x, err := keys.Look(p)
+		if err != nil {
+			return false, err
+		}
+		if x.Public == "" {
+			return false, errors.New("the public key is not known; open the key once and save a copy")
+		}
+		line, fingerprint = x.Public, x.Fingerprint
 	}
 	c, err := s.c.Engine.SSH(term)
 	if err != nil {
 		return false, err
 	}
-	added, err := keys.Install(ctx, c, x.Public, 30*time.Second)
+	address := c.RemoteAddr().String()
+	if c.User() != expected.User || address != expected.Address {
+		return false, errors.New("the connected server changed; reopen SSH keys to confirm the destination again")
+	}
+	added, err := keys.Install(ctx, c, line, 30*time.Second)
 	if err == nil && added {
-		s.c.Engine.Audit("key.installed", x.Fingerprint+" "+c.User()+"@"+c.RemoteAddr().String())
+		s.c.Engine.Audit("key.installed", fingerprint+" "+c.User()+"@"+address)
 	}
 	return added, err
 }

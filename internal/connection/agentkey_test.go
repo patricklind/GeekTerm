@@ -66,6 +66,20 @@ func TestKeyOfTheSession(t *testing.T) {
 	if err != nil || len(list) != 8 || list[5].Fingerprint != agentKeys[5] || list[5].Comment != "key f" || CheckKey(list[5].Key) != nil {
 		t.Fatal(list, err)
 	}
+	public, _, _, _, err := ssh.ParseAuthorizedKey([]byte(list[5].Public))
+	if err != nil || ssh.FingerprintSHA256(public) != agentKeys[5] || strings.Contains(list[5].Public, "PRIVATE KEY") {
+		t.Fatal("agent returned an invalid or non-public key", list[5].Public, err)
+	}
+	selected, err := PublicAgentKey(t.Context(), list[5].Key)
+	if err != nil || selected.Public != list[5].Public || selected.Fingerprint != list[5].Fingerprint {
+		t.Fatal("selected agent key changed", selected, err)
+	}
+	if _, err := PublicAgentKey(t.Context(), "agent:system:"+ownPrint); err == nil {
+		t.Error("a stale key reference was accepted")
+	}
+	if _, err := PublicAgentKey(t.Context(), "agent:/tmp/other:"+agentKeys[5]); err == nil {
+		t.Error("an arbitrary agent socket was accepted")
+	}
 	if _, err := AgentKeys(t.Context(), sock); err == nil {
 		t.Error("the interface can choose any socket")
 	}

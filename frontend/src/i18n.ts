@@ -1,8 +1,20 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
   "From {profile}": "Fra {profile}",
+  "The SSH session could not be inspected. Reconnect it and reopen SSH keys.": "SSH-sessionen kunne ikke kontrolleres. Forbind igen, og åbn SSH-nøgler på ny.",
+  "the connected server changed; reopen SSH keys to confirm the destination again": "Den forbundne server er ændret. Åbn SSH-nøgler igen for at bekræfte destinationen på ny.",
+  "Connected as": "Forbundet som", "Checking the connected server…": "Kontrollerer den forbundne server…",
+  "Connect a terminal with SSH before putting a key on a server.": "Forbind en terminal med SSH, før du lægger en nøgle på en server.",
+  "Put {name} ({fingerprint}) on server": "Læg {name} ({fingerprint}) på serveren",
+  "Could not read SSH agent keys. Unlock your password manager and try again.": "Kunne ikke læse SSH-agentnøgler. Lås adgangskodeprogrammet op, og prøv igen.",
+  "Find keys in SSH agents…": "Find nøgler i SSH-agenter…", "Refresh SSH agent keys": "Opdater SSH-agentnøgler", "Looking for SSH agent keys…": "Leder efter SSH-agentnøgler…",
+  "SSH agent keys": "SSH-agentnøgler", "System SSH agent": "Systemets SSH-agent", "1Password SSH agent": "1Password SSH-agent", "SSH agent key": "SSH-agentnøgle",
+  "No keys were found in available SSH agents.": "Der blev ikke fundet nøgler i tilgængelige SSH-agenter.",
+  "Some SSH agents were unavailable; showing the keys that could be read.": "Nogle SSH-agenter var utilgængelige; viser de nøgler, der kunne læses.",
+  "{n} SSH agent keys found.": "{n} SSH-agentnøgler fundet.",
   // Errors from the core that the user can act on.
   "The 1Password CLI is not connected to the 1Password app. In 1Password, open Settings > Developer and turn on “Integrate with 1Password CLI”.": "1Password CLI er ikke forbundet med 1Password-appen. Åbn Indstillinger > Udvikler i 1Password, og slå integration med 1Password CLI til.",
+  "the selected key is no longer available in the SSH agent": "Den valgte nøgle er ikke længere tilgængelig i SSH-agenten.",
   "connection lost": "forbindelsen blev tabt",
   "authentication cancelled": "Login blev annulleret", "the 1Password CLI (op) is not installed": "1Password CLI (op) er ikke installeret",
   "closed by the remote host": "lukket af den anden ende", "the server did not answer in time": "serveren svarede ikke i tide",

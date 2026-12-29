@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- The Public Key Assistant can install public keys from the system or 1Password SSH agent over an already connected, host-verified SSH session. The private key remains in the agent.
+
 ## 0.11.1
 
 ### Fixes
