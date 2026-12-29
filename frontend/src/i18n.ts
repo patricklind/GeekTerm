@@ -1,5 +1,6 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
+  "From {profile}": "Fra {profile}",
   // Errors from the core that the user can act on.
   "The 1Password CLI is not connected to the 1Password app. In 1Password, open Settings > Developer and turn on “Integrate with 1Password CLI”.": "1Password CLI er ikke forbundet med 1Password-appen. Åbn Indstillinger > Udvikler i 1Password, og slå integration med 1Password CLI til.",
   "connection lost": "forbindelsen blev tabt",
