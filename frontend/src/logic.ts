@@ -301,6 +301,34 @@ export type Row =
   | { kind: "session"; key: string; list: string; index: number; depth: number };
 
 export const rowKey = (r: Row) => (r.kind === "session" ? r.key : r.id);
+export interface TreePosition { level: number; posinset: number; setsize: number }
+/** ARIA positions for the full logical tree, including rows outside the virtualized viewport. */
+export function treePositions(rows: Row[]): TreePosition[] {
+  const groupOf = (r: Row) => {
+    if (r.kind === "section") return "sections";
+    if (r.kind === "session" && r.list === "$hits") return "search";
+    if (r.kind === "session" && r.list.startsWith("$")) return "section:" + r.list;
+    if (r.kind === "folder") return "parent:" + (r.folder.parentId || "$all");
+    return "parent:" + (r.list || "$all");
+  };
+  const levelOf = (r: Row) => r.kind === "section" || (r.kind === "session" && r.list === "$hits") ? 1
+    : r.kind === "session" && r.list.startsWith("$") ? 2 : r.depth + 2;
+  const groups = new Map<string, number[]>();
+  rows.forEach((r, i) => { const key = groupOf(r); const group = groups.get(key); if (group) group.push(i); else groups.set(key, [i]); });
+  const result = new Array<TreePosition>(rows.length);
+  for (const indices of groups.values()) indices.forEach((index, i) => {
+    result[index] = { level: levelOf(rows[index]), posinset: i + 1, setsize: indices.length };
+  });
+  return result;
+}
+
+/** How a selected login profile supplies the user name shown in the session editor. */
+export function credentialUsernameHint(profile?: { name: string; username: string; usernameRef: string }):
+  { kind: "value"; value: string } | { kind: "profile"; name: string } | undefined {
+  if (profile?.username) return { kind: "value", value: profile.username };
+  if (profile?.usernameRef) return { kind: "profile", name: profile.name };
+  return undefined;
+}
 export interface Cursor { at: number; key: string; list?: string; id?: string }
 /** Finds the row the cursor was put on after the list has changed. */
 export function findRow(rows: Row[], c: Cursor, idOf: (r: Row) => string | undefined): number {
