@@ -71,7 +71,7 @@ async function page(run) {
   return result.result.result?.value;
 }
 async function key(keyName, code, virtualKeyCode, text = "") {
-  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
+  await cdp("Input.dispatchKeyEvent", { type: text ? "rawKeyDown" : "keyDown", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
   if (text) await cdp("Input.dispatchKeyEvent", { type: "char", key: keyName, code, text, unmodifiedText: text, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
 }
