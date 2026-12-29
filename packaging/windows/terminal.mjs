@@ -48,7 +48,9 @@ async function connect() {
   const targets = await (await fetch("http://127.0.0.1:" + debug + "/json")).json();
   const target = targets.find((item) => item.type === "page");
   if (!target) throw new Error("WebView2 has no page target");
-  ws = new WebSocket(target.webSocketDebuggerUrl);
+  const endpoint = new URL(target.webSocketDebuggerUrl);
+  if (endpoint.protocol !== "ws:" || endpoint.hostname !== "127.0.0.1" || Number(endpoint.port) !== debug) throw new Error("WebView2 returned a WebSocket outside the test's loopback endpoint");
+  ws = new WebSocket(endpoint);
   ws.onmessage = (event) => {
     const data = JSON.parse(event.data), result = pending.get(data.id);
     if (!result) return;
@@ -75,7 +77,7 @@ async function key(keyName, code, virtualKeyCode, text = "") {
   if (text) await cdp("Input.dispatchKeyEvent", { type: "char", key: keyName, code, text, unmodifiedText: text, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
 }
-async function typeLine(text) {
+async function typeText(text) {
   for (const char of text) {
     if (char === " ") await key(" ", "Space", 32, char);
     else {
@@ -83,6 +85,9 @@ async function typeLine(text) {
       await key(char, "Key" + upper, virtual, char);
     }
   }
+}
+async function typeLine(text) {
+  await typeText(text);
   await key("Enter", "Enter", 13);
 }
 
@@ -125,7 +130,9 @@ try {
   await until("terminal keyboard focus", 5, () => page(() => document.activeElement === document.querySelector(".xt .xterm-helper-textarea")));
 
   const marker = "geektermkeyboardcheck";
-  await typeLine("echo " + marker);
+  await typeText("echo " + marker.slice(0, -1) + "j");
+  await key("Backspace", "Backspace", 8);
+  await typeLine("k");
   const screen = await until("the typed command and shell output", 30, async () => {
     const value = await page(() => [...document.querySelectorAll(".xt .xterm-rows")].map((row) => row.innerText).join("\n"));
     return value.includes("echo " + marker) && value.split(marker).length >= 3 ? value : "";
@@ -141,8 +148,12 @@ try {
   await key("Enter", "Enter", 13, "\r");
   await until("the terminal find field", 20, () => page(() => document.querySelector(".find input") !== null));
   await page(() => document.querySelector(".find input")?.focus());
-  await typeLine(marker);
+  await typeText(marker);
   await until("the find field to receive keyboard input", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardcheck"));
+  await key("Backspace", "Backspace", 8);
+  await until("Backspace to edit the find field", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardchec"));
+  await typeText("k");
+  await until("the find field to accept corrected input", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardcheck"));
   await key("Escape", "Escape", 27);
   await until("the find field to close with Escape", 10, () => page(() => document.querySelector(".find") === null));
   say("Command palette arrow keys, Enter, text input and Escape worked.");
