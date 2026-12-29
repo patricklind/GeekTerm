@@ -77,9 +77,9 @@ Test UAC cancellation interactively. An elevated CI runner cannot prove that int
 **Explicit release authorization is required.** A merge with a new version can be the last manual step. Inspect the GitHub release environment protections before merging. Do not assume a reviewer will stop publication.
 
 1. After review and successful checks, merge the approved change to main only when authorized. Verify the commit and workflow again. Diagnose failed checks before proceeding.
-2. The tag job runs `packaging/release/tag.sh`. It checks version order and the changelog, creates and pushes the new tag, and dispatches `build.yml` on that tag. Do not run a parallel manual tagging process.
-3. The tag build repeats checks. The release job uses the GitHub `release` environment. Approve a pending deployment only after verifying the tag, commit and builds. Never display or commit `UPDATE_KEY`.
-4. The job generates notes, signs the normal release update manifest, attests files, computes checksums and runs `gh release create` with `--verify-tag`. Never overwrite an existing release.
+2. The tag job runs `packaging/release/tag.sh`. It checks version order and the changelog, creates and pushes the tag, then dispatches `release.yml` on that tag with the current main Build run ID. Do not run a parallel manual tagging process.
+3. `release.yml` verifies that the successful main Build run produced artifacts from the same application source and version, then downloads those exact run-scoped artifacts. It does not rebuild or retest the application. The publishing job runs on the tag ref in the protected GitHub `release` environment. Approve a pending deployment only after verifying the tag, source run and artifacts. Never display or commit `UPDATE_KEY`.
+4. The release workflow generates notes, signs the normal release update manifest, attests files, computes checksums and runs `gh release create` with `--verify-tag`. It fails if the tag already has a release or any expected artifact is missing.
 5. Report the actual tag, commit, GitHub URL, job results and verified assets. Distinguish a proposal, a tag, a running build and a published release.
 
 ## 6. Verify downloads
