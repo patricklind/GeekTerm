@@ -34,7 +34,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Agent forwarding | Partly | Checked with OpenSSH on macOS; the Windows agent has not been tried | 1 |
 |  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
 |  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
-|  | Public Key Assistant (upload a key to a server) | Done | Servers with a Unix shell and `~/.ssh/authorized_keys` | 3 |
+|  | Public Key Assistant (upload a key to a server) | Done | Local keys and public keys from the system or 1Password SSH agent; uses an already connected SSH session and a Unix shell with `~/.ssh/authorized_keys` | 3 |
 |  | Remember a typed password while the application runs | Done | In memory, if you tick it, and only after a login that worked | 3 |
 | SSH | Modern ciphers and key exchange | Partly | What Go's SSH library offers; group15 and group17 are not among them | 1, 7 |
 |  | Legacy algorithms per session | Done | Off by default | 1 |
