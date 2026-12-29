@@ -218,11 +218,12 @@ type term struct {
 	auto      *auto  // nil without login steps
 	host      string // for questions
 	name      string
-	sid       string    // of the session, or ""
-	rec       *recorder // follows what the user does
-	tap       *Tap      // the script that has the terminal
-	sending   *Tap      // the one whose text is being sent
-	raw       *Raw      // has the connection instead of the terminal
+	sid       string          // of the session, or ""
+	rec       *recorder       // follows what the user does
+	tap       *Tap            // the script that has the terminal
+	sending   *Tap            // the one whose text is being sent
+	observe   *OutputObserver // opt-in observer of received terminal output
+	raw       *Raw            // has the connection instead of the terminal
 	calls     modem.Watch
 	route     sync.Mutex // held while output is handed on
 
@@ -250,6 +251,7 @@ func (e *Engine) Serve(s Stream) {
 		return
 	}
 	defer done()
+	defer t.stopObserver()
 	stop := context.AfterFunc(ctx, func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
@@ -665,6 +667,15 @@ func (t *term) show(b []byte) bool {
 	if t.tap != nil {
 		t.tap.see(text)
 	}
+	observer := t.observe
+	var lines []string
+	if observer != nil {
+		lines = observer.accept(text)
+		if sessions.AsksSecret.MatchString(strings.TrimSpace(t.out.text())) {
+			observer.clearPending()
+			lines = nil
+		}
+	}
 	if t.alone == nil { // nobody acknowledges
 		t.inflight += len(text)
 	}
@@ -673,6 +684,9 @@ func (t *term) show(b []byte) bool {
 		asks = ""
 	}
 	t.mu.Unlock()
+	if observer != nil {
+		observer.deliverLines(lines)
+	}
 	ok := t.s.Send(b) == nil
 	if ok && asks != "" {
 		t.send(event{Type: "modem", Text: asks})

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { diagnose, MAX_DIAGNOSTIC_CHARS } from "./diagnostics";
-import { relatedGuides } from "./playbook";
+import { rankFaults } from "./playbook";
 
 describe("offline terminal diagnostics", () => {
-  test("reports an error-disabled interface and links a local guide", () => {
+  test("reports an error-disabled interface and ranks local catalogue scenarios", async () => {
     const findings = diagnose("Gi1/0/1 is err-disabled, line protocol is down");
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ severity: "alarm", title: "Interface is error-disabled" });
-    expect(relatedGuides(findings[0]).map((guide) => guide.id)).toEqual(["NOC-0006"]);
+    expect((await rankFaults(`${findings[0].title} ${findings[0].evidence}`, "", 5)).length).toBeGreaterThan(0);
   });
 
   test("recognizes Junos physical link state and administrative disablement", () => {

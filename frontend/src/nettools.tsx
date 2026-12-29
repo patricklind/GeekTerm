@@ -1,9 +1,9 @@
 // Small tools beside the terminal: ping, traceroute, ports, DNS, subnets and owners.
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
-import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
+import { api, message, type CLIAnalysisEvent, type CLIAnalysisFinding, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
 import { diagnose, MAX_DIAGNOSTIC_CHARS, type Finding } from "./diagnostics";
-import { relatedGuides } from "./playbook";
+import { rankFaults, type RankedFault } from "./playbook";
 import { locale, t, terr } from "./i18n";
 import { divisions, hostOf, pingTime } from "./logic";
 import { CopyButton, Icon, Pages } from "./ui";
@@ -35,13 +35,117 @@ const macFacts = (m: Mac, inside: boolean): [string, string][] => [
   [t("With dots"), m.dots], [t("With hyphens"), m.hyphens], [t("IPv6 on the link"), inside ? "" : m.link],
 ];
 
-function DiagnosePanel({ snapshot }: { snapshot?: () => string }) {
+function DiagnosePanel({ term, title, deviceKind }: { term: string; title: string; deviceKind: string }) {
   const [paste, setPaste] = useState(""), [findings, setFindings] = useState<Finding[] | null>(null), [checked, setChecked] = useState(0);
+  const [query, setQuery] = useState(""), [context, setContext] = useState(""), [allMatches, setAllMatches] = useState(false);
+  const [matches, setMatches] = useState<RankedFault[]>([]), [searching, setSearching] = useState(false);
+  const [analysis, setAnalysis] = useState<"off" | "on" | "paused">("off");
+  const [liveFindings, setLiveFindings] = useState<CLIAnalysisFinding[]>([]);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  const announcementNumber = useRef(0);
+  const [liveError, setLiveError] = useState("");
   const run = (text: string) => { setFindings(diagnose(text)); setChecked(Date.now()); };
+  useEffect(() => {
+    setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); setLiveError(""); announcementNumber.current = 0;
+    if (!term) return;
+    const off = Events.On("cli-analysis", (event) => {
+      const value = event.data as CLIAnalysisEvent;
+      if (value.term !== term) return;
+      announcementNumber.current += 1;
+      setLiveAnnouncement(t("CLI event matched: {finding} ({id}), event {number}", { finding: value.finding.faultType, id: value.finding.id, number: announcementNumber.current }));
+      setLiveFindings((current) => [value.finding, ...current.filter((item) => item.id !== value.finding.id)].slice(0, 12));
+    });
+    const changed = Events.On("changed", (event) => {
+      if (event.data === "lock") { setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); }
+    });
+    return () => { off(); changed(); void api.cliAnalysis(term, "disable").catch(() => {}); };
+  }, [term]);
+  const setLive = async (action: "enable" | "pause" | "resume" | "clear" | "disable") => {
+    if (!term) return;
+    setLiveError("");
+    try {
+      await api.cliAnalysis(term, action);
+      if (action === "enable" || action === "resume") setAnalysis("on");
+      if (action === "pause") setAnalysis("paused");
+      if (action === "disable") { setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); }
+      if (action === "clear") { setLiveFindings([]); setLiveAnnouncement(""); }
+    } catch (error) { setLiveError(message(error)); }
+  };
+  const searchText = query.trim() || findings?.map((item) => `${item.title} ${item.evidence}`).join(" ") || "";
+  const showResults = !!searchText.trim();
+  useEffect(() => {
+    let active = true;
+    setMatches([]);
+    if (!showResults) { setSearching(false); return () => { active = false; }; }
+    setSearching(true);
+    void rankFaults(searchText, context, allMatches ? 500 : 5).then((result) => {
+      if (active) setMatches(result);
+    }).finally(() => { if (active) setSearching(false); });
+    return () => { active = false; };
+  }, [searchText, context, allMatches, showResults]);
+  const catalogueId = "NOC Network Fault Database v2.0 · CSV SHA-256 dcfdf09317e6dbc33c80eea6fa3d4bf63c3419c00bd48b63cb7d7c94121c53a3";
   return <section className="diagnose">
     <p className="note">{t("The checks run on this computer. They do not connect to a device or send terminal text anywhere.")}</p>
-    <p className="note">{t("Related guides come from the bundled local fault database. Treat them as general reference; confirm device-specific details and change approval.")}</p>
-    {snapshot ? <button type="button" className="primary" onClick={() => run(snapshot())}>{t("Analyze active terminal output")}</button> : <p className="note">{t("There is no active terminal. Paste read-only output below to analyze it.")}</p>}
+    <section className="cli-analysis" aria-label={t("Live CLI analysis")}>
+      <h3>{t("Live CLI analysis")}</h3>
+      <p className="note">{t("Signature corpus v1.1 · active CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89")}</p>
+      {!term ? <p className="note" role="status">{t("Connect a terminal to enable incoming CLI pattern recognition.")}</p> : <>
+        <p className="note">{t("Terminal: {name}. Only incoming text is checked. No commands are sent; analysis stores no transcript.", { name: title })}</p>
+        <p className="note">{t("Existing session logging remains separate and follows its current setting.")}</p>
+        {deviceKind && <p className="note">{t("Saved equipment profile hint: {kind}. Confirm it; the release is not known.", { kind: deviceKind })}</p>}
+        <p role="status">{t("CLI analysis state: {state}", { state: analysis === "on" ? t("On") : analysis === "paused" ? t("Paused") : t("Off") })}</p>
+        {liveAnnouncement && <p role="status">{liveAnnouncement}</p>}
+        <div className="acts">
+          {analysis === "off" ? <button type="button" className="primary" onClick={() => void setLive("enable")}>{t("Enable CLI analysis")}</button> : <>
+            {analysis === "on" ? <button type="button" onClick={() => void setLive("pause")}>{t("Pause analysis")}</button> : <button type="button" onClick={() => void setLive("resume")}>{t("Resume analysis")}</button>}
+            <button type="button" onClick={() => void setLive("clear")}>{t("Clear findings")}</button>
+            <button type="button" onClick={() => void setLive("disable")}>{t("Disable analysis")}</button>
+          </>}
+        </div>
+      </>}
+      {liveError && <p className="error" role="alert">{liveError}</p>}
+      {term && analysis === "on" && liveFindings.length === 0 && !liveAnnouncement && <p className="note" role="status">{t("No supported signature has matched yet. This does not show that the network is healthy.")}</p>}
+      {liveFindings.length > 0 && <div className="noc-results"><h4>{t("Possible CLI events")}</h4><p className="note">{t("Pattern matches are clues, not confirmed root causes. Verify platform and release before acting.")}</p>
+        <ul>{liveFindings.map((item) => <li key={item.id}><details className="fault-guide" open><summary>{item.faultType} · {item.id}</summary>
+          <p><b>{t("Observed output")}:</b> <code>{item.evidence}</code></p>
+          <p><b>{t("Platform hint")}:</b> {item.vendor} · {item.platform} · {item.subsystem}</p>
+          <p className="note">{t("The device release and platform match have not been verified.")}</p>
+          <p>{item.meaning}</p>
+          {item.possibleCauses && <p><b>{t("Possible causes")}:</b> {item.possibleCauses}</p>}
+          <p><b>{t("Next safe check")}:</b> {item.safeNextCheck}</p>
+          <p className="note">{t("Source confidence")}: {item.confidence}. {t("This is not a probability.")}</p>
+          {sourceLink(item.sourceUrl) && <p><a href={sourceLink(item.sourceUrl)!.href} target="_blank" rel="noreferrer">{item.sourceTitle}</a></p>}
+          <button type="button" aria-label={t("Dismiss {finding} ({id})", { finding: item.faultType, id: item.id })} onClick={() => setLiveFindings((current) => current.filter((value) => value.id !== item.id))}>{t("Dismiss finding")}</button>
+        </details></li>)}</ul>
+      </div>}
+    </section>
+    <p className="note">{t("The bundled catalogue contains 500 context-specific scenarios, not 500 independent root causes. Matches are hypotheses, not proof.")}<br />{catalogueId}</p>
+    <label><span>{t("Symptom or catalogue search")}</span><input value={query} maxLength={4096} autoComplete="off" onChange={(e) => { setQuery(e.target.value); setAllMatches(false); }} /></label>
+    <label><span>{t("Optional platform or network context")}</span><input value={context} maxLength={1024} autoComplete="off" placeholder={t("Vendor, model, interface, VLAN, VRF, protocol or port")} onChange={(e) => { setContext(e.target.value); setAllMatches(false); }} /></label>
+    {showResults && <div className="noc-results">
+      <h3>{t("Ranked catalogue matches")}</h3>
+      {searching ? <p role="status">{t("Searching the local catalogue…")}</p> : matches.length === 0 ? <p role="status">{t("No close catalogue match. Start with impact, a known-good path, recent changes and the physical link.")}</p> : <>
+        <p className="note">{allMatches ? t("Showing {n} catalogue matches.", { n: matches.length }) : t("Showing the best {n} matches. The score is a text-match aid, not a probability.", { n: matches.length })}</p>
+        <ol>{matches.map(({ guide, reasons }) => <li key={guide.id}>
+          <details className="fault-guide"><summary>{guide.title} ({guide.id})</summary>
+            <p className="note">{t("Match reasons")}: {reasons.map((reason) => t(`Matched ${reason.kind} terms: {terms}`, { terms: reason.terms.join(", ") })).join("; ")}</p>
+            <p><b>{t("Category")}:</b> {guide.category} · <b>{t("Suggested severity") }:</b> {guide.severity} ({t("advisory only")})</p>
+            <p><b>{t("Symptoms")}:</b> {guide.symptoms}</p><p><b>{t("Checks")}:</b> {guide.checks}</p>
+            <p><b>{t("Possible causes")}:</b> {guide.causes}</p><p><b>{t("Suggested remediation")}:</b> {guide.remediation}</p>
+            {guide.triage_path && <p><b>{t("Triage path")}:</b> {guide.triage_path}</p>}
+            {guide.evidence_to_capture && <p><b>{t("Evidence to capture")}:</b> {guide.evidence_to_capture}</p>}
+            {guide.change_risk_rollback && <p><b>{t("Change risk and rollback")}:</b> {guide.change_risk_rollback}</p>}
+            <p><b>{t("Validation")}:</b> {guide.validation}</p>
+            {guide.commands && <p><b>{t("Reference commands")}:</b> <code>{guide.commands}</code> <CopyButton text={guide.commands} /><br />{t("Commands are reference text only. Verify syntax and change approval for the exact device; GeekTerm will not run them.")}</p>}
+            <p className="note">{t("Vendor context")}: {guide.vendors || t("Not specified")} · {guide.confidence || t("Confidence not stated")} · {guide.last_reviewed || t("Review date not stated")}</p>
+            <p className="guide-sources"><b>{t("Sources")}:</b> {guide.sources.split(";").map((source) => sourceLink(source.trim())).filter((source): source is { href: string; host: string } => source !== null).map((source, index) => <a href={source.href} target="_blank" rel="noreferrer" key={`${guide.id}:${index}`}>{source.host}</a>)}</p>
+          </details>
+        </li>)}</ol>
+        {!allMatches && matches.length === 5 && <button type="button" onClick={() => setAllMatches(true)}>{t("Show all matches")}</button>}
+      </>}
+    </div>}
+    <p className="note">{t("Catalogue scenarios are general reference. Confirm device-specific details and change approval before acting.")}</p>
+    <p className="note">{t("Paste only the output excerpt you want to analyze. It is processed locally.")}</p>
     <label><span>{t("Paste terminal output")}</span><textarea rows={7} maxLength={MAX_DIAGNOSTIC_CHARS} className="mono" value={paste} spellCheck={false} onChange={(e) => setPaste(e.target.value)} /></label>
     <button type="button" disabled={!paste.trim()} onClick={() => run(paste)}>{t("Analyze pasted output")}</button>
     {findings && <>
@@ -51,24 +155,13 @@ function DiagnosePanel({ snapshot }: { snapshot?: () => string }) {
           <strong>{t(item.severity === "alarm" ? "Alarm" : item.severity === "warning" ? "Warning" : "Information")}: {t(item.title)}</strong>
           {item.evidence && <pre>{item.evidence}</pre>}
           <p>{t(item.next)}</p>
-          {relatedGuides(item).map((guide) => <details className="fault-guide" key={guide.id}>
-            <summary>{t("Related guide")}: {guide.title} ({guide.id})</summary>
-            <p><b>{t("Symptoms")}:</b> {guide.symptoms}</p>
-            <p><b>{t("Checks")}:</b> {guide.checks}</p>
-            <p><b>{t("Possible causes")}:</b> {guide.causes}</p>
-            <p><b>{t("Suggested remediation")}:</b> {guide.remediation}</p>
-            <p><b>{t("Validation")}:</b> {guide.validation}</p>
-            {guide.commands && <p><b>{t("Reference commands")}:</b> <code>{guide.commands}</code><br />{t("Commands are reference text only. Verify syntax and change approval for the exact device; GeekTerm will not run them.")}</p>}
-            <p className="note">{guide.severity} · {guide.confidence}</p>
-            <p className="guide-sources"><b>{t("Sources")}:</b> {guide.sources.split("; ").map(sourceLink).filter((source): source is { href: string; host: string } => source !== null).map((source, index) => <a href={source.href} target="_blank" rel="noreferrer" key={`${guide.id}:${index}`}>{source.host}</a>)}</p>
-          </details>)}
         </li>)}
       </ul>
     </>}
   </section>;
 }
 
-export function NetPanel({ detail, term, title, snapshot, onClose }: { detail: string; term: string; title: string; snapshot?: () => string; onClose: () => void }) {
+export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail: string; term: string; title: string; deviceKind: string; onClose: () => void }) {
   const [v, setV] = useState({ ...wrote, host: wrote.host || hostOf(detail) });
   const set = (x: Partial<typeof wrote>) => setV((old) => ({ ...old, ...x }));
   Object.assign(wrote, v);
@@ -172,8 +265,8 @@ export function NetPanel({ detail, term, title, snapshot, onClose }: { detail: s
     <aside className="files network" aria-label={t("Network tools")}>
       <header><strong>{t("Network tools")}</strong><button data-area="" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")], [DIAG, t("Diagnose")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
-      <form className={v.at === DIAG ? "diagnose-form" : undefined} onSubmit={(e) => { e.preventDefault(); void go(); }}>
-        {v.at === DIAG ? <DiagnosePanel snapshot={snapshot} /> : v.at === NET ? <>
+      <form className={v.at === DIAG ? "diagnose-form" : undefined} onSubmit={(e) => { e.preventDefault(); if (v.at !== DIAG) void go(); }}>
+        {v.at === DIAG ? <DiagnosePanel term={term} title={title} deviceKind={deviceKind} /> : v.at === NET ? <>
           <label><span>{t("Address or network")}</span><input className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); invalidatePlan(); set({ net: e.target.value }); }} /></label>
           {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => { invalidatePlan(); set({ net: terminal + "/24" }); }}>{t("Use {host} from the terminal", { host: terminal })}</button>}
           {net && <>

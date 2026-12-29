@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
+- Network tools > Diagnose includes a local, searchable catalogue of 500 context-specific network fault scenarios. It ranks text matches with visible reasons, treats severity as advisory, and keeps commands as references that are never run. The catalogue contains original GeekTerm guidance with links to public vendor CLI references; see [its provenance and license](data/noc/README.md).
+- Network tools > Diagnose can explicitly enable per-terminal CLI pattern recognition. It inspects only incoming completed lines, checks 109 licensed parser signatures against both their message tag and documented message shape, redacts the displayed excerpt, and offers source-linked read-only checks. It is off by default, keeps at most one incomplete 4 KiB line for 30 seconds, sends no commands, and clears findings when disabled or the panel closes.
 - Interrupted SFTP downloads can resume after a normal quit and restart, on the same verified server identity. Resume metadata stays in the local database; uploads and SCP transfers do not resume after restart.
 - Offline network diagnosis recognizes common Cisco-like, Junos physical-link and Linux `ip link` interface states, along with explicit RX/TX error and drop counters. It runs only on captured local text, caps analyzed input at 256 Ki characters, and does not issue commands.
 - The Windows update test now builds a genuine PE for each advertised architecture and checks its machine type before signing the test release; the ARM64 update binary is cross-built but is not run by the x64 hosted test.

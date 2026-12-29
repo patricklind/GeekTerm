@@ -84,8 +84,9 @@ type rest struct {
 	beside string // what is written before it takes the place of the file
 	direct bool   // that cannot be done, so the file itself is written
 
-	mu   sync.Mutex // for what follows, and held in list
-	half string     // the local file that holds this much
+	mu    sync.Mutex // for what follows, and held in list
+	half  string     // the local file that holds this much
+	proof string     // sampled proof of the partial file when it was saved
 }
 
 // stopped keeps what is needed to go on, if the connection is to blame.
@@ -338,22 +339,37 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 			sweep.RUnlock()
 		}
 	}
-	keep := false
+	resume := false
+	if err != nil && !errors.Is(context.Cause(ctx), errCancelled) && j.rest != nil {
+		if ctx.Err() != nil {
+			err = errLost
+		}
+		resume = j.rest.stopped(j, err)
+	}
+	// Do not publish a terminal state while local parts or abandoned server
+	// uploads still need cleanup. Readers that see done/cancelled/failed may
+	// safely act on the completed file list.
+	m.mu.Lock()
+	keep := resume && slices.Contains(m.jobs, j)
+	m.mu.Unlock()
+	if !keep {
+		m.forget([]*job{j})
+	}
+	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
+		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		m.tidy(late, term, c)
+		stop()
+	}
 	m.update(j, true, func(t *Transfer) {
-		// From here on somebody may resume it, so all is decided first.
-		defer func() { keep = t.Resume && slices.Contains(m.jobs, j) }()
 		switch {
 		case err == nil:
-			t.State = "done"
+			t.State, t.Resume = "done", false
 		case errors.Is(context.Cause(ctx), errCancelled):
-			t.State = "cancelled"
+			t.State, t.Resume = "cancelled", false
 		default:
-			if ctx.Err() != nil {
-				err = errLost
-			}
-			t.State, t.Error = "failed", clean(plain(err).Error())
-			if j.rest != nil && j.rest.stopped(j, err) {
-				t.Resume, t.Done = true, j.rest.done()
+			t.State, t.Error, t.Resume = "failed", clean(plain(err).Error()), resume
+			if resume {
+				t.Done = j.rest.done()
 			}
 		}
 		if !j.gone {
@@ -366,15 +382,7 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 		}
 	})
 	cancel(nil)
-	if !keep {
-		m.forget([]*job{j})
-	}
 	m.persistResumes()
-	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
-		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
-		defer stop()
-		m.tidy(late, term, c)
-	}
 }
 
 // Resume goes on with a job that a lost connection stopped.
@@ -609,10 +617,15 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 				return err
 			}
 		} else {
-			// One of them changed. Keep the unverified part for the user and
-			// fetch the source from the beginning under a fresh safe name.
+			// One of them changed. Remove the partial only if it still matches
+			// the proof saved when this transfer stopped; preserve user edits.
+			if r.proof != "" {
+				if proof, proofErr := localProof(root, r.half, r.got); proofErr == nil && proof == r.proof {
+					_ = root.Remove(r.half)
+				}
+			}
 			m.update(j, false, func(t *Transfer) { t.Done -= r.got; t.Total += src.i.Size() - x.size })
-			r.half, r.got = "", 0
+			r.half, r.got, r.proof = "", 0, ""
 			x.size, x.time = src.i.Size(), src.i.ModTime()
 		}
 	}
@@ -647,7 +660,7 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 			return here(err)
 		}
 	}
-	r.half, r.got = "", 0
+	r.half, r.got, r.proof = "", 0, ""
 	if x.time.Unix() > 0 {
 		_ = root.Chtimes(x.to, x.time, x.time)
 	}
@@ -657,7 +670,7 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 // keep saves the beginning of a file for later, or removes it.
 func (m *Manager) keep(j *job, root *os.Root, at, to string, why error) {
 	r := j.rest
-	r.half, r.got = "", 0
+	r.half, r.got, r.proof = "", 0, ""
 	i, err := root.Lstat(at)
 	if err != nil || !r.stopped(j, why) || i.Size() == 0 {
 		_ = root.Remove(at)
@@ -674,7 +687,10 @@ func (m *Manager) keep(j *job, root *os.Root, at, to string, why error) {
 		}
 		at = half
 	}
-	r.half, r.got = at, i.Size()
+	r.half, r.got, r.proof = at, i.Size(), ""
+	if proof, err := localProof(root, at, i.Size()); err == nil {
+		r.proof = proof
+	}
 }
 
 // copy runs until it is done, cancelled, or nothing has moved for a while. The
