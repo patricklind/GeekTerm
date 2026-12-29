@@ -363,9 +363,9 @@ func client(host, pin string) *http.Client {
 			TLSHandshakeTimeout: 15 * time.Second,
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS12,
-				// Use Go's normal verifier unless the user has accepted a certificate pin.
-				// trusted() still checks validity and the host name for pinned certificates.
-				InsecureSkipVerify: pin != "",
+				// A custom verifier is required to show an unknown certificate for
+				// explicit acceptance. trusted() verifies its host, validity and pin.
+				InsecureSkipVerify: true,
 				VerifyConnection:   func(s tls.ConnectionState) error { return trusted(s, host, pin) },
 			},
 		},
