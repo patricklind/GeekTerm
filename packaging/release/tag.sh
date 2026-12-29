@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tags the version in the program if it is new, and starts the build that makes
-# the release. It does nothing when the version has a tag already.
+# Tags the version after a successful main build and hands that run's artifacts
+# to the tag-scoped release workflow. It does nothing after publication.
 set -eu
 v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
 if ! printf '%s\n' "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?'; then
@@ -16,8 +16,9 @@ if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
 		echo "$v has already been published; nothing to do"
 		exit 0
 	fi
-	# A previous dispatch may have selected a same-named branch instead of the tag.
-	gh workflow run build.yml --ref main -f "release_tag=v$v"
+	# Reuse this successful main run’s artifacts. The release workflow runs on the tag,
+	# so the protected release environment sees a tag ref.
+	gh workflow run release.yml --ref "v$v" -f "release_tag=v$v" -f "source_run_id=${GITHUB_RUN_ID:?missing GitHub run id}"
 	exit 0
 fi
 if [ -z "$(awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md | tr -d '[:space:]')" ]; then
@@ -42,6 +43,6 @@ if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
 fi
 git tag "v$v"
 git push origin "refs/tags/v$v"
-# A branch may have the same name as this tag. Dispatch on main and pass the
-# tag explicitly; the workflow verifies that it points to this exact commit.
-gh workflow run build.yml --ref main -f "release_tag=v$v"
+# A branch may have the same name as this tag. Dispatch on the tag ref and pass
+# this build run id so the release workflow can use exactly these artifacts.
+gh workflow run release.yml --ref "v$v" -f "release_tag=v$v" -f "source_run_id=${GITHUB_RUN_ID:?missing GitHub run id}"
