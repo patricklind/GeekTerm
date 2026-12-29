@@ -243,7 +243,7 @@ export function parseQuick(s: string): Quick | null {
   } catch {
     return null;
   }
-  if (target.username || target.password || target.pathname !== "/" || target.search || target.hash) return null;
+  if (target.username || target.password || (target.pathname && target.pathname !== "/") || target.search || target.hash) return null;
   const host = target.hostname.replace(/^\[|\]$/g, "");
   if (!host) return null;
   const port = target.port ? Number(target.port) : 0;
