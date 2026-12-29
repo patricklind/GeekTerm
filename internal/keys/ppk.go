@@ -30,15 +30,15 @@ var errPPK = errors.New("the PuTTY key file is damaged or not supported")
 // ppk is a PuTTY key file, version 2 or 3. The format is described in
 // appendix C of the PuTTY manual.
 type ppk struct {
-	version  int
-	alg, enc string
-	comment  string
-	kdf      string
-	mem      uint32
-	passes   uint32
-	par      uint8
-	salt             []byte
-	pub, priv, mac   []byte
+	version        int
+	alg, enc       string
+	comment        string
+	kdf            string
+	mem            uint32
+	passes         uint32
+	par            uint8
+	salt           []byte
+	pub, priv, mac []byte
 }
 
 func isPPK(b []byte) bool { return bytes.HasPrefix(b, []byte("PuTTY-User-Key-File-")) }
