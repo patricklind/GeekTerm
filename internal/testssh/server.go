@@ -211,6 +211,14 @@ func forwards(conn *ssh.ServerConn, reqs <-chan *ssh.Request) {
 
 // shell understands: size, flood <bytes>, exit <code>, and hangup, which
 // closes without a status; everything else echoes.
+func exitStatus(arg string) uint32 {
+	n, err := strconv.ParseUint(arg, 10, 64)
+	if err != nil || n > 1<<32-1 {
+		return 0
+	}
+	return uint32(n)
+}
+
 func shell(c ssh.Channel, reqs <-chan *ssh.Request, o Options) {
 	defer c.Close()
 	size := make(chan [2]uint32, 16)
@@ -305,7 +313,7 @@ func shell(c ssh.Channel, reqs <-chan *ssh.Request, o Options) {
 				// OpenSSH ends the output before it reports the status.
 				c.CloseWrite()
 				time.Sleep(20 * time.Millisecond)
-				c.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, uint32(num)))
+				c.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, exitStatus(arg)))
 				return
 			default:
 				fmt.Fprintf(c, "%s %s\r\n", cmd, arg)
