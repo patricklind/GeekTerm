@@ -124,7 +124,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       { name: t("Accessibility"), rows: [yes("screenReader", t("Support screen readers"), t("Lets a screen reader such as {name} read the terminal. Uses more power.", { name: w.reader }))] } ] },
     { name: t("Keyboard and mouse"), icon: "keyboard", groups: [
       { name: t("Copy and paste"), rows: [
-        yes("copySelect", t("Copy when text is selected")),
+        yes("copySelect", t("Copy when text is selected"), t("Copying selected terminal text replaces the current system clipboard.")),
         pick("rightClick", t("Right mouse button"), [["menu", t("Shows a menu")], ["paste", t("Pastes")]], p.rightClick === "paste" ? t("Hold Shift to get the menu.") : undefined),
         yes("middlePaste", t("Paste with the middle mouse button")),
         yes("confirmPaste", t("Ask before pasting several lines"), t("GeekTerm always asks when a line may restart or delete something.")),

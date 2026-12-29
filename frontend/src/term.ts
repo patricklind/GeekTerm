@@ -96,6 +96,8 @@ export class Term {
   private opened = false;
   private unacked = 0;
   private finding = false;
+  private selectionCopyTimer = 0;
+  private selectionCopyQueue: Promise<void> = Promise.resolve();
   private pasting = false;
   private heard = 0; // when output last arrived
   private sending: Promise<boolean> = Promise.resolve(true);
@@ -155,9 +157,7 @@ export class Term {
       if (this.prefs.bell === "sound") beep();
       this.mark("bell");
     });
-    this.xterm.onSelectionChange(() => {
-      if (this.prefs.copySelect && !this.finding && this.xterm.hasSelection()) void Clipboard.SetText(this.xterm.getSelection());
-    });
+    this.xterm.onSelectionChange(() => this.scheduleSelectionCopy());
     this.el.addEventListener("focusin", () => hooks.focus());
     // Capture, so nothing reaches xterm.js before it has been checked.
     this.el.addEventListener("paste", (e) => {
@@ -187,6 +187,19 @@ export class Term {
     Object.assign(this.xterm.options, this.look(p, isDark));
     this.marks.refresh(themeOf(p, isDark, this.own));
     this.fit();
+  }
+
+  /** A bounded, plain-text snapshot of the local xterm buffer for diagnostics. */
+  plainText(limit = 256 * 1024) {
+    const buffer = this.xterm.buffer.active, first = Math.max(0, buffer.length - 1000);
+    const lines: string[] = [];
+    let size = 0;
+    for (let i = buffer.length - 1; i >= first && size < limit; i--) {
+      const line = buffer.getLine(i)?.translateToString(true) ?? "";
+      lines.push(line);
+      size += line.length + 1;
+    }
+    return lines.reverse().join("\n").slice(-limit);
   }
 
   /** Called once the element is in the document. */
@@ -441,8 +454,29 @@ export class Term {
 
   /** The search selects what it finds, which must not reach the clipboard. */
   find(text: string, back: boolean, regex: boolean): boolean {
+    this.cancelSelectionCopy();
     this.finding = true;
     try { return back ? this.search.findPrevious(text, { regex }) : this.search.findNext(text, { regex }); } finally { this.finding = false; }
+  }
+
+  private cancelSelectionCopy() {
+    clearTimeout(this.selectionCopyTimer);
+    this.selectionCopyTimer = 0;
+  }
+
+  /** Copy after selection changes settle so drag-selection cannot race partial writes. */
+  private scheduleSelectionCopy() {
+    this.cancelSelectionCopy();
+    if (!this.prefs.copySelect || this.finding || !this.xterm.hasSelection()) return;
+    this.selectionCopyTimer = window.setTimeout(() => {
+      this.selectionCopyTimer = 0;
+      if (!this.prefs.copySelect || this.finding || !this.xterm.hasSelection()) return;
+      const text = this.xterm.getSelection();
+      if (!text) return;
+      this.selectionCopyQueue = this.selectionCopyQueue.then(async () => {
+        try { await Clipboard.SetText(text); } catch { /* A background selection copy is best-effort. */ }
+      });
+    }, 60);
   }
 
   private set(s: State) { this.state = s; this.hooks.state(s); }
@@ -576,6 +610,7 @@ export class Term {
     });
   }
   dispose() {
+    this.cancelSelectionCopy();
     this.gone = true;
     const st = this.stream;
     this.stream = null;

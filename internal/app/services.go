@@ -40,6 +40,9 @@ const Version = "0.10.0"
 // It stays on this computer, as the local files do.
 const leftoverSetting = "upload-leftovers"
 
+// resumeSetting stores resumable SFTP downloads on this computer.
+const resumeSetting = "download-resumes-v1"
+
 // Core wires the components together. It has no dependency on a window.
 type Core struct {
 	DB       *database.DB
@@ -125,6 +128,19 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 			a.Event.Emit("transfer", t)
 		}
 	}}
+	c.Files.SaveResumes = func(records []files.ResumeRecord) error {
+		b, err := json.Marshal(records)
+		if err != nil {
+			return err
+		}
+		return db.SetSetting(context.Background(), resumeSetting, string(b))
+	}
+	if v, err := db.Setting(ctx, resumeSetting); err == nil && v != "" {
+		var records []files.ResumeRecord
+		if json.Unmarshal([]byte(v), &records) == nil {
+			c.Files.RestoreResumes(records)
+		}
+	}
 	if v, err := db.Setting(ctx, leftoverSetting); err == nil && v != "" {
 		_ = json.Unmarshal([]byte(v), &c.Files.Left)
 	}
@@ -512,7 +528,7 @@ type Preferences struct {
 }
 
 func defaults() Preferences {
-	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
+	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, CopySelect: true, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
 		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},

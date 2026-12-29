@@ -8,6 +8,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { assertPEArchitecture } from "./pe.mjs";
 
 const arch = process.argv[2] ?? "amd64", port = 8123, debug = 9224, version = "99.0.0";
 const at = fs.mkdtempSync(path.join(os.tmpdir(), "geekterm-update-"));
@@ -36,7 +37,12 @@ if (source.split(options).length !== 2) throw new Error("cmd/desktop/main.go has
 fs.writeFileSync(door, source.replace(options, `${options}AdditionalBrowserArgs: []string{"--remote-debugging-address=127.0.0.1", "--remote-debugging-port=${debug}", "--lang=en"}, `));
 fs.writeFileSync(overlay, JSON.stringify({ Replace: { [main]: door } }));
 execFileSync("go", ["build", "-overlay", overlay, "-trimpath", "-tags", "production", "-ldflags", `-s -w -H windowsgui ${flags}`, "-o", exe, "./cmd/desktop"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOARCH: arch } });
-for (const a of ["amd64", "arm64"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-windows-${a}.exe`), Buffer.concat([fs.readFileSync(exe), Buffer.from("the new version")]));
+for (const target of ["amd64", "arm64"]) {
+  const built = target === arch ? exe : path.join(at, `GeekTerm-${target}.exe`);
+  if (target !== arch) execFileSync("go", ["build", "-overlay", overlay, "-trimpath", "-tags", "production", "-ldflags", `-s -w -H windowsgui ${flags}`, "-o", built, "./cmd/desktop"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOARCH: target } });
+  assertPEArchitecture(fs.readFileSync(built), target, built);
+  fs.writeFileSync(path.join(files, `GeekTerm-${version}-windows-${target}.exe`), Buffer.concat([fs.readFileSync(built), Buffer.from("the new version")]));
+}
 for (const n of ["macos.zip", "setup.exe", "x64.msi", "arm64.msi"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-${n}`), "not used");
 fs.writeFileSync(path.join(at, "notes"), "A version for trying");
 execFileSync("go", ["run", "-ldflags", flags, "./packaging/release", "sign", version, files, path.join(at, "notes")], { stdio: "inherit", env: { ...process.env, UPDATE_KEY: raw(privateKey, "d") } });

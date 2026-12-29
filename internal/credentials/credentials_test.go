@@ -124,4 +124,13 @@ func TestTooLongForTheKeychain(t *testing.T) {
 	if _, err := (Keychain{}).Store("x"); err == nil || !strings.Contains(err.Error(), "too long") || strings.Contains(err.Error(), "Set") {
 		t.Error(err)
 	}
+	if !tooLongForKeychain("windows", 2561) || tooLongForKeychain("windows", 2560) {
+		t.Error("Windows keychain limit is not enforced at 2,560 bytes")
+	}
+	if tooLongForKeychain("windows", len(strings.Repeat("ø", 1280))) || !tooLongForKeychain("windows", len(strings.Repeat("ø", 1281))) {
+		t.Error("Windows keychain limit is not measured in UTF-8 bytes")
+	}
+	if tooLongForKeychain("darwin", 2561) || tooLongForKeychain("linux", 2561) {
+		t.Error("Windows keychain limit was applied to another operating system")
+	}
 }

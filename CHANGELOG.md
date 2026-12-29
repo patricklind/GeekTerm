@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Interrupted SFTP downloads can resume after a normal quit and restart, on the same verified server identity. Resume metadata stays in the local database; uploads and SCP transfers do not resume after restart.
+- Offline network diagnosis recognizes common Cisco-like, Junos physical-link and Linux `ip link` interface states, along with explicit RX/TX error and drop counters. It runs only on captured local text, caps analyzed input at 256 Ki characters, and does not issue commands.
+- The Windows update test now builds a genuine PE for each advertised architecture and checks its machine type before signing the test release; the ARM64 update binary is cross-built but is not run by the x64 hosted test.
+- Starlark scripts can no longer define recursive functions, and GeekTerm no longer raises the Go process stack ceiling to 2 GB. Scripts still do not have a hard per-run memory cap.
+- Script `find()` calls now stop with an error before returning more than 10,000 matches or 100,000 match and capture values.
+- Windows Credential Manager rejects credential values over 2,560 bytes with a clear message before calling the operating system. Other operating systems keep their own keychain limits.
 - The subnet tool can allocate variable-length IPv4 and IPv6 subnets from requested host counts. IPv4 allocations account for network and broadcast addresses, including `/31` links and `/32` host routes.
 - Configuration sending can import a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`, after an explicit risk acknowledgement. Fingerprint-based certificate authentication remains manual.
 

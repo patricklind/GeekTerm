@@ -2,18 +2,26 @@
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
 import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
+import { diagnose, MAX_DIAGNOSTIC_CHARS, type Finding } from "./diagnostics";
+import { relatedGuides } from "./playbook";
 import { locale, t, terr } from "./i18n";
 import { divisions, hostOf, pingTime } from "./logic";
 import { CopyButton, Icon, Pages } from "./ui";
 
 const LINES = 1000, CLOSED = 20; // that are shown; and closed ports, before they are only counted
-const PING = 0, TRACE = 1, PORTS = 2, DNS = 3, NET = 4, WHO = 5;
+const PING = 0, TRACE = 1, PORTS = 2, DNS = 3, NET = 4, WHO = 5, DIAG = 6;
 const TOOLS = ["ping", "trace", "ports"] as const;
 const TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"];
 // What was written is kept while the panel is closed.
 const wrote = { at: PING, host: "", family: "", count: "0", size: "", whole: false, ports: "22, 23, 80, 443", kind: "", server: "", net: "", split: "", hostCounts: "", who: "", through: false };
 
 const IP = /^\d{1,3}(\.\d{1,3}){3}$/;
+const sourceLink = (raw: string): { href: string; host: string } | null => {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? { href: url.href, host: url.hostname } : null;
+  } catch { return null; }
+};
 const lengthOf = (x: Subnet) => Number(x.network.split("/")[1]);
 const widthOf = (x: Subnet) => (x.mask ? 32 : 128);
 const maskOf = (n: number) => [0, 8, 16, 24].map((i) => 256 - 2 ** (8 - Math.min(8, Math.max(0, n - i)))).join(".");
@@ -27,7 +35,40 @@ const macFacts = (m: Mac, inside: boolean): [string, string][] => [
   [t("With dots"), m.dots], [t("With hyphens"), m.hyphens], [t("IPv6 on the link"), inside ? "" : m.link],
 ];
 
-export function NetPanel({ detail, term, title, onClose }: { detail: string; term: string; title: string; onClose: () => void }) {
+function DiagnosePanel({ snapshot }: { snapshot?: () => string }) {
+  const [paste, setPaste] = useState(""), [findings, setFindings] = useState<Finding[] | null>(null), [checked, setChecked] = useState(0);
+  const run = (text: string) => { setFindings(diagnose(text)); setChecked(Date.now()); };
+  return <section className="diagnose">
+    <p className="note">{t("The checks run on this computer. They do not connect to a device or send terminal text anywhere.")}</p>
+    <p className="note">{t("Related guides come from the bundled local fault database. Treat them as general reference; confirm device-specific details and change approval.")}</p>
+    {snapshot ? <button type="button" className="primary" onClick={() => run(snapshot())}>{t("Analyze active terminal output")}</button> : <p className="note">{t("There is no active terminal. Paste read-only output below to analyze it.")}</p>}
+    <label><span>{t("Paste terminal output")}</span><textarea rows={7} maxLength={MAX_DIAGNOSTIC_CHARS} className="mono" value={paste} spellCheck={false} onChange={(e) => setPaste(e.target.value)} /></label>
+    <button type="button" disabled={!paste.trim()} onClick={() => run(paste)}>{t("Analyze pasted output")}</button>
+    {findings && <>
+      <p className="note">{t("Analyzed at {time}", { time: new Date(checked).toLocaleTimeString(locale()) })}</p>
+      <ul className="findings" aria-label={t("Findings")}>
+        {findings.map((item, i) => <li key={`${item.title}:${i}`} className={item.severity}>
+          <strong>{t(item.severity === "alarm" ? "Alarm" : item.severity === "warning" ? "Warning" : "Information")}: {t(item.title)}</strong>
+          {item.evidence && <pre>{item.evidence}</pre>}
+          <p>{t(item.next)}</p>
+          {relatedGuides(item).map((guide) => <details className="fault-guide" key={guide.id}>
+            <summary>{t("Related guide")}: {guide.title} ({guide.id})</summary>
+            <p><b>{t("Symptoms")}:</b> {guide.symptoms}</p>
+            <p><b>{t("Checks")}:</b> {guide.checks}</p>
+            <p><b>{t("Possible causes")}:</b> {guide.causes}</p>
+            <p><b>{t("Suggested remediation")}:</b> {guide.remediation}</p>
+            <p><b>{t("Validation")}:</b> {guide.validation}</p>
+            {guide.commands && <p><b>{t("Reference commands")}:</b> <code>{guide.commands}</code><br />{t("Commands are reference text only. Verify syntax and change approval for the exact device; GeekTerm will not run them.")}</p>}
+            <p className="note">{guide.severity} · {guide.confidence}</p>
+            <p className="guide-sources"><b>{t("Sources")}:</b> {guide.sources.split("; ").map(sourceLink).filter((source): source is { href: string; host: string } => source !== null).map((source, index) => <a href={source.href} target="_blank" rel="noreferrer" key={`${guide.id}:${index}`}>{source.host}</a>)}</p>
+          </details>)}
+        </li>)}
+      </ul>
+    </>}
+  </section>;
+}
+
+export function NetPanel({ detail, term, title, snapshot, onClose }: { detail: string; term: string; title: string; snapshot?: () => string; onClose: () => void }) {
   const [v, setV] = useState({ ...wrote, host: wrote.host || hostOf(detail) });
   const set = (x: Partial<typeof wrote>) => setV((old) => ({ ...old, ...x }));
   Object.assign(wrote, v);
@@ -130,9 +171,9 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
   return (
     <aside className="files network" aria-label={t("Network tools")}>
       <header><strong>{t("Network tools")}</strong><button data-area="" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
-      <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
-      <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
-        {v.at === NET ? <>
+      <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")], [DIAG, t("Diagnose")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
+      <form className={v.at === DIAG ? "diagnose-form" : undefined} onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        {v.at === DIAG ? <DiagnosePanel snapshot={snapshot} /> : v.at === NET ? <>
           <label><span>{t("Address or network")}</span><input className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); invalidatePlan(); set({ net: e.target.value }); }} /></label>
           {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => { invalidatePlan(); set({ net: terminal + "/24" }); }}>{t("Use {host} from the terminal", { host: terminal })}</button>}
           {net && <>
@@ -157,7 +198,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
             {!far && <label className="check"><input type="checkbox" checked={v.whole} disabled={!!live} onChange={(e) => set({ whole: e.target.checked })} />{t("Do not divide the packets (finds the MTU)")}</label>}
           </>}
         </>}
-        <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>
+        {v.at !== DIAG && <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>}
       </form>
       {err && (v.at === NET && !asked ? <p className="note" role="status">{err}</p> : <p className="error" role="alert">{err}</p>)}
       {planError && v.at === NET && <p className="error" role="alert">{terr(planError)}</p>}
@@ -180,7 +221,7 @@ export function NetPanel({ detail, term, title, onClose }: { detail: string; ter
           {unknown && <div className="acts"><button disabled={fetching} onClick={() => void fetchMakers()}>{fetching ? t("Loading…") : makers ? t("Fetch the list again") : t("Fetch the list of makers")}</button></div>}
         </>}
         {live && here && !lines.length && !records && <p className="note" role="status">{t("Loading…")}</p>}
-        {v.at !== NET && !live && !(here && (lines.length || records || owner)) && !err && <p className="note">{v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
+        {v.at !== NET && v.at !== DIAG && !live && !(here && (lines.length || records || owner)) && !err && <p className="note">{v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
       </div>
     </aside>
   );

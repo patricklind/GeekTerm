@@ -35,6 +35,31 @@ type Transfer struct {
 	Resume  bool   `json:"resume"` // it can go on from where it stopped
 }
 
+// ResumeRecord contains only local metadata needed to offer an interrupted
+// SFTP download after a restart. It contains no credentials or file contents.
+type ResumeRecord struct {
+	Version      int          `json:"version"`
+	Transfer     Transfer     `json:"transfer"`
+	Place        string       `json:"place"`
+	To           string       `json:"to"` // local destination root
+	Items        []ResumeItem `json:"items"`
+	At           int          `json:"at"`
+	Got          int64        `json:"got"`
+	Half         string       `json:"half"` // relative to To
+	PartialProof string       `json:"partialProof,omitempty"`
+}
+
+// ResumeItem is a checked remote source and relative local destination.
+type ResumeItem struct {
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	Size    int64     `json:"size"`
+	ModTime time.Time `json:"modTime"`
+	Dir     bool      `json:"dir"`
+}
+
+const resumeRecordVersion = 1
+
 type job struct {
 	t      Transfer // guarded by Manager.mu, as is all but run and rest
 	ctx    context.Context
@@ -43,6 +68,7 @@ type job struct {
 	place  string
 	to     string // as it is, where t.To is for showing
 	gone   bool   // its terminal is
+	saved  bool   // its resumable download and partial are in durable storage
 
 	run  func(*job, *sftp.Client) error
 	rest *rest // nil when it cannot go on after a stop
@@ -150,12 +176,14 @@ func (m *Manager) Clear(term string) {
 		if j.t.Term != term || !ended(j.t.State) {
 			return false
 		}
+		j.saved = false
 		old = append(old, j)
 		return true
 	})
 	ch := m.open[term]
 	m.mu.Unlock()
 	m.forget(old)
+	m.persistResumes()
 	if ch != nil && ch.c != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
 		defer cancel()
@@ -168,6 +196,12 @@ func (m *Manager) Clear(term string) {
 // server is noted for tidy.
 func (m *Manager) forget(old []*job) {
 	for _, j := range old {
+		m.mu.Lock()
+		savedDownload := j.saved && !j.t.Up
+		m.mu.Unlock()
+		if savedDownload {
+			continue
+		}
 		if l := j.leftover(); l != nil {
 			m.remember(l)
 		}
@@ -229,6 +263,12 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 	ctx, cancel := context.WithCancelCause(context.Background())
 	j := &job{run: run, rest: r, place: m.place(term), to: to, t: Transfer{ID: newID(), Term: term, Name: clean(name), To: clean(to), Up: up, State: "waiting"}, ctx: ctx, cancel: cancel}
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		cancel(errCancelled)
+		return errors.New("file transfer manager is closing")
+	}
+	m.workers.Add(1)
 	old, dropped := 0, []*job(nil)
 	for _, x := range m.jobs {
 		if x.t.Term == term && ended(x.t.State) {
@@ -238,6 +278,7 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 	m.jobs = slices.DeleteFunc(m.jobs, func(x *job) bool {
 		if x.t.Term == term && ended(x.t.State) && old >= keptPerTerm {
 			old--
+			x.saved = false
 			dropped = append(dropped, x)
 			return true
 		}
@@ -247,13 +288,17 @@ func (m *Manager) begin(how, term, name, to string, up bool, r *rest, c *sftp.Cl
 	before, after := m.turn(term)
 	m.mu.Unlock()
 	m.forget(dropped)
+	m.persistResumes()
 	kind := how + "-download"
 	if up {
 		kind = how + "-upload"
 	}
 	m.audit(kind, name+" -> "+to)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, before, after, c)
+	go func() {
+		defer m.workers.Done()
+		m.work(j, before, after, c)
+	}()
 	return nil
 }
 
@@ -324,6 +369,7 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 	if !keep {
 		m.forget([]*job{j})
 	}
+	m.persistResumes()
 	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
 		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
 		defer stop()
@@ -338,19 +384,29 @@ func (m *Manager) Resume(term, id string) error {
 		return err
 	}
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return errors.New("file transfer manager is closing")
+	}
 	i := slices.IndexFunc(m.jobs, func(j *job) bool { return j.t.ID == id && j.t.Term == term && j.t.Resume })
 	if i < 0 {
 		m.mu.Unlock()
 		return errors.New("this transfer cannot go on; start it again")
 	}
 	j := m.jobs[i]
+	m.workers.Add(1)
+	j.saved = false
 	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	j.t.State, j.t.Error, j.t.Resume = "waiting", "", false
 	before, after := m.turn(term)
 	m.mu.Unlock()
 	m.audit("sftp-resumed", j.t.Name+" -> "+j.t.To)
 	m.update(j, true, func(*Transfer) {})
-	go m.work(j, before, after, ch.c)
+	m.persistResumes()
+	go func() {
+		defer m.workers.Done()
+		m.work(j, before, after, ch.c)
+	}()
 	return nil
 }
 
@@ -406,26 +462,31 @@ func (m *Manager) Download(term, dir string, names []string, to string) error {
 			}
 			r.listed = true
 		}
-		for ; r.at < len(r.list); r.at++ {
-			x := &r.list[r.at]
-			err := j.ctx.Err()
-			if err == nil && x.dir {
-				if err := root.MkdirAll(x.to, 0o755); err != nil {
-					return here(err)
-				}
-				continue
-			}
-			if err == nil {
-				err = m.get(j, c, root, x)
-			}
-			if err != nil {
-				// The names stay taken as long as it can go on: see forget.
-				return fmt.Errorf("%s: %w", path.Base(x.from), plain(err))
-			}
-			m.update(j, false, func(t *Transfer) { t.Files++ })
-		}
-		return nil
+		return m.fetch(j, c, root)
 	})
+}
+
+func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
+	r := j.rest
+	for ; r.at < len(r.list); r.at++ {
+		x := &r.list[r.at]
+		err := j.ctx.Err()
+		if err == nil && x.dir {
+			if err := root.MkdirAll(x.to, 0o755); err != nil {
+				return here(err)
+			}
+			continue
+		}
+		if err == nil {
+			err = m.get(j, c, root, x)
+		}
+		if err != nil {
+			// The names stay taken as long as it can go on: see forget.
+			return fmt.Errorf("%s: %w", path.Base(x.from), plain(err))
+		}
+		m.update(j, false, func(t *Transfer) { t.Files++ })
+	}
+	return nil
 }
 
 // list finds what to fetch, and takes the names on this computer.
@@ -531,16 +592,25 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	at, how := "", 0
 	if r.half != "" {
 		i, err := root.Lstat(r.half)
-		if err == nil && i.Mode().IsRegular() && i.Size() == r.got && src.i.Size() == x.size && src.i.ModTime().Equal(x.time) {
+		same := err == nil && i.Mode().IsRegular() && i.Size() == r.got && src.i.Size() == x.size && src.i.ModTime().Equal(x.time)
+		if same {
+			var partial *os.File
+			partial, err = root.Open(r.half)
+			if err != nil {
+				same = false
+			} else {
+				same = equalSamples(src.f, partial, r.got)
+				_ = partial.Close()
+			}
+		}
+		if same {
 			at, how = r.half, os.O_WRONLY|os.O_APPEND
 			if _, err := src.f.Seek(r.got, io.SeekStart); err != nil {
 				return err
 			}
 		} else {
-			// One of them has changed. The whole file is fetched.
-			if err == nil && i.Mode().IsRegular() {
-				_ = root.Remove(r.half)
-			}
+			// One of them changed. Keep the unverified part for the user and
+			// fetch the source from the beginning under a fresh safe name.
 			m.update(j, false, func(t *Transfer) { t.Done -= r.got; t.Total += src.i.Size() - x.size })
 			r.half, r.got = "", 0
 			x.size, x.time = src.i.Size(), src.i.ModTime()
