@@ -110,7 +110,8 @@ func PublicAgentKey(ctx context.Context, reference string) (AgentKey, error) {
 	return AgentKey{}, errors.New("the selected key is no longer available in the SSH agent")
 }
 
-// AgentKeys lists what the agent called socket has.
+// AgentKeys lists the public keys available from the named agent.
+func AgentKeys(ctx context.Context, socket string) ([]AgentKey, error) {
 	if socket != "system" && socket != "1password" {
 		return nil, errors.New("no agent available")
 	}
