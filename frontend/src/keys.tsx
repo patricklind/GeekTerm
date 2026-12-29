@@ -112,7 +112,6 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
           <button type="button" onClick={() => go({ k: "agent", key: x })}>{t("Add to agent…")}</button>
           <button type="button" onClick={() => go({ k: "convert", key: x })}>{x.putty ? t("Convert…") : t("Save a copy…")}</button>
         </div></li>)}</ul>
-      {targetError && <p className="note">{targetError}</p>}
       {agentKeys !== null && <section className="agent-keys"><h3>{t("SSH agent keys")}</h3>
         {agentKeys.length ? <ul className="list keys">{agentKeys.map((x) => <li key={x.key}>
           <span><b>{x.comment || t("SSH agent key")}</b><small>{x.type} · {x.source}</small><small className="mono">{x.fingerprint}</small></span>
