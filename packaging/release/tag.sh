@@ -8,7 +8,16 @@ if ! printf '%s\n' "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?'; then
 	exit 1
 fi
 if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
-	echo "$v has been released; nothing to do"
+	if [ "${DRY_RUN:-}" ]; then
+		echo "$v already has a tag; nothing to do"
+		exit 0
+	fi
+	if gh release view "v$v" >/dev/null 2>&1; then
+		echo "$v has already been published; nothing to do"
+		exit 0
+	fi
+	# A previous dispatch may have selected a same-named branch instead of the tag.
+	gh workflow run build.yml --ref main -f "release_tag=v$v"
 	exit 0
 fi
 if [ -z "$(awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md | tr -d '[:space:]')" ]; then
