@@ -363,9 +363,9 @@ func client(host, pin string) *http.Client {
 			TLSHandshakeTimeout: 15 * time.Second,
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS12,
-				// Checked below instead, in the same way, so that the user can
-				// see and accept one that only this server has.
-				InsecureSkipVerify: true,
+				// Use Go's normal verifier unless the user has accepted a certificate pin.
+				// trusted() still checks validity and the host name for pinned certificates.
+				InsecureSkipVerify: pin != "",
 				VerifyConnection:   func(s tls.ConnectionState) error { return trusted(s, host, pin) },
 			},
 		},
@@ -379,9 +379,6 @@ func trusted(s tls.ConnectionState, host, pin string) error {
 	leaf := s.PeerCertificates[0]
 	sum := sha256.Sum256(leaf.Raw)
 	have := fmt.Sprintf("SHA256:%X", sum)
-	if pin != "" && pin == have {
-		return nil
-	}
 	more := x509.NewCertPool()
 	for _, c := range s.PeerCertificates[1:] {
 		more.AddCert(c)
@@ -393,12 +390,27 @@ func trusted(s tls.ConnectionState, host, pin string) error {
 	if name == "" {
 		return errors.New("the server has no certificate")
 	}
-	_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Intermediates: more, Roots: roots})
+	verify := func(pool *x509.CertPool) error {
+		_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Intermediates: more, Roots: pool})
+		return err
+	}
+	err := verify(roots)
 	good := err == nil
-	switch {
-	case good && pin == "":
+	if pin != "" && pin == have {
+		if good {
+			return nil
+		}
+		// A user-accepted, self-signed certificate can be its own trust anchor.
+		pinned := x509.NewCertPool()
+		pinned.AddCert(leaf)
+		if verify(pinned) == nil {
+			return nil
+		}
+	}
+	if good && pin == "" {
 		return nil
-	case good: // the user accepted another one, and is told
+	}
+	if good { // the user accepted another one, and is told
 		err = errors.New("this computer trusts the new certificate")
 	}
 	return &Certificate{Fingerprint: have, Subject: clean(leaf.Subject.String()), Issuer: clean(leaf.Issuer.String()), Until: leaf.NotAfter.Unix(), Reason: clean(err.Error()), Changed: pin != "", Trusted: good}
