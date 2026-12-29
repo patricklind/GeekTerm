@@ -2,7 +2,7 @@
 const da: Record<string, string> = {
   "From {profile}": "Fra {profile}",
   "The SSH session could not be inspected. Reconnect it and reopen SSH keys.": "SSH-sessionen kunne ikke kontrolleres. Forbind igen, og åbn SSH-nøgler på ny.",
-  "The connected server changed; reopen SSH keys to confirm the destination again": "Den forbundne server er ændret. Åbn SSH-nøgler igen for at bekræfte destinationen på ny.",
+  "the connected server changed; reopen SSH keys to confirm the destination again": "Den forbundne server er ændret. Åbn SSH-nøgler igen for at bekræfte destinationen på ny.",
   "Connected as": "Forbundet som", "Checking the connected server…": "Kontrollerer den forbundne server…",
   "Connect a terminal with SSH before putting a key on a server.": "Forbind en terminal med SSH, før du lægger en nøgle på en server.",
   "Put {name} ({fingerprint}) on server": "Læg {name} ({fingerprint}) på serveren",
