@@ -48,7 +48,7 @@ export interface InventoryPreview {
   changed: { session: string; name: string; host: string; newName: string; newHost: string }[];
   gone: { name: string; reason: string }[]; skipped: { name: string; reason: string }[];
 }
-export interface AgentKey { key: string; fingerprint: string; type: string; comment: string }
+export interface AgentKey { key: string; fingerprint: string; type: string; comment: string; public: string }
 export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
