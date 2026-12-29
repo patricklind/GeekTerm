@@ -48,6 +48,50 @@ func TestCommonWordsAloneAreNotFaultMatches(t *testing.T) {
 	}
 }
 
+func TestMatchCLIRecognizesSpecificInterfaceAndCounterPatterns(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		line string
+		id   string
+	}{
+		{"Gi1/0/1 is err-disabled, line protocol is down", "GT-CLI-INTERFACE-ERRDISABLED"},
+		{"Physical interface: ge-0/0/0, Enabled, Physical link is Down", "GT-CLI-INTERFACE-DOWN"},
+		{"2: enp0s31f6: <BROADCAST,MULTICAST> mtu 1500 state DOWN mode DEFAULT", "GT-CLI-INTERFACE-DOWN"},
+		{"0 CRC, 3 input errors, 0 output errors", "GT-CLI-INTERFACE-COUNTER"},
+		{"RX errors: 0 dropped: 4", "GT-CLI-INTERFACE-COUNTER"},
+	}
+	for _, test := range cases {
+		t.Run(test.id+"/"+test.line, func(t *testing.T) {
+			for _, got := range m.MatchCLI(test.line) {
+				if got.ID == test.id {
+					if got.Vendor != "Generic CLI" || got.SourceURL != "" {
+						t.Fatalf("generic match claims a vendor source: %+v", got)
+					}
+					return
+				}
+			}
+			t.Fatalf("did not find %s in %+v", test.id, m.MatchCLI(test.line))
+		})
+	}
+}
+
+func TestMatchCLIDoesNotReportHealthyOrZeroCounters(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Gi1/0/1 is up, line protocol is up", "0 CRC, 0 input errors, 0 output errors", "RX errors: 0 dropped: 0"} {
+		for _, got := range m.MatchCLI(line) {
+			if strings.HasPrefix(got.ID, "GT-CLI-") {
+				t.Errorf("%q produced generic finding %+v", line, got)
+			}
+		}
+	}
+}
+
 func TestRedactsEvidenceAndMatchesStructuredLog(t *testing.T) {
 	m, err := New()
 	if err != nil {

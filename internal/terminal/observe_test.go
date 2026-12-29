@@ -19,6 +19,14 @@ func TestOutputObserverHandlesChunksAndTerminalControls(t *testing.T) {
 	}
 }
 
+func TestOutputObserverBackspaceRemovesWholeUTF8Characters(t *testing.T) {
+	o := newOutputObserver(func(string) {})
+	lines := o.accept([]byte("føx\b😀z\b\r"))
+	if want := []string{"fø😀"}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("got %#v, want %#v", lines, want)
+	}
+}
+
 func TestOutputObserverPauseClearAndDisableDiscardPartialLines(t *testing.T) {
 	var got []string
 	o := newOutputObserver(func(line string) { got = append(got, line) })

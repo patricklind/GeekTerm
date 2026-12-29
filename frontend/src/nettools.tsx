@@ -88,7 +88,7 @@ function DiagnosePanel({ term, title, deviceKind }: { term: string; title: strin
     <p className="note">{t("The checks run on this computer. They do not connect to a device or send terminal text anywhere.")}</p>
     <section className="cli-analysis" aria-label={t("Live CLI analysis")}>
       <h3>{t("Live CLI analysis")}</h3>
-      <p className="note">{t("Signature corpus v1.1 · active CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89")}</p>
+      <p className="note">{t("CLI checks use 109 licensed parser signatures plus local generic interface and counter patterns · CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89")}</p>
       {!term ? <p className="note" role="status">{t("Connect a terminal to enable incoming CLI pattern recognition.")}</p> : <>
         <p className="note">{t("Terminal: {name}. Only incoming text is checked. No commands are sent; analysis stores no transcript.", { name: title })}</p>
         <p className="note">{t("Existing session logging remains separate and follows its current setting.")}</p>

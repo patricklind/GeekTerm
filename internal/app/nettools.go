@@ -110,7 +110,7 @@ func (s *NetService) CLIAnalysis(term, action string) error {
 	recent := map[string]time.Time{}
 	return s.c.Engine.SetCLIAnalysis(term, action, func(line string) {
 		// This map belongs to one enable call and is discarded on disable.
-		for _, match := range s.matcher.Match(line) {
+		for _, match := range s.matcher.MatchCLI(line) {
 			now := time.Now()
 			recentMu.Lock()
 			last := recent[match.ID]

@@ -95,6 +95,68 @@ func (m *Matcher) Match(line string) []Signature {
 	return out
 }
 
+// MatchCLI checks licensed parser templates and a small set of generic,
+// locally defined interface and counter patterns. Generic patterns are
+// deliberately vendor-neutral and never validate commands for a device.
+func (m *Matcher) MatchCLI(line string) []Signature {
+	out := m.Match(line)
+	clean := redact(line)
+	for _, rule := range localRules {
+		if !rule.pattern.MatchString(clean) {
+			continue
+		}
+		if rule.counter && !hasPositiveCounter(clean) {
+			continue
+		}
+		out = append(out, rule.signature)
+		break
+	}
+	return out
+}
+
+type localRule struct {
+	pattern   *regexp.Regexp
+	counter   bool
+	signature Signature
+}
+
+var localRules = []localRule{
+	localPattern("GT-CLI-INTERFACE-ERRDISABLED", `(?i)^\S+\s+is\s+err-disabled\b|^\S+\s+err-disabled\b`, "Interface / physical link", "Interface is error-disabled", "The interface has been placed in an error-disabled state.", "A protection feature or a physical or configuration problem may have disabled the interface.", "Check the device log and identify the reported err-disable cause before changing the interface."),
+	localPattern("GT-CLI-INTERFACE-ADMIN-DOWN", `(?i)^\S+\s+is\s+administratively down\b|^Physical interface:\s*\S+,\s*Disabled,\s*Physical link is\s+Down\b`, "Interface / physical link", "Interface is administratively down", "The interface is administratively disabled.", "It may be intentionally disabled by configuration or maintenance.", "Confirm whether this interface is intentionally shut down."),
+	localPattern("GT-CLI-INTERFACE-DOWN", `(?i)^\S+\s+is\s+down,\s*line protocol is\s+down\b|^Physical interface:\s*\S+,\s*Enabled,\s*Physical link is\s+Down\b|^\d+:\s*[\w.-]+(?:@[\w.-]+)?:\s*<[^>]*>.*\bstate\s+(?:DOWN|LOWERLAYERDOWN)\b`, "Interface / physical link", "Interface is down", "The captured interface output reports a down physical or protocol state.", "The peer, cable, optic, interface configuration or remote port may be involved.", "Check the peer, cable or optic, and the interface configuration."),
+	localPattern("GT-CLI-INTERFACE-COUNTER", `(?i)\b[\d,]+\s+(?:input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b|\b(?:rx|tx)\s+(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*[\d,]+|\b(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*[\d,]+`, "Interface / physical link", "Interface has errors or dropped traffic", "The captured interface output contains a non-zero error or drop counter.", "The link, optic, peer or interface settings may contribute; a single counter snapshot does not show whether the value is increasing.", "Compare the counters over time and inspect the link, optic, peer and interface settings."),
+}
+
+func localPattern(id, pattern, faultType, messageID, meaning, causes, next string) localRule {
+	return localRule{
+		pattern: regexp.MustCompile(pattern),
+		counter: id == "GT-CLI-INTERFACE-COUNTER",
+		signature: Signature{
+			ID: id, Vendor: "Generic CLI", Platform: "Unverified", Subsystem: "Interface", MessageID: messageID,
+			EventClass: "fault_or_warning", FaultType: faultType, Meaning: meaning, SafeNextCheck: next,
+			PossibleCauses: causes, Confidence: "Generic local pattern; platform and release are unverified",
+			SourceTitle: "GeekTerm local CLI pattern",
+		},
+	}
+}
+
+var positiveCounter = regexp.MustCompile(`(?i)\b([\d,]+)\s+(?:input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b|\b(?:rx|tx)\s+(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*([\d,]+)|\b(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*([\d,]+)`)
+
+func hasPositiveCounter(line string) bool {
+	for _, match := range positiveCounter.FindAllStringSubmatch(line, -1) {
+		for _, value := range match[1:] {
+			if value == "" {
+				continue
+			}
+			value = strings.ReplaceAll(value, ",", "")
+			if value != "0" && strings.TrimLeft(value, "0") != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var (
 	secretValue    = regexp.MustCompile(`(?i)\b(password|passphrase|token|secret|community|string|authorization|api[-_ ]?key)\s*[:=]\s*[^\s,;]+`)
 	authorization  = regexp.MustCompile(`(?i)\bauthorization\s*[:=]\s*(?:bearer|basic)\s+[^\s,;]+`)

@@ -39,7 +39,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [x] Variable-length IPv4 and IPv6 subnet plans from requested host counts
 - [ ] 💻 Expand NOC Diagnose with case-linked built-in checks, a sanitized editable incident report, and more verified real-device output fixtures
-- [ ] 🔒 Review the supplied catalogue provenance and project-license fit before publishing a release that bundles it
+- [x] 🔒 Review and document the supplied catalogue provenance and license scope; user confirmed the scenarios are original GeekTerm text
 - [ ] 👤 Fetch the real list of makers of MAC addresses once from GeekTerm. It was only tried with small lists made for the tests
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
 - [x] 💻 Send a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`; test against real equipment remains

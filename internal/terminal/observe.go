@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const maxObservedLine = 4096
@@ -87,7 +88,8 @@ func (o *OutputObserver) accept(chunk []byte) []string {
 			if o.line.Len() > 0 {
 				s := o.line.String()
 				o.line.Reset()
-				o.line.WriteString(s[:len(s)-1])
+				_, size := utf8.DecodeLastRuneInString(s)
+				o.line.WriteString(s[:len(s)-size])
 			}
 			continue
 		}
