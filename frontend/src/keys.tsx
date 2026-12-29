@@ -61,7 +61,6 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
   );
   if (step) {
     const x = step.key;
-    const old = x.encrypted && <Row label={step.k === "convert" ? t("Passphrase now") : t("Passphrase")}><input data-first="" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></Row>;
     if (step.k === "install") return (
       <Modal key="install" title={t("Put the key on {name}?", { name: to!.title })} submit={t("Put on the server")} onClose={() => go(null)}
         onSubmit={async () => { const added = await api.installKey(x.id, to!.term); finish(added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title })); }}>
@@ -69,6 +68,7 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
         <p className="mono finger">{x.type} {x.fingerprint}<br />{x.label}</p>
       </Modal>
     );
+    const old = x.encrypted && <Row label={step.k === "convert" ? t("Passphrase now") : t("Passphrase")}><input data-first="" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></Row>;
     if (step.k === "agent") return (
       <Modal key="agent" title={t("Add {name} to the SSH agent", { name: fileName(x.path) })} submit={t("Add")} disabled={x.encrypted && !pass} onClose={() => go(null)} onSubmit={async () => { await api.keyToAgent(x.id, pass, hours); finish(t("{name} is in the SSH agent.", { name: fileName(x.path) })); }}>
         <p className="note">{t("Programs of yours can then use the key without its passphrase.")}</p>
