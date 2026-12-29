@@ -236,10 +236,18 @@ export function parseQuick(s: string): Quick | null {
   const at = s.lastIndexOf("@");
   const user = at >= 0 ? s.slice(0, at) : "";
   const rest = s.slice(at + 1);
-  const m = /^\[([^\]]+)\](?::(\d+))?$/.exec(rest) ?? /^([^:\s]+)(?::(\d+))?$/.exec(rest) ?? (/^[0-9a-fA-F:.%\w]+$/.test(rest) && rest.split(":").length > 2 ? [rest, rest] : null);
-  if (!m || !m[1]) return null;
-  const port = m[2] ? Number(m[2]) : 0;
-  return port > 65535 || (m[2] && port < 1) ? null : { user, host: m[1], port };
+  let target: URL;
+  try {
+    const address = rest.startsWith("[") || rest.split(":").length <= 2 ? rest : `[${rest}]`;
+    target = new URL(`ssh://${address}`);
+  } catch {
+    return null;
+  }
+  if (target.username || target.password || target.pathname !== "/" || target.search || target.hash) return null;
+  const host = target.hostname.replace(/^\[|\]$/g, "");
+  if (!host) return null;
+  const port = target.port ? Number(target.port) : 0;
+  return target.port && port < 1 ? null : { user, host, port };
 }
 
 // ---- paste ----
