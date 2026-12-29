@@ -47,7 +47,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
         run: |
-          printf '%s\\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z0-9.]+)?$'
+          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$'
           test "$DISPATCH_REF" = "$RELEASE_TAG-release.$SOURCE_RUN_ID"
           test "$SOURCE_RUN_ID" -gt 0
           tag_sha=$(git rev-parse "$RELEASE_TAG^{commit}")
