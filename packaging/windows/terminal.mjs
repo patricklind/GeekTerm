@@ -105,16 +105,16 @@ try {
   await until("the local terminal button", 20, () => page(() => [...document.querySelectorAll("button")].some((item) => item.textContent.trim() === "Local terminal")));
   await page(() => [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Local terminal")?.click());
   await until("the terminal input", 30, () => page(() => {
-    const input = document.querySelector(".xterm-helper-textarea");
+    const input = document.querySelector(".xt .xterm-helper-textarea");
     if (!input) return false;
     input.focus();
-    return document.querySelector(".xterm-rows") !== null;
+    return true;
   }));
 
   const marker = "geektermkeyboardcheck";
   await typeLine("echo " + marker);
   const screen = await until("the typed command and shell output", 30, async () => {
-    const value = await page(() => [...document.querySelectorAll(".xterm-rows")].map((row) => row.innerText).join("\n"));
+    const value = await page(() => [...document.querySelectorAll(".xt .xterm-rows")].map((row) => row.innerText).join("\n"));
     return value.includes(marker) ? value : "";
   });
   if (!screen.includes("echo " + marker) || screen.split(marker).length < 3) throw new Error("the command and its output were not both visible on the terminal screen");
