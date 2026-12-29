@@ -87,6 +87,7 @@ async function typeLine(text) {
 }
 
 const child = spawn(exe, [], { cwd: at, stdio: "ignore", env: { ...process.env, GEEKTERM_DATA_DIR: home } });
+const childExit = new Promise((resolve) => child.once("exit", resolve));
 let failed = false;
 try {
   await until("the WebView2 page", 60, async () => {
@@ -154,7 +155,16 @@ try {
 } finally {
   ws?.close();
   try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  await Promise.race([childExit, sleep(5000)]);
   if (failed) say("test data left at", at);
-  else fs.rmSync(at, { recursive: true, force: true });
+  else {
+    for (let i = 0; i < 10; i++) {
+      try { fs.rmSync(at, { recursive: true, force: true }); break; }
+      catch (error) {
+        if (i === 9) say("could not remove temporary test data", at, error.message);
+        else await sleep(250);
+      }
+    }
+  }
 }
 if (failed) process.exitCode = 1;
