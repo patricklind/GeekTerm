@@ -50,7 +50,7 @@ func TestKeyService(t *testing.T) {
 			t.Error("read a file by its path", id)
 		}
 	}
-	if _, err := s.Install(context.Background(), made.ID, "none"); err == nil || !strings.Contains(err.Error(), "not connected") {
+	if _, err := s.Install(context.Background(), made.ID, "none", KeyTarget{}); err == nil || !strings.Contains(err.Error(), "not connected") {
 		t.Error(err)
 	}
 	if runtime.GOOS != "windows" {
