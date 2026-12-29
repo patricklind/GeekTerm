@@ -102,6 +102,15 @@ try {
     button?.click();
   });
   await until("the welcome screen to close", 20, () => page(() => !document.querySelector("dialog.welcome")?.open));
+  // Keep the terminal on xterm.js's DOM renderer so the test can inspect the
+  // actual rows drawn on screen; the WebGL renderer paints them into a canvas.
+  await page(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      if (kind === "webgl" || kind === "webgl2" || kind === "experimental-webgl") return null;
+      return getContext.call(this, kind, ...args);
+    };
+  });
   await until("the local terminal button", 20, () => page(() => [...document.querySelectorAll("button")].some((item) => item.textContent.trim() === "Local terminal")));
   await page(() => [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Local terminal")?.click());
   await until("the terminal input", 30, () => page(() => {
