@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { columnsOf, Modes, screenOf } from "./screen";
+import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
 
 const make = (cols = 20, rows = 6) => { const x = new Terminal({ cols, rows, scrollback: 5000, allowProposedApi: true }); return { x, m: new Modes(x) }; };
 type Made = ReturnType<typeof make>;
@@ -17,6 +17,12 @@ const same = async (s: string, cols?: number, rows?: number) => {
   expect(look(b)).toEqual(look(a));
   return [a, b] as const;
 };
+
+test("a fixed-width terminal follows a cursor moved by remote output", () => {
+  expect(cursorScrollLeft(0, 320, 8, 50)).toBe(128);
+  expect(cursorScrollLeft(128, 320, 8, 5)).toBe(8);
+  expect(cursorScrollLeft(128, 320, 8, 20)).toBe(128);
+});
 
 test("plain text, history and the cursor", async () => {
   await same("");
