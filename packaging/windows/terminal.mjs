@@ -138,7 +138,7 @@ try {
   for (let i = 0; i < 3; i++) await key("ArrowDown", "ArrowDown", 40);
   const selected = await page(() => document.querySelector('[role="option"][aria-selected="true"] span')?.textContent);
   if (selected !== "Find") throw new Error("ArrowDown did not select Find in the command palette: " + selected);
-  await key("Enter", "Enter", 13);
+  await key("Enter", "Enter", 13, "\r");
   await until("the terminal find field", 20, () => page(() => document.querySelector(".find input") !== null));
   await page(() => document.querySelector(".find input")?.focus());
   await typeLine(marker);
