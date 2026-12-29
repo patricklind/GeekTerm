@@ -128,7 +128,7 @@ try {
   await typeLine("echo " + marker);
   const screen = await until("the typed command and shell output", 30, async () => {
     const value = await page(() => [...document.querySelectorAll(".xt .xterm-rows")].map((row) => row.innerText).join("\n"));
-    return value.includes(marker) ? value : "";
+    return value.includes("echo " + marker) && value.split(marker).length >= 3 ? value : "";
   });
   if (!screen.includes("echo " + marker) || screen.split(marker).length < 3) throw new Error("the command and its output were not both visible on the terminal screen");
   say("Local terminal rendered the typed command and its output.");
