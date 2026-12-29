@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish
+        required: true
+        type: string
+      source_run_id:
+        description: Successful main Build run that produced the release artifacts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.release_tag == github.ref_name
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      id-token: write
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify the source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          printf '%s\\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z0-9.]+)?$'
+          tag_sha=$(git rev-parse "$RELEASE_TAG^{commit}")
+          git fetch --no-tags origin main
+          source_run=
+          for attempt in $(seq 1 36); do
+            source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
+            status=$(printf '%s' "$source_run" | jq -r .status)
+            if [ "$status" = completed ]; then break; fi
+            sleep 5
+          done
+          test "$(printf '%s' "$source_run" | jq -r .status)" = completed
+          test "$(printf '%s' "$source_run" | jq -r .conclusion)" = success
+          test "$(printf '%s' "$source_run" | jq -r .path)" = .github/workflows/build.yml
+          test "$(printf '%s' "$source_run" | jq -r .event)" = push
+          test "$(printf '%s' "$source_run" | jq -r .head_branch)" = main
+          source_sha=$(printf '%s' "$source_run" | jq -r .head_sha)
+          git fetch --no-tags origin "$source_sha"
+          git merge-base --is-ancestor "$tag_sha" "$source_sha"
+          if ! git diff --quiet "$tag_sha" "$source_sha" -- . ':!.github/workflows' ':!packaging/release/tag.sh' ':!VERSION.md' ':!docs/RELEASING.md'; then
+            echo "release source changed after the tag" >&2
+            exit 1
+          fi
+          version=${RELEASE_TAG#v}
+          test "$version" = "$(sed -n 's/^const Version = "\\(.*\\)"/\\1/p' internal/app/services.go)"
+          grep -q "^## $version" CHANGELOG.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: GeekTerm-macos
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+          path: out/GeekTerm-macos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: GeekTerm-windows
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+          path: out/GeekTerm-windows
+      - name: Files and notes
+        env: { RELEASE_TAG: "${{ inputs.release_tag }}" }
+        run: |
+          mkdir files
+          mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe out/GeekTerm-windows/*.msi files/
+          version=${RELEASE_TAG#v}
+          for arch in amd64 arm64; do mv "out/GeekTerm-windows/windows/$arch/GeekTerm.exe" "files/GeekTerm-$version-windows-$arch.exe"; done
+          awk -v v="$version" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          sh packaging/release/notes.sh "$version" files > page.md
+      - name: Sign for updates
+        if: ${{ !contains(inputs.release_tag, '-') }}
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: go run ./packaging/release sign "${RELEASE_TAG#v}" files notes.md
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: files/*
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version=${RELEASE_TAG#v}
+          (cd files && sha256sum -- * > SHA256SUMS)
+          case $version in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$RELEASE_TAG" --verify-tag $pre --title "GeekTerm $version" --notes-file page.md files/*
