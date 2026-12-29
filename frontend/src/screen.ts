@@ -5,6 +5,14 @@ import type { IBuffer, IBufferCell, IBufferLine, Terminal } from "@xterm/xterm";
 
 const CSI = "\x1b[";
 
+/** Keeps a fixed-width terminal cursor visible after local or remote output. */
+export function cursorScrollLeft(left: number, viewport: number, cell: number, column: number): number {
+  const x = column * cell;
+  if (x < left) return Math.max(0, x - 4 * cell);
+  if (x + 2 * cell > left + viewport) return x + 6 * cell - viewport;
+  return left;
+}
+
 /** What xterm.js does not tell, noted as it goes by. */
 export class Modes {
   private on = new Set<number>();

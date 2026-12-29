@@ -2,7 +2,7 @@ import { Events } from "@wailsio/runtime";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Folder, type Item, type Tree } from "./api";
 import { t } from "./i18n";
-import { findRow, flatten, rowKey, type Cursor, type Row, type Status } from "./logic";
+import { findRow, flatten, rowKey, treePositions, type Cursor, type Row, type Status } from "./logic";
 import { carry, useAim, useOverKey } from "./snap";
 import { Icon, keep, kept, statusText, type MenuAt } from "./ui";
 
@@ -74,6 +74,8 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
   const rows: Row[] = useMemo(() => hits
     ? hits.map((h, index) => ({ kind: "session", key: `$hits:${h.id}`, list: "$hits", index, depth: 0 }))
     : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits]);
+
+  const positions = useMemo(() => treePositions(rows), [rows]);
 
   const item = useCallback((r: Row): Item | undefined => {
     if (r.kind !== "session") return;
@@ -235,10 +237,10 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
         <div style={{ height: rows.length * H }} className="rows">
           {rows.slice(first, last).map((r, k) => {
             const i = first + k, it = item(r), sel = it && picked.has(it.id), to = target(r);
-            const depth = r.kind === "section" ? 0 : r.depth;
+            const position = positions[i];
             return (
-              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={depth + 1} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
-                className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + depth * 14 }}
+              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
+                className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + (position.level - 1) * 14 }}
                 title={it ? `${[it.name, it.host].filter(Boolean).join(" · ")}\n${on.has(it.id) ? `${says[on.get(it.id)!]}\n` : ""}${t("Double-click or press Enter to connect")}` : undefined}
                 data-folder={to ?? undefined} onPointerDown={(e) => { if (r.kind === "folder") carry(e, { k: "folder", folder: r.folder }, r.folder.name); else if (it) { const all = chosen(it); carry(e, { k: "items", items: all }, all.length === 1 ? it.name : t("{n} sessions", { n: all.length })); } }}
                 onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => { e.preventDefault(); menu(e, r, i); }}>

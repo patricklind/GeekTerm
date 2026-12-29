@@ -27,7 +27,6 @@
 - Windows Credential Manager holds at most 2,560 bytes per entry; GeekTerm refuses a longer value before calling it. Other operating systems apply their own keychain limits.
 - A file that is replaced over SFTP is written beside the old one first, which needs room for both. The new one does not take over access lists, extra attributes or other hard links. Through a symbolic link, for a file of another owner, in a folder that may not be written, or on a server without `posix-rename@openssh.com`, it is written straight into the file, so an interrupted upload leaves it incomplete until it goes on. SCP always does that.
 - If an SFTP upload loses its connection and never goes on, its unfinished file is removed when you clear the transfer, when GeekTerm quits, or the next time the file panel is opened in the same session with the same user and server. It stays if GeekTerm is killed, if the session is never used again, or if GeekTerm cannot see that the file is still its own part: the file on your computer has been changed, moved or deleted, or the one on the server is another one now. Folders that the upload made stay too, as they do when it is cancelled. The files are named `.geekterm-…` when they were to replace another.
-- In a terminal with a fixed width wider than its pane, only typing makes it follow the cursor sideways.
 - An interrupted SFTP download can resume after a normal quit and restart. A forced kill may lose the saved resume record, leaving its `.part` file behind. Uploads, SCP and transfers through the terminal start over after restart. Empty files and folders reserve names while a download is in progress.
 - Before resuming a download, GeekTerm checks remote size and modification time and compares 32 samples of the partial local file with saved proof. A change between samples may go unnoticed, so compare a checksum after moving firmware. The proof does not include every byte of a large partial file.
 - The lock hides windows and refuses typing. It encrypts nothing, and whoever can use your account on the computer can remove it with `--forget-lock`. Dialogs of the operating system that were open before, such as the one for choosing a file, are not hidden. The time without use is checked every two seconds, so the windows can be seen for a moment when the computer wakes up.
@@ -51,7 +50,6 @@
 - TFTP has no login and no encryption. Anyone who can reach the computer from the allowed networks can read the files while the server runs. On Windows, a computer with several addresses may answer from another one than the equipment asked, and then the equipment gets nothing. If GeekTerm is stopped by force during an upload, an empty file and one that ends in `.part` stay and must be deleted.
 - On Linux an ordinary user cannot use port 69. The TFTP server has not been tried on Windows, whose firewall asks the first time.
 - Dropping files on the panel has been tried with a simulated core only, not from Finder or Explorer.
-- A folder's user name is shown as inherited even when the login profile's user name is the one used.
 - A paste that waits for the prompt drops the rest if none comes within 30 seconds; it says so in the terminal.
 - Anti-idle can miss an unusual password prompt, and then sends its text there.
 - Text before each log line is also put before lines that a full-screen program redraws.
@@ -85,7 +83,7 @@
 - The question before a risky command covers common commands only.
 - There are no messages in the notification centre. macOS refuses them from a program that Apple has not signed for, so the icon shows a number instead.
 - The number on the icon does not come while GeekTerm is the program in front, also when the computer is locked.
-- Screen readers are not told how many rows the session list has.
+- The virtualized session tree now exposes logical row positions and sibling counts, but the packaged app has not yet been checked with VoiceOver or Narrator.
 - SSH has no compression, GSSAPI, FIDO2 or smart card support.
 - Serial lines have not been tried with real hardware. The library has no flow control, so GeekTerm sets RTS/CTS and XON/XOFF itself, through the port that the library has opened; a new version of the library must be checked for that (a test does).
 - A character that the chosen character set does not have is sent as a question mark. That also counts for a password that is typed in the terminal. ISO 2022 and national replacement sets are missing.

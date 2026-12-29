@@ -12,7 +12,7 @@ import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
-import { columnsOf, Modes, screenOf } from "./screen";
+import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
 import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
@@ -108,7 +108,6 @@ export class Term {
   private own = ""; // colours of the session itself
   private columns = 0; // a fixed width, 0 follows the window
   private asked = 0; // the width the equipment has chosen
-  private typed = false; // the cursor is shown again when it answers
   private ackTimer = 0;
   private up = 0; // when the connection was made, 0 when there is none
   private tries = 0;
@@ -149,7 +148,7 @@ export class Term {
       this.asked = cols;
       if (this.opened && !this.arriving) this.fit();
     });
-    this.xterm.onData((d) => { this.typed = true; this.input(enc.encode(d), d); });
+    this.xterm.onData((d) => this.input(enc.encode(d), d));
     this.xterm.onBinary((d) => this.input(Uint8Array.from(d, (ch) => ch.charCodeAt(0)), d, RAW));
     this.xterm.onResize(({ cols, rows }) => this.control({ type: "resize", cols, rows }));
     this.xterm.onBell(() => {
@@ -253,13 +252,11 @@ export class Term {
     const rows = this.fitter.proposeDimensions()?.rows;
     if (rows && (rows !== this.xterm.rows || cols !== this.xterm.cols)) this.xterm.resize(cols, rows);
   }
-  /** Scrolls sideways to the cursor, after something was typed. */
+  /** Keeps the cursor visible in a fixed-width terminal. */
   private reveal() {
-    this.typed = false;
     if (!this.el.classList.contains("wide")) return;
-    const cell = (this.xterm.element!.offsetWidth - BAR) / this.xterm.cols, x = this.xterm.buffer.active.cursorX * cell;
-    if (x < this.el.scrollLeft) this.el.scrollLeft = Math.max(0, x - 4 * cell);
-    else if (x + 2 * cell > this.el.scrollLeft + this.el.clientWidth) this.el.scrollLeft = x + 6 * cell - this.el.clientWidth;
+    const cell = (this.xterm.element!.offsetWidth - BAR) / this.xterm.cols;
+    this.el.scrollLeft = cursorScrollLeft(this.el.scrollLeft, this.el.clientWidth, cell, this.xterm.buffer.active.cursorX);
   }
   focus() { this.xterm.focus(); }
 
@@ -284,10 +281,10 @@ export class Term {
       if (b[0] === DATA) {
         const data = b.subarray(1);
         if (!this.seen && this.prefs.activity) this.mark("output");
-        this.xterm.write(data, () => { this.heard = performance.now(); if (this.typed) this.reveal(); if (this.stream === st) this.ack(data.length); });
+        this.xterm.write(data, () => { this.heard = performance.now(); this.reveal(); if (this.stream === st) this.ack(data.length); });
         return;
       }
-      if (b[0] === SCREEN) return this.xterm.write(b.subarray(1));
+      if (b[0] === SCREEN) return this.xterm.write(b.subarray(1), () => this.reveal());
       const m = JSON.parse(dec.decode(b.subarray(1)));
       if (m.type.startsWith("move-")) return this.moving(st, m);
       if (m.type === "notice") this.note(terr(m.text));
@@ -387,6 +384,7 @@ export class Term {
       if (this.gone) return;
       this.arriving = false;
       this.fit();
+      this.reveal();
       if (this.stream !== st) return;
       if (!this.hollow) return this.control({ type: "resize", cols: this.xterm.cols, rows: this.xterm.rows });
       this.empty();

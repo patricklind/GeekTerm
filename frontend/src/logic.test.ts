@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, type Layout } from "./logic";
+import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -106,6 +106,32 @@ test("tree flattening", () => {
   expect(folderPaths(tree.folders)[1].path).toBe("a / b");
 });
 
+test("virtualized session tree positions count the full logical sibling groups", () => {
+  const item = (id: string) => ({ id, folderId: "", name: id, host: "", protocol: "ssh", favorite: false });
+  const tree: Tree = {
+    folders: [f("a", "", 2), f("b", "a", 0), f("c", "a", 0)],
+    rootCount: 600, favorites: [item("fav1"), item("fav2")], recent: [],
+  };
+  const rows = flatten(tree, new Set(["$fav", "$all", "a"]), { fav: "Favorites", recent: "Recent", all: "Sessions" });
+  const positions = treePositions(rows);
+  const at = (predicate: (r: (typeof rows)[number]) => boolean) => rows.findIndex(predicate);
+  const favorite = at((r) => r.kind === "session" && r.list === "$fav" && r.index === 1);
+  const rootFolder = at((r) => r.kind === "folder" && r.id === "a");
+  const childFolder = at((r) => r.kind === "folder" && r.id === "c");
+  const folderSession = at((r) => r.kind === "session" && r.list === "a" && r.index === 0);
+  const lastRootSession = at((r) => r.kind === "session" && r.list === "" && r.index === 599);
+  expect(positions[favorite]).toEqual({ level: 2, posinset: 2, setsize: 2 });
+  expect(positions[rootFolder]).toEqual({ level: 2, posinset: 1, setsize: 601 });
+  expect(positions[childFolder]).toEqual({ level: 3, posinset: 2, setsize: 4 });
+  expect(positions[folderSession]).toEqual({ level: 3, posinset: 3, setsize: 4 });
+  expect(positions[lastRootSession]).toEqual({ level: 2, posinset: 601, setsize: 601 });
+});
+
+test("credential profile user-name hints show the effective source", () => {
+  expect(credentialUsernameHint({ name: "Router", username: "netadmin", usernameRef: "" })).toEqual({ kind: "value", value: "netadmin" });
+  expect(credentialUsernameHint({ name: "Router", username: "", usernameRef: "vault://ops/user#name" })).toEqual({ kind: "profile", name: "Router" });
+  expect(credentialUsernameHint({ name: "Router", username: "", usernameRef: "" })).toBeUndefined();
+});
 test("the cursor stays on its session when the list changes", () => {
   const n = { fav: "F", recent: "R", all: "S" }, open = new Set(["$recent", "$all"]);
   const item = (id: string) => ({ id, folderId: "", name: id, host: "", protocol: "ssh", favorite: false });
