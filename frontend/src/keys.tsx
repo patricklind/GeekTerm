@@ -72,7 +72,7 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
     const x = step.key;
     if (step.k === "install") return (
       <Modal key="install" title={t("Put the key on {name}?", { name: to!.title })} submit={t("Put on the server")} onClose={() => go(null)}
-        onSubmit={async () => { const added = await api.installKey(x.id, to!.term); finish(added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title })); }}>
+        onSubmit={async () => { const added = await api.installKey(x.id, to!.term, target!); finish(added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title })); }}>
         <p>{t("Whoever has this key can then log in as the user the terminal is logged in as. Only the public key is sent. It is added to ~/.ssh/authorized_keys.")}</p>
         {target && <p><b>{t("Connected as")}</b><br /><span className="mono">{target.user}@{target.address}</span></p>}
         <p className="mono finger">{x.type} {x.fingerprint}<br />{x.label}</p>
