@@ -243,24 +243,46 @@ func (s *KeyService) AddToAgent(ctx context.Context, id, pass string, hours int)
 // Install puts the public key on the server that a terminal is connected to.
 // It returns false if the key was there already.
 func (s *KeyService) Install(ctx context.Context, id, term string) (bool, error) {
-	p, err := s.path(id)
-	if err != nil {
-		return false, err
-	}
-	x, err := keys.Look(p)
-	if err != nil {
-		return false, err
-	}
-	if x.Public == "" {
-		return false, errors.New("the public key is not known; open the key once and save a copy")
+	var line, fingerprint string
+	if strings.HasPrefix(id, "agent:") {
+		source, _, ok := strings.Cut(strings.TrimPrefix(id, "agent:"), ":")
+		if !ok || (source != "system" && source != "1password") {
+			return false, errors.New("not found")
+		}
+		list, err := s.InAgent(ctx, source)
+		if err != nil {
+			return false, err
+		}
+		for _, x := range list {
+			if x.Key == id {
+				line, fingerprint = x.Public, x.Fingerprint
+				break
+			}
+		}
+		if line == "" {
+			return false, errors.New("the selected key is no longer available in the SSH agent")
+		}
+	} else {
+		p, err := s.path(id)
+		if err != nil {
+			return false, err
+		}
+		x, err := keys.Look(p)
+		if err != nil {
+			return false, err
+		}
+		if x.Public == "" {
+			return false, errors.New("the public key is not known; open the key once and save a copy")
+		}
+		line, fingerprint = x.Public, x.Fingerprint
 	}
 	c, err := s.c.Engine.SSH(term)
 	if err != nil {
 		return false, err
 	}
-	added, err := keys.Install(ctx, c, x.Public, 30*time.Second)
+	added, err := keys.Install(ctx, c, line, 30*time.Second)
 	if err == nil && added {
-		s.c.Engine.Audit("key.installed", x.Fingerprint+" "+c.User()+"@"+c.RemoteAddr().String())
+		s.c.Engine.Audit("key.installed", fingerprint+" "+c.User()+"@"+c.RemoteAddr().String())
 	}
 	return added, err
 }
