@@ -2,14 +2,8 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Tag to publish after the main build succeeds
-        required: false
-        type: string
   schedule:
     - cron: "17 5 * * 1" # new vulnerabilities appear without any change here
 permissions:
@@ -42,20 +36,6 @@ jobs:
         run: |
           v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
           test "v$v" = "$GITHUB_REF_NAME"
-          grep -q "^## $v" CHANGELOG.md
-      - name: The dispatched release tag points to this main commit
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-        env: { RELEASE_TAG: "${{ inputs.release_tag }}" }
-        run: |
-          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$'
-          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          git merge-base --is-ancestor "$RELEASE_TAG^{commit}" "$GITHUB_SHA"
-          if ! git diff --quiet "$RELEASE_TAG" "$GITHUB_SHA" -- . ':!.github/workflows' ':!packaging/release/tag.sh'; then
-            echo "release source changed after the tag" >&2
-            exit 1
-          fi
-          v=${RELEASE_TAG#v}
-          test "$v" = "$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)"
           grep -q "^## $v" CHANGELOG.md
       - name: Go files are formatted
         run: |
@@ -243,9 +223,8 @@ jobs:
           packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
           packaging/windows/msi.ps1 (Get-Item build\GeekTerm-*-arm64.msi).FullName
 
-  # A new version number on main becomes a tag when everything has passed. A tag
-  # made by a workflow starts nothing by itself, so the build is asked for.
-  # Only tags may use the environment "release", so main never sees its key.
+  # A new version on main becomes a tag only after the complete platform build.
+  # The tag job then hands this run’s artifacts to the tag-scoped release workflow.
   tag:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: [check, test, scan, macos, windows, start-on-arm]
@@ -259,52 +238,3 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: sh packaging/release/tag.sh
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-    needs: [check, test, scan, macos, windows, start-on-arm]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions: { contents: write, id-token: write, attestations: write }
-    environment: release # holds UPDATE_KEY; only tags for versions may use it
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod, cache: false } # nothing from other builds near the key
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { path: out }
-      - name: Files and notes
-        env: { RELEASE_TAG: "${{ inputs.release_tag || github.ref_name }}" }
-        run: |
-          mkdir files
-          mv out/GeekTerm-macos/* out/GeekTerm-windows/*-setup.exe out/GeekTerm-windows/*.msi files/
-          v=${RELEASE_TAG#v}
-          for a in amd64 arm64; do mv "out/GeekTerm-windows/windows/$a/GeekTerm.exe" "files/GeekTerm-$v-windows-$a.exe"; done
-          awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
-          test -s notes.md
-          # A release without an installer for each system is stopped here.
-          sh packaging/release/notes.sh "$v" files > page.md
-      # What installed programs read to update themselves. A version for trying,
-      # such as 1.2.0-test, is not offered to them.
-      - name: Sign for updates
-        if: ${{ !contains(inputs.release_tag || github.ref_name, '-') }}
-        env:
-          RELEASE_TAG: "${{ inputs.release_tag || github.ref_name }}"
-          UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"
-        run: go run ./packaging/release sign "${RELEASE_TAG#v}" files notes.md
-      # Anybody can check with "gh attestation verify" that a file was built here.
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with: { subject-path: files/* }
-      - name: Release
-        env:
-          GH_TOKEN: "${{ github.token }}"
-          RELEASE_TAG: "${{ inputs.release_tag || github.ref_name }}"
-        run: |
-          v=${RELEASE_TAG#v}
-          (cd files && sha256sum -- * > SHA256SUMS)
-          # GitHub does not count a prerelease as the latest, which is where
-          # programs look for a new version.
-          case $v in *-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "$RELEASE_TAG" --verify-tag $pre --title "GeekTerm $v" --notes-file page.md files/*
