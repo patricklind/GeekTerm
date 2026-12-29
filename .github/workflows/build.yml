@@ -49,7 +49,11 @@ jobs:
         run: |
           printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$'
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$RELEASE_TAG^{commit}" "$GITHUB_SHA"
+          if ! git diff --quiet "$RELEASE_TAG" "$GITHUB_SHA" -- . ':!.github/workflows' ':!packaging/release/tag.sh'; then
+            echo "release source changed after the tag" >&2
+            exit 1
+          fi
           v=${RELEASE_TAG#v}
           test "$v" = "$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)"
           grep -q "^## $v" CHANGELOG.md
