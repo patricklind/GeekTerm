@@ -89,10 +89,28 @@ type AgentKey struct {
 	Fingerprint string `json:"fingerprint"`
 	Type        string `json:"type"`
 	Comment     string `json:"comment"`
+	Public      string `json:"public"` // public key only; private material stays in the agent
+}
+
+// PublicAgentKey re-reads one listed key by its opaque, constrained reference.
+func PublicAgentKey(ctx context.Context, reference string) (AgentKey, error) {
+	m := inAgent.FindStringSubmatch(reference)
+	if m == nil {
+		return AgentKey{}, errors.New("the key in the SSH agent is not written correctly")
+	}
+	list, err := AgentKeys(ctx, m[1])
+	if err != nil {
+		return AgentKey{}, err
+	}
+	for _, key := range list {
+		if key.Key == reference {
+			return key, nil
+		}
+	}
+	return AgentKey{}, errors.New("the selected key is no longer available in the SSH agent")
 }
 
 // AgentKeys lists what the agent called socket has.
-func AgentKeys(ctx context.Context, socket string) ([]AgentKey, error) {
 	if socket != "system" && socket != "1password" {
 		return nil, errors.New("no agent available")
 	}
@@ -126,7 +144,7 @@ func AgentKeys(ctx context.Context, socket string) ([]AgentKey, error) {
 			continue
 		}
 		seen[f] = true
-		out = append(out, AgentKey{Key: "agent:" + socket + ":" + f, Fingerprint: f, Type: bare(raw).Type(), Comment: k.Comment})
+		out = append(out, AgentKey{Key: "agent:" + socket + ":" + f, Fingerprint: f, Type: bare(raw).Type(), Comment: k.Comment, Public: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(bare(raw))))})
 	}
 	return out, nil
 }
