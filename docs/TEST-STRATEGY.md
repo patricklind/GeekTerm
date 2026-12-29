@@ -93,9 +93,9 @@
 | Integration | Import from PuTTY: registry files in three encodings, the files on Unix, proxies, jump hosts and passwords; import into folders that are there without their login, and the same random files in new and in joined folders; templates | Go tests, and fuzzing of the registry file (120,000 inputs). The import from the Unix files and a template were tried in the real application on macOS |
 | Unit | The lock: wrong passwords and waiting, a start, a damaged setting, a time without use, a clock set back, typing while locked | The core and the terminal engine |
 | Unit | Colour files of five kinds, incomplete and hostile ones, and random input | Files written by the tests; none from the programs themselves |
-| Packaged application | A temporary production Windows build opens a local terminal, receives a keyboard-typed command and displays both the command and its output | Windows CI; packaging/windows/terminal.mjs; macOS and Linux are not covered |
+| Packaged application | A temporary production Windows build opens a local terminal, receives a keyboard-typed command and displays its output; the command palette moves with arrow keys, opens Find with Enter, accepts text and closes with Escape | Windows CI; packaging/windows/terminal.mjs; macOS and Linux are not covered |
 
-Not tested: network equipment from any vendor, serial hardware, the Windows UI beyond the local-terminal input/output smoke test, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. Packaged-app interface automation is limited to that Windows terminal smoke test.
+Not tested: network equipment from any vendor, serial hardware, the Windows UI beyond local-terminal input/output and command-palette keyboard smoke tests, Intel Macs, Linux desktop, screen readers. The Telnet decoder was fuzzed for 15 seconds, the proxy answers and the OpenSSH import for 20; the fuzz target for forward parsing has only run its seed inputs. Packaged-app interface automation is limited to those Windows smoke tests.
 
 A bug fix comes with a test that fails without the fix where that is practical.
 | Unit | Putting changes from several computers together: 300 random courses of events in which all must end alike | Go tests |

@@ -119,6 +119,20 @@ try {
   });
   if (!screen.includes("echo " + marker) || screen.split(marker).length < 3) throw new Error("the command and its output were not both visible on the terminal screen");
   say("Local terminal rendered the typed command and its output.");
+
+  await page(() => [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Find anything")?.click());
+  await until("the command palette", 20, () => page(() => document.querySelector("dialog[open] h2")?.textContent === "Command palette"));
+  for (let i = 0; i < 3; i++) await key("ArrowDown", "ArrowDown", 40);
+  const selected = await page(() => document.querySelector('[role="option"][aria-selected="true"] span')?.textContent);
+  if (selected !== "Find") throw new Error("ArrowDown did not select Find in the command palette: " + selected);
+  await key("Enter", "Enter", 13);
+  await until("the terminal find field", 20, () => page(() => document.querySelector(".find input") !== null));
+  await page(() => document.querySelector(".find input")?.focus());
+  await typeLine(marker);
+  await until("the find field to receive keyboard input", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardcheck"));
+  await key("Escape", "Escape", 27);
+  await until("the find field to close with Escape", 10, () => page(() => document.querySelector(".find") === null));
+  say("Command palette arrow keys, Enter, text input and Escape worked.");
 } catch (error) {
   failed = true;
   say("FAILED:", error.message);
