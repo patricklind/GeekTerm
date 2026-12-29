@@ -27,7 +27,7 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
     if (!to) return;
     let live = true;
     api.keyTarget(to.term).then((x) => { if (live) { setTarget(x); setTargetLoading(false); } }, () => {
-      if (live) { setTargetError(t("Could not inspect the connected SSH server. Reconnect and try again.")); setTargetLoading(false); }
+      if (live) { setTargetError(t("The SSH session could not be inspected. Reconnect it and reopen SSH keys.")); setTargetLoading(false); }
     });
     return () => { live = false; };
   }, [to]);
@@ -108,14 +108,14 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
         <span><b>{fileName(x.path)}</b><small>{x.type}{x.putty && " · PuTTY"}{x.comment && ` · ${x.comment}`}{x.encrypted ? "" : ` · ${t("no passphrase")}`}</small>{x.fingerprint && <small className="mono">{x.fingerprint}</small>}{x.cert && <small>{t("Certificate")}: {x.cert}</small>}</span>
         <div>
           <button type="button" disabled={!x.public} onClick={() => Clipboard.SetText(x.public).then(() => { setErr(""); setDone(t("The public key is copied.")); }, fail)}>{t("Copy public key")}</button>
-          <button type="button" disabled={!to || !target || !x.public} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : t("Checking the connected server…")} aria-label={t("Put {name} on server", { name: fileName(x.path) })} onClick={() => go({ k: "install", key: { id: x.id, type: x.type, fingerprint: x.fingerprint, label: fileName(x.path) } })}>{t("Put on server…")}</button>
+          <button type="button" disabled={!to || !target || !x.public} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : targetError || t("Checking the connected server…")} aria-label={t("Put {name} ({fingerprint}) on server", { name: fileName(x.path), fingerprint: x.fingerprint })} onClick={() => go({ k: "install", key: { id: x.id, type: x.type, fingerprint: x.fingerprint, label: fileName(x.path) } })}>{t("Put on server…")}</button>
           <button type="button" onClick={() => go({ k: "agent", key: x })}>{t("Add to agent…")}</button>
           <button type="button" onClick={() => go({ k: "convert", key: x })}>{x.putty ? t("Convert…") : t("Save a copy…")}</button>
         </div></li>)}</ul>
       {agentKeys !== null && <section className="agent-keys"><h3>{t("SSH agent keys")}</h3>
         {agentKeys.length ? <ul className="list keys">{agentKeys.map((x) => <li key={x.key}>
           <span><b>{x.comment || t("SSH agent key")}</b><small>{x.type} · {x.source}</small><small className="mono">{x.fingerprint}</small></span>
-          <div><button type="button" disabled={!to || !target} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : t("Checking the connected server…")} aria-label={t("Put {name} on server", { name: x.source + (x.comment ? " · " + x.comment : "") })} onClick={() => go({ k: "install", key: { id: x.key, type: x.type, fingerprint: x.fingerprint, label: x.source + (x.comment ? " · " + x.comment : "") } })}>{t("Put on server…")}</button></div>
+          <div><button type="button" disabled={!to || !target} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : targetError || t("Checking the connected server…")} aria-label={t("Put {name} ({fingerprint}) on server", { name: x.source + (x.comment ? " · " + x.comment : ""), fingerprint: x.fingerprint })} onClick={() => go({ k: "install", key: { id: x.key, type: x.type, fingerprint: x.fingerprint, label: x.source + (x.comment ? " · " + x.comment : "") } })}>{t("Put on server…")}</button></div>
         </li>)}</ul> : !err && <p className="note">{t("No keys were found in available SSH agents.")}</p>}
       </section>}
       <button type="button" disabled={agentsBusy} aria-busy={agentsBusy || undefined} onClick={() => void findAgentKeys()}>{agentsBusy ? t("Looking for SSH agent keys…") : agentKeys === null ? t("Find keys in SSH agents…") : t("Refresh SSH agent keys")}</button>
