@@ -11,12 +11,16 @@ fi
 dispatch_release() {
 	: "${GITHUB_RUN_ID:?missing GitHub run id}"
 	dispatch_ref="v$v-release.$GITHUB_RUN_ID"
-	if git show-ref --verify --quiet "refs/tags/$dispatch_ref"; then
-		echo "release dispatch tag already exists: $dispatch_ref" >&2
-		exit 1
+	if git ls-remote --exit-code origin "refs/tags/$dispatch_ref" >/dev/null 2>&1; then
+		git fetch --no-tags origin "refs/tags/$dispatch_ref:refs/tags/$dispatch_ref"
+		if [ "$(git rev-parse "$dispatch_ref^{commit}")" != "$(git rev-parse HEAD)" ]; then
+			echo "release dispatch tag points to a different commit: $dispatch_ref" >&2
+			exit 1
+		fi
+	else
+		git tag "$dispatch_ref"
+		git push origin "refs/tags/$dispatch_ref"
 	fi
-	git tag "$dispatch_ref"
-	git push origin "refs/tags/$dispatch_ref"
 	gh workflow run release.yml --ref "$dispatch_ref" -f "release_tag=v$v" -f "source_run_id=$GITHUB_RUN_ID"
 }
 
