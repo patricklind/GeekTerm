@@ -50,7 +50,9 @@ jobs:
           tag_sha=$(git rev-parse "$RELEASE_TAG^{commit}")
           git fetch --no-tags origin main
           source_run=
-          for attempt in $(seq 1 36); do
+          attempt=0
+          while [ "$attempt" -lt 36 ]; do
+            attempt=$((attempt + 1))
             source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
             status=$(printf '%s' "$source_run" | jq -r .status)
             if [ "$status" = completed ]; then break; fi
