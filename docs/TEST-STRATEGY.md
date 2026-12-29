@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 6243)
+Total output lines: 105
+
 # Test strategy
 
 `make test` runs `go vet`, the Go tests with the race detector, type checking and the frontend unit tests. `make bench` measures search, and 10, 25, 50 and 100 SSH sessions at once.
@@ -52,12 +55,7 @@
 | Unit and integration | Equipment profiles: every command only shows something, colours fit examples of messages; the command against pauses is sent at the prompt, after the login, and not at a question or after a command of the user | Tables and a simulated switch |
 | Unit | Keys per session and folder: which one counts, checks, left out of an import | Go tests |
 | Manual | A telnet session with an equipment profile: no pauses, a key of its own and a command of the profile; then 300 devices from LibreNMS, all known the next time. By a script that works the interface inside the real app on macOS | A simulated switch and LibreNMS 26.12.2 in a container, 2026-12-27. A small program added the token, so the keychain was not used; not on Windows |
-| Interface | Keys that send text and run scripts, also risky and missing ones, commands of the equipment, the LibreNMS dialog, colours in the terminal | The real page in a browser with a simulated core, 2026-12-27 |
-| Manual | Equipment from NetBox, by a script that works the interface inside the real app on macOS, against NetBox 4.7.8 in a container: 240 devices saved, and all of them known the next time | A small program added the token, so the keychain was not used; not on Windows |
-| Integration | Import of host keys: new, changed, revoked, scrambled and damaged lines; named proxies: in use, missing, exported and imported | Go tests, and fuzzing of the import (87,000 inputs) |
-| Manual | Named proxy and a schedule that starts by itself, by a script that works the interface inside the real app on macOS, against a simulated switch: read by hand and by the clock, and a missing proxy fails | Not on Windows |
-| Integration | Xmodem to a receiver that leaves without its last answer | Simulated receiver, and `rz` in `make lab`, where it happens in most runs under load |
-| Integration | Recording a script: completion, several lines at once, passwords, questions, keys, text that is not shown | A simulated switch |
+| Interface | Keys that send text and run scripts, also risky and missing ones, commands of the equipment, the LibreNMS dialog, colours in the terminal | The real page i…243 tokens truncated…lines at once, passwords, questions, keys, text that is not shown | A simulated switch |
 | Integration and manual | Sending a configuration: what is refused beforehand, all ways out of it for each family, one device at a time, a mistake that stops the rest. In the real app on macOS by a script that works the interface, against FRRouting in Docker: all sent, one line refused, the comparison | Simulated switch over raw TCP, and FRRouting. No equipment from the makers; not by hand on Windows or Linux |
 | Unit and integration | Cisco IOS / IOS XE certificate import: valid, malformed and incomplete PEM input, explicit risk marking, refusal of automatic CA fingerprint acceptance, and the simulated base64 certificate prompt | Generated X.509 certificate and simulated Cisco terminal; real IOS / IOS XE equipment remains untested |
 | Manual | Saved configurations and a recording, by a script that works the interface inside the real app on macOS, against a simulated switch: first, same, changed, differences, search, and nothing readable in the database | Not on Windows or Linux; no real equipment |
