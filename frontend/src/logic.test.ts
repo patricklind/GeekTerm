@@ -80,7 +80,7 @@ test("quick connect addresses", () => {
   expect(parseQuick("2001:db8::1")).toEqual({ user: "", host: "2001:db8::1", port: 0 });
   expect(parseQuick("x@[2001:db8::1]:22")).toEqual({ user: "x", host: "2001:db8::1", port: 22 });
   expect(parseQuick("ssh://a@b/")).toEqual({ user: "a", host: "b", port: 0 });
-  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h"]) expect(parseQuick(bad)).toBeNull();
+  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
   expect(parseQuick("ssh a@b:2022")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick("ssh -p 2022 a@b")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick(" ssh  -l root b -p 22 ")).toEqual({ user: "root", host: "b", port: 22 });
