@@ -108,6 +108,11 @@ func TestParsePorts(t *testing.T) {
 }
 
 func TestCheckPorts(t *testing.T) {
+	for _, port := range []int{0, -1, 65536} {
+		if err := CheckPorts(t.Context(), netip.MustParseAddr("127.0.0.1"), []int{port}, func(Port) { t.Error("dialed an invalid port") }); err == nil {
+			t.Errorf("accepted port %d", port)
+		}
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
