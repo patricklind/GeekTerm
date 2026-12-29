@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.1
+
+### Fixes
+- Validate certificate host names and validity during custom TLS trust checks, and reject unsafe integer and port conversions.
+- Tighten Quick Connect host parsing and bound PuTTY Argon2 parameters before key derivation.
+- Keep legacy PPK v2 reading support; its file format requires SHA-1.
+
+### Known limitations
+- The v0.11.0 GitHub release was published without installer assets. This release provides the complete installer and update downloads.
+- Some static CodeQL findings remain for custom TLS verification and format-required PPK v2 SHA-1; they require documented review.
+
 ## 0.11.0
 
 - Live CLI pattern recognition now applies backspace to complete UTF-8 characters, preserving corrected terminal text for signature matching.
