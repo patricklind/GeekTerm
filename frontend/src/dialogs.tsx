@@ -4,7 +4,7 @@ import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { folderPaths, parseQuick, type Quick, keyText } from "./logic";
+import { credentialUsernameHint, folderPaths, parseQuick, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 
@@ -68,8 +68,11 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }:
   useEffect(() => setLabel(jumpName), [jumpName]);
   useEffect(() => { if (jump) api.search(jump).then((r) => setHits(r.filter((x) => x.protocol === "ssh").slice(0, 8)), () => {}); else setHits([]); }, [jump]);
   const prof = profiles.find((p) => p.id === inh?.credentialId)?.name;
+  const credential = profiles.find((p) => p.id === (s.credentialId ?? inh?.credentialId));
+  const source = credentialUsernameHint(credential);
+  const username = source?.kind === "value" ? source.value : source ? t("From {profile}", { profile: source.name }) : inheritedText(inh, "username", inh?.username || t("ask when connecting"));
   return <>
-    {login && <><Row k="username" label={t("User name")} hint={onNew && !(s.credentialId ?? inh?.credentialId) ? t("You are asked for the password when you connect. A credential profile can give it instead.") : undefined}><input value={s.username ?? ""} placeholder={inheritedText(inh, "username", inh?.username || t("ask when connecting"))} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+    {login && <><Row k="username" label={t("User name")} hint={onNew && !(s.credentialId ?? inh?.credentialId) ? t("You are asked for the password when you connect. A credential profile can give it instead.") : undefined}><input value={s.username ?? ""} placeholder={username} onChange={(e) => set({ username: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
     <Row k="credentialId" label={t("Credential profile")}>
       <select value={s.credentialId ?? "$inherit"} onChange={(e) => set({ credentialId: e.target.value === "$inherit" ? undefined : e.target.value })}>
         <option value="$inherit">{inheritedText(inh, "credentialId", prof ?? "")}</option><option value="">{t("None")}</option>
