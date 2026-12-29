@@ -50,7 +50,6 @@
 - TFTP has no login and no encryption. Anyone who can reach the computer from the allowed networks can read the files while the server runs. On Windows, a computer with several addresses may answer from another one than the equipment asked, and then the equipment gets nothing. If GeekTerm is stopped by force during an upload, an empty file and one that ends in `.part` stay and must be deleted.
 - On Linux an ordinary user cannot use port 69. The TFTP server has not been tried on Windows, whose firewall asks the first time.
 - Dropping files on the panel has been tried with a simulated core only, not from Finder or Explorer.
-- A folder's user name is shown as inherited even when the login profile's user name is the one used.
 - A paste that waits for the prompt drops the rest if none comes within 30 seconds; it says so in the terminal.
 - Anti-idle can miss an unusual password prompt, and then sends its text there.
 - Text before each log line is also put before lines that a full-screen program redraws.
