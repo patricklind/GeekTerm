@@ -48,7 +48,9 @@ async function connect() {
   const targets = await (await fetch("http://127.0.0.1:" + debug + "/json")).json();
   const target = targets.find((item) => item.type === "page");
   if (!target) throw new Error("WebView2 has no page target");
-  ws = new WebSocket(target.webSocketDebuggerUrl);
+  const endpoint = new URL(target.webSocketDebuggerUrl);
+  if (endpoint.protocol !== "ws:" || endpoint.hostname !== "127.0.0.1" || Number(endpoint.port) !== debug) throw new Error("WebView2 returned a WebSocket outside the test's loopback endpoint");
+  ws = new WebSocket(endpoint);
   ws.onmessage = (event) => {
     const data = JSON.parse(event.data), result = pending.get(data.id);
     if (!result) return;
@@ -71,11 +73,11 @@ async function page(run) {
   return result.result.result?.value;
 }
 async function key(keyName, code, virtualKeyCode, text = "") {
-  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
+  await cdp("Input.dispatchKeyEvent", { type: text ? "rawKeyDown" : "keyDown", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
   if (text) await cdp("Input.dispatchKeyEvent", { type: "char", key: keyName, code, text, unmodifiedText: text, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode });
 }
-async function typeLine(text) {
+async function typeText(text) {
   for (const char of text) {
     if (char === " ") await key(" ", "Space", 32, char);
     else {
@@ -83,10 +85,14 @@ async function typeLine(text) {
       await key(char, "Key" + upper, virtual, char);
     }
   }
+}
+async function typeLine(text) {
+  await typeText(text);
   await key("Enter", "Enter", 13);
 }
 
 const child = spawn(exe, [], { cwd: at, stdio: "ignore", env: { ...process.env, GEEKTERM_DATA_DIR: home } });
+const childExit = new Promise((resolve) => child.once("exit", resolve));
 let failed = false;
 try {
   await until("the WebView2 page", 60, async () => {
@@ -102,23 +108,55 @@ try {
     button?.click();
   });
   await until("the welcome screen to close", 20, () => page(() => !document.querySelector("dialog.welcome")?.open));
+  // Keep the terminal on xterm.js's DOM renderer so the test can inspect the
+  // actual rows drawn on screen; the WebGL renderer paints them into a canvas.
+  await page(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      if (kind === "webgl" || kind === "webgl2" || kind === "experimental-webgl") return null;
+      return getContext.call(this, kind, ...args);
+    };
+  });
   await until("the local terminal button", 20, () => page(() => [...document.querySelectorAll("button")].some((item) => item.textContent.trim() === "Local terminal")));
   await page(() => [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Local terminal")?.click());
   await until("the terminal input", 30, () => page(() => {
-    const input = document.querySelector(".xterm-helper-textarea");
+    const input = document.querySelector(".xt .xterm-helper-textarea");
     if (!input) return false;
     input.focus();
-    return document.querySelector(".xterm-rows") !== null;
+    return true;
   }));
+  await until("the local PowerShell prompt", 30, () => page(() => [...document.querySelectorAll(".xt .xterm-rows")].some((row) => row.innerText.includes("PS "))));
+  await page(() => document.querySelector(".xt .xterm-helper-textarea")?.focus());
+  await until("terminal keyboard focus", 5, () => page(() => document.activeElement === document.querySelector(".xt .xterm-helper-textarea")));
 
   const marker = "geektermkeyboardcheck";
-  await typeLine("echo " + marker);
+  await typeText("echo " + marker.slice(0, -1) + "j");
+  await key("Backspace", "Backspace", 8);
+  await typeLine("k");
   const screen = await until("the typed command and shell output", 30, async () => {
-    const value = await page(() => [...document.querySelectorAll(".xterm-rows")].map((row) => row.innerText).join("\n"));
-    return value.includes(marker) ? value : "";
+    const value = await page(() => [...document.querySelectorAll(".xt .xterm-rows")].map((row) => row.innerText).join("\n"));
+    return value.includes("echo " + marker) && value.split(marker).length >= 3 ? value : "";
   });
   if (!screen.includes("echo " + marker) || screen.split(marker).length < 3) throw new Error("the command and its output were not both visible on the terminal screen");
   say("Local terminal rendered the typed command and its output.");
+
+  await page(() => [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Find anything")?.click());
+  await until("the command palette", 20, () => page(() => document.querySelector("dialog[open] h2")?.textContent === "Command palette"));
+  for (let i = 0; i < 3; i++) await key("ArrowDown", "ArrowDown", 40);
+  const selected = await page(() => document.querySelector('[role="option"][aria-selected="true"] span')?.textContent);
+  if (selected !== "Find") throw new Error("ArrowDown did not select Find in the command palette: " + selected);
+  await key("Enter", "Enter", 13, "\r");
+  await until("the terminal find field", 20, () => page(() => document.querySelector(".find input") !== null));
+  await page(() => document.querySelector(".find input")?.focus());
+  await typeText(marker);
+  await until("the find field to receive keyboard input", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardcheck"));
+  await key("Backspace", "Backspace", 8);
+  await until("Backspace to edit the find field", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardchec"));
+  await typeText("k");
+  await until("the find field to accept corrected input", 10, () => page(() => document.querySelector(".find input")?.value === "geektermkeyboardcheck"));
+  await key("Escape", "Escape", 27);
+  await until("the find field to close with Escape", 10, () => page(() => document.querySelector(".find") === null));
+  say("Command palette arrow keys, Enter, text input and Escape worked.");
 } catch (error) {
   failed = true;
   say("FAILED:", error.message);
@@ -127,7 +165,19 @@ try {
 } finally {
   ws?.close();
   try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 5000);
+    void childExit.then(() => { clearTimeout(timer); resolve(); });
+  });
   if (failed) say("test data left at", at);
-  else fs.rmSync(at, { recursive: true, force: true });
+  else {
+    for (let i = 0; i < 10; i++) {
+      try { fs.rmSync(at, { recursive: true, force: true }); break; }
+      catch (error) {
+        if (i === 9) say("could not remove temporary test data", at, error.message);
+        else await sleep(250);
+      }
+    }
+  }
 }
 if (failed) process.exitCode = 1;
