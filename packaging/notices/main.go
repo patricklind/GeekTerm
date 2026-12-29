@@ -69,6 +69,16 @@ func main() {
 	for _, n := range names {
 		show(w, n, dirs[n])
 	}
+	showNOC(w)
+}
+
+func showNOC(w *bufio.Writer) {
+	path := filepath.Join("data", "noc", "THIRD_PARTY_NOTICES-napalm-logs.txt")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Fprintf(w, "\n%s\n%s\n\n%s\n", strings.Repeat("=", 72), "NOC CLI parser definitions derived from napalm-logs", bytes.TrimSpace(b))
 }
 
 func output(cmd *exec.Cmd) []string {

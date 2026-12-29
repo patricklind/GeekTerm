@@ -98,13 +98,13 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		items[record.At].held = true
 	}
 
-	r := &rest{list: items, listed: true, at: record.At, got: record.Got, half: record.Half}
+	r := &rest{list: items, listed: true, at: record.At, got: record.Got, half: record.Half, proof: record.PartialProof}
 	t.Term = ""
 	t.To = clean(record.To)
 	if t.Error == "" {
 		t.Error = errLost.Error()
 	}
-	j := &job{t: t, place: record.Place, to: record.To, rest: r, gone: true}
+	j := &job{t: t, place: record.Place, to: record.To, rest: r, gone: true, saved: true}
 	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	j.run = func(j *job, c *sftp.Client) error { return m.runDownload(j, c) }
 	return j, true
@@ -198,6 +198,7 @@ func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
 			return ResumeRecord{}, false
 		}
 		r.PartialProof = proof
+		j.rest.proof = proof
 	} else if r.Got != 0 {
 		return ResumeRecord{}, false
 	}

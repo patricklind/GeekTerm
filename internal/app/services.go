@@ -34,7 +34,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.10.0"
+const Version = "0.11.0"
 
 // leftoverSetting holds what uploads that were given up have left on servers.
 // It stays on this computer, as the local files do.
@@ -190,6 +190,9 @@ func (c *Core) Close() error {
 
 // Lock closes the password managers and forgets passwords that were typed.
 func (c *Core) Lock() {
+	if c.Engine != nil {
+		c.Engine.DisableCLIAnalysis()
+	}
 	c.Secrets.Lock()
 	c.Memory.Clear()
 }

@@ -38,7 +38,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## 3. Missing functions that matter most to network engineers
 
 - [x] Variable-length IPv4 and IPv6 subnet plans from requested host counts
-- [ ] 💻 Add fixtures from more supported vendors and broaden the offline diagnosis rules without using a universal optical-power cutoff; Cisco-like, Junos physical-link and Linux `ip link` fixtures are covered
+- [ ] 💻 Expand NOC Diagnose with case-linked built-in checks, a sanitized editable incident report, and more verified real-device output fixtures
+- [x] 🔒 Review and document the supplied catalogue provenance and license scope; user confirmed the scenarios are original GeekTerm text
 - [ ] 👤 Fetch the real list of makers of MAC addresses once from GeekTerm. It was only tried with small lists made for the tests
 - [ ] 👤 Send configurations to Palo Alto PAN-OS. It needs a firewall to try on: the public documentation does not say how to throw a change away without touching what other administrators are doing
 - [x] 💻 Send a validated PEM X.509 certificate with Cisco IOS / IOS XE `crypto pki import`; test against real equipment remains

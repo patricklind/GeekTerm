@@ -282,6 +282,23 @@ func (m *Manager) Close() {
 			break
 		}
 	}
+	m.mu.Lock()
+	busy := slices.ContainsFunc(all, func(j *job) bool { return !ended(j.t.State) })
+	m.mu.Unlock()
+	// An interrupted upload may already be a resumable, ended job, so it has
+	// no worker left to remember its server-side partial during Close. Record
+	// finished jobs before sweeping the still-open SFTP connections.
+	m.mu.Lock()
+	finished := slices.Clone(m.jobs)
+	finished = slices.DeleteFunc(finished, func(j *job) bool {
+		return !ended(j.t.State) || j.t.Resume && !j.t.Up && m.SaveResumes != nil
+	})
+	m.mu.Unlock()
+	m.forget(finished)
+	forgotten := make(map[*job]bool, len(finished))
+	for _, j := range finished {
+		forgotten[j] = true
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	var tidy sync.WaitGroup
 	for term, c := range open {
@@ -289,13 +306,27 @@ func (m *Manager) Close() {
 	}
 	tidy.Wait()
 	cancel()
-	for _, c := range open {
-		_ = c.Close() // unblock any transfer still inside an SFTP operation
+	if busy {
+		for _, c := range open {
+			_ = c.Close() // unblock any transfer still inside an SFTP operation
+		}
 	}
 	m.workers.Wait()
+	if !busy {
+		// A cancelled upload can record its remote leftover after the first
+		// tidy attempt. Sweep again now that every worker has finished.
+		ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+		for term, c := range open {
+			m.tidy(ctx, term, c)
+		}
+		cancel()
+	}
+	for _, c := range open {
+		_ = c.Close()
+	}
 	m.persistResumes()
 	m.mu.Lock()
-	all = slices.DeleteFunc(slices.Clone(m.jobs), func(j *job) bool { return !ended(j.t.State) })
+	all = slices.DeleteFunc(slices.Clone(m.jobs), func(j *job) bool { return !ended(j.t.State) || forgotten[j] })
 	m.jobs = nil
 	m.open = nil
 	m.mu.Unlock()

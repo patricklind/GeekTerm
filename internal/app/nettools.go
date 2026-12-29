@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/nettools"
+	"github.com/geekterm/geekterm/internal/noc"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/crypto/ssh"
 )
@@ -27,10 +28,11 @@ type NetService struct {
 	asks   *nettools.Registries
 	making sync.Mutex // the list of makers is fetched once at a time
 
-	mu     sync.Mutex
-	makers *nettools.Makers
-	live   map[string]netRun
-	closed bool
+	mu      sync.Mutex
+	makers  *nettools.Makers
+	live    map[string]netRun
+	closed  bool
+	matcher *noc.Matcher
 }
 
 type netRun struct {
@@ -60,12 +62,81 @@ type NetEvent struct {
 	Error string         `json:"error"`
 }
 
+// CLIAnalysisFinding contains only a redacted excerpt and bundled guidance.
+type CLIAnalysisFinding struct {
+	ID             string `json:"id"`
+	Vendor         string `json:"vendor"`
+	Platform       string `json:"platform"`
+	Subsystem      string `json:"subsystem"`
+	MessageID      string `json:"messageId"`
+	EventClass     string `json:"eventClass"`
+	FaultType      string `json:"faultType"`
+	Meaning        string `json:"meaning"`
+	Evidence       string `json:"evidence"`
+	SafeNextCheck  string `json:"safeNextCheck"`
+	PossibleCauses string `json:"possibleCauses"`
+	Confidence     string `json:"confidence"`
+	SourceTitle    string `json:"sourceTitle"`
+	SourceURL      string `json:"sourceUrl"`
+}
+
+type CLIAnalysisEvent struct {
+	Term    string             `json:"term"`
+	Finding CLIAnalysisFinding `json:"finding"`
+}
+
 func NewNetService(c *Core) *NetService {
-	return &NetService{c: c, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
+	matcher, _ := noc.New()
+	return &NetService{c: c, matcher: matcher, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("net", e)
 		}
 	}}
+}
+
+// CLIAnalysis explicitly controls passive recognition of incoming terminal
+// output. It never writes to the terminal or persists output.
+func (s *NetService) CLIAnalysis(term, action string) error {
+	if s.c.Locked() {
+		return errLocked
+	}
+	if action != "enable" && action != "pause" && action != "resume" && action != "clear" && action != "disable" {
+		return errors.New("unknown CLI analysis action")
+	}
+	if action == "enable" && s.matcher == nil {
+		return errors.New("the local signature catalogue could not be loaded")
+	}
+	var recentMu sync.Mutex
+	recent := map[string]time.Time{}
+	return s.c.Engine.SetCLIAnalysis(term, action, func(line string) {
+		// This map belongs to one enable call and is discarded on disable.
+		for _, match := range s.matcher.MatchCLI(line) {
+			now := time.Now()
+			recentMu.Lock()
+			last := recent[match.ID]
+			if now.Sub(last) < 15*time.Second {
+				recentMu.Unlock()
+				continue
+			}
+			recent[match.ID] = now
+			recentMu.Unlock()
+			finding := cliAnalysisFinding(match, line)
+			if a := application.Get(); a != nil {
+				a.Event.Emit("cli-analysis", CLIAnalysisEvent{Term: term, Finding: finding})
+			}
+		}
+	})
+}
+
+func cliAnalysisFinding(match noc.Signature, line string) CLIAnalysisFinding {
+	return CLIAnalysisFinding{ID: match.ID, Vendor: match.Vendor, Platform: match.Platform, Subsystem: match.Subsystem, MessageID: match.MessageID, EventClass: match.EventClass, FaultType: match.FaultType, Meaning: match.Meaning, Evidence: noc.Sanitize(line), SafeNextCheck: match.SafeNextCheck, PossibleCauses: match.PossibleCauses, Confidence: match.Confidence, SourceTitle: match.SourceTitle, SourceURL: firstSourceURL(match.SourceURL)}
+}
+
+func firstSourceURL(s string) string {
+	if i := strings.Index(s, ";"); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
 }
 
 // Start begins a tool and returns when it runs. The window chooses the id, so

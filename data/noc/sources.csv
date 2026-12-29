@@ -1,0 +1,69 @@
+﻿source,url
+https://community.fortinet.com/fortigate-3/how-to-verify-routing-decisions-and-traffic-flow-on-fortigate-97564,https://community.fortinet.com/fortigate-3/how-to-verify-routing-decisions-and-traffic-flow-on-fortigate-97564
+https://datatracker.ietf.org/doc/rfc4861/,https://datatracker.ietf.org/doc/rfc4861/
+https://docs.aws.amazon.com/vpc/latest/userguide/monitoring.html,https://docs.aws.amazon.com/vpc/latest/userguide/monitoring.html
+https://docs.aws.amazon.com/vpc/latest/userguide/reachability-analyzer.html,https://docs.aws.amazon.com/vpc/latest/userguide/reachability-analyzer.html
+Fortinet packet capture,https://docs.fortinet.com/document/fortigate/7.4.6/administration-guide/680228/performing-a-sniffer-trace-or-packet-capture
+https://docs.fortinet.com/document/fortigate/7.4.6/administration-guide/680228/performing-a-sniffer-trace-or-packet-capture,https://docs.fortinet.com/document/fortigate/7.4.6/administration-guide/680228/performing-a-sniffer-trace-or-packet-capture
+Fortinet troubleshooting cheat sheet,https://docs.fortinet.com/document/fortigate/8.0.0/cli-troubleshooting-cheat-sheet/420966/cli-troubleshooting-cheat-sheet
+https://docs.fortinet.com/document/fortigate/8.0.0/cli-troubleshooting-cheat-sheet/420966/cli-troubleshooting-cheat-sheet,https://docs.fortinet.com/document/fortigate/8.0.0/cli-troubleshooting-cheat-sheet/420966/cli-troubleshooting-cheat-sheet
+https://docs.netgate.com/pfsense/en/latest/diagnostics/packetcapture/index.html,https://docs.netgate.com/pfsense/en/latest/diagnostics/packetcapture/index.html
+https://docs.netgate.com/pfsense/en/latest/monitoring/status/firewall-states.html,https://docs.netgate.com/pfsense/en/latest/monitoring/status/firewall-states.html
+https://docs.netgate.com/pfsense/en/latest/troubleshooting/firewall.html,https://docs.netgate.com/pfsense/en/latest/troubleshooting/firewall.html
+https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/networking_troubleshooting.html,https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/networking_troubleshooting.html
+https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-515/Monitoring-and-Troubleshooting/Troubleshooting-Network-Interfaces/Troubleshoot-Layer-1/,https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-515/Monitoring-and-Troubleshooting/Troubleshooting-Network-Interfaces/Troubleshoot-Layer-1/
+Palo Alto network CLI cheat sheet,https://docs.paloaltonetworks.com/ngfw/pan-os-cli-quick-start/cli-cheat-sheet-networking
+https://docs.paloaltonetworks.com/ngfw/pan-os-cli-quick-start/cli-cheat-sheet-networking,https://docs.paloaltonetworks.com/ngfw/pan-os-cli-quick-start/cli-cheat-sheet-networking
+https://docs.ui.com/,https://docs.ui.com/
+https://documentation.extremenetworks.com/Fabric%20Engine%20v9.1%20User%20Guide/GUID-429C6FE9-3213-45BC-B14F-C0E595F9AC4E.shtml,https://documentation.extremenetworks.com/Fabric%20Engine%20v9.1%20User%20Guide/GUID-429C6FE9-3213-45BC-B14F-C0E595F9AC4E.shtml
+Meraki packet loss troubleshooting,https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Troubleshooting/Troubleshooting_Packet_Loss_Between_Devices
+https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Troubleshooting/Troubleshooting_Packet_Loss_Between_Devices,https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Troubleshooting/Troubleshooting_Packet_Loss_Between_Devices
+MikroTik OSPF documentation,https://help.mikrotik.com/docs/spaces/ROS/pages/9863229/OSPF
+https://help.mikrotik.com/docs/spaces/ROS/pages/9863229/OSPF,https://help.mikrotik.com/docs/spaces/ROS/pages/9863229/OSPF
+https://help.ui.com/hc/en-us/articles/14177743124759-Troubleshooting-Offline-UniFi-Devices,https://help.ui.com/hc/en-us/articles/14177743124759-Troubleshooting-Offline-UniFi-Devices
+https://help.ui.com/hc/en-us/articles/221029967-Optimizing-WiFi-Connectivity-and-Reducing-Latency,https://help.ui.com/hc/en-us/articles/221029967-Optimizing-WiFi-Connectivity-and-Reducing-Latency
+UniFi Wi-Fi troubleshooting,https://help.ui.com/hc/en-us/articles/23283660456599-Unable-to-Connect-to-WiFi
+https://help.ui.com/hc/en-us/articles/23283660456599-Unable-to-Connect-to-WiFi,https://help.ui.com/hc/en-us/articles/23283660456599-Unable-to-Connect-to-WiFi
+https://help.ui.com/hc/en-us/articles/32064585817495-WiFi-Troubleshooting-Guide,https://help.ui.com/hc/en-us/articles/32064585817495-WiFi-Troubleshooting-Guide
+https://help.ui.com/hc/en-us/articles/33402927617047-UniFi-Switch-Settings,https://help.ui.com/hc/en-us/articles/33402927617047-UniFi-Switch-Settings
+UniFi device connectivity,https://help.ui.com/hc/en-us/articles/7258465146519-Troubleshooting-UniFi-Device-Connectivity
+https://help.ui.com/hc/en-us/articles/7258465146519-Troubleshooting-UniFi-Device-Connectivity,https://help.ui.com/hc/en-us/articles/7258465146519-Troubleshooting-UniFi-Device-Connectivity
+UniFi VLAN troubleshooting,https://help.ui.com/hc/en-us/articles/9592924981911-Virtual-Network-VLAN-Troubleshooting
+https://help.ui.com/hc/en-us/articles/9592924981911-Virtual-Network-VLAN-Troubleshooting,https://help.ui.com/hc/en-us/articles/9592924981911-Virtual-Network-VLAN-Troubleshooting
+Huawei OSPF peer troubleshooting,https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ce/en/content/ce/12_edesk_dc_fail_to_establish_ospf_peer/edesk_dc_fail_to_establish_ospf_peer_edesk004.html
+https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ce/en/content/ce/12_edesk_dc_fail_to_establish_ospf_peer/edesk_dc_fail_to_establish_ospf_peer_edesk004.html,https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ce/en/content/ce/12_edesk_dc_fail_to_establish_ospf_peer/edesk_dc_fail_to_establish_ospf_peer_edesk004.html
+Huawei BGP peer troubleshooting,https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ne/en/content/ne/23_edesk_ne_bgp_peer_status_is_abnormal/edesk_ne_bgp_peer_status_is_abnormal_edesk002.html
+https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ne/en/content/ne/23_edesk_ne_bgp_peer_status_is_abnormal/edesk_ne_bgp_peer_status_is_abnormal_edesk002.html,https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ne/en/content/ne/23_edesk_ne_bgp_peer_status_is_abnormal/edesk_ne_bgp_peer_status_is_abnormal_edesk002.html
+https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-troubleshoot-nsg-blocking-traffic,https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-troubleshoot-nsg-blocking-traffic
+Microsoft DHCP client troubleshooting,https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-problems-dhcp-client
+https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-problems-dhcp-client,https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-problems-dhcp-client
+Microsoft DNS troubleshooting,https://learn.microsoft.com/en-us/windows-server/networking/dns/troubleshoot/troubleshoot-dns-server
+https://learn.microsoft.com/en-us/windows-server/networking/dns/troubleshoot/troubleshoot-dns-server,https://learn.microsoft.com/en-us/windows-server/networking/dns/troubleshoot/troubleshoot-dns-server
+Check Point SD-WAN overlay troubleshooting,https://sc1.checkpoint.com/documents/Infinity_Portal/WebAdminGuides/EN/Quantum-SD-WAN-Admin-Guide/Content/Topics-SD-WAN/Troubleshooting/Troubleshooting-Overlay-VPN.htm
+https://sc1.checkpoint.com/documents/Infinity_Portal/WebAdminGuides/EN/Quantum-SD-WAN-Admin-Guide/Content/Topics-SD-WAN/Troubleshooting/Troubleshooting-Overlay-VPN.htm,https://sc1.checkpoint.com/documents/Infinity_Portal/WebAdminGuides/EN/Quantum-SD-WAN-Admin-Guide/Content/Topics-SD-WAN/Troubleshooting/Troubleshooting-Overlay-VPN.htm
+Check Point site-to-site VPN,https://sc1.checkpoint.com/documents/R81.10/WebAdminGuides/EN/CP_R81.10_SitetoSiteVPN_AdminGuide/Topics-VPNSG/Getting-Started.htm
+https://sc1.checkpoint.com/documents/R81.10/WebAdminGuides/EN/CP_R81.10_SitetoSiteVPN_AdminGuide/Topics-VPNSG/Getting-Started.htm,https://sc1.checkpoint.com/documents/R81.10/WebAdminGuides/EN/CP_R81.10_SitetoSiteVPN_AdminGuide/Topics-VPNSG/Getting-Started.htm
+https://techdocs.f5.com/en-us/f5os-a-1-3-0/f5-rseries-systems-supportability/overview-tcpdump.html,https://techdocs.f5.com/en-us/f5os-a-1-3-0/f5-rseries-systems-supportability/overview-tcpdump.html
+Arista EOS user manual,https://www.arista.com/en/support/advisories-notices/end-of-support/77-support/quick-start-guide/um-eos
+https://www.arista.com/en/support/advisories-notices/end-of-support/77-support/quick-start-guide/um-eos,https://www.arista.com/en/support/advisories-notices/end-of-support/77-support/quick-start-guide/um-eos
+Aruba Instant troubleshooting guide,https://www.arubanetworks.com/techdocs/Aruba-Instant-8.x-Books/Aruba-Instant-Troubleshooting-Guide.pdf
+https://www.arubanetworks.com/techdocs/Aruba-Instant-8.x-Books/Aruba-Instant-Troubleshooting-Guide.pdf,https://www.arubanetworks.com/techdocs/Aruba-Instant-8.x-Books/Aruba-Instant-Troubleshooting-Guide.pdf
+https://www.cisco.com/c/en/us/support/docs/cloud-systems-management/application-policy-infrastructure-controller-apic/218030-troubleshoot-aci-security-policies-con.html,https://www.cisco.com/c/en/us/support/docs/cloud-systems-management/application-policy-infrastructure-controller-apic/218030-troubleshoot-aci-security-policies-con.html
+https://www.cisco.com/c/en/us/support/docs/cloud-systems-management/application-policy-infrastructure-controller-apic/218035-troubleshoot-aci-intra-fabric-forwarding.html,https://www.cisco.com/c/en/us/support/docs/cloud-systems-management/application-policy-infrastructure-controller-apic/218035-troubleshoot-aci-intra-fabric-forwarding.html
+https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13752-24.html,https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13752-24.html
+https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/218027-troubleshoot-border-gateway-protocol-bas.html,https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/218027-troubleshoot-border-gateway-protocol-bas.html
+Cisco BGP troubleshooting,https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/22166-bgp-trouble-main.html
+https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/22166-bgp-trouble-main.html,https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/22166-bgp-trouble-main.html
+Cisco OSPF troubleshooting,https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/12151-trouble-main.html
+https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/12151-trouble-main.html,https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/12151-trouble-main.html
+https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13699-29.html,https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13699-29.html
+https://www.dell.com/support/kbdoc/en-us/000120181/how-to-manage-multiple-spanning-tree-mstp-on-dell-networking-forcet10-datacenter-switches,https://www.dell.com/support/kbdoc/en-us/000120181/how-to-manage-multiple-spanning-tree-mstp-on-dell-networking-forcet10-datacenter-switches
+Dell RSTP guide,https://www.dell.com/support/kbdoc/en-us/000120242/how-to-manage-rapid-spanning-tree-rstp-thru-web-interface-gui-on-dell-networking-powerconnect-switches
+https://www.dell.com/support/kbdoc/en-us/000120242/how-to-manage-rapid-spanning-tree-rstp-thru-web-interface-gui-on-dell-networking-powerconnect-switches,https://www.dell.com/support/kbdoc/en-us/000120242/how-to-manage-rapid-spanning-tree-rstp-thru-web-interface-gui-on-dell-networking-powerconnect-switches
+Dell SONiC spanning tree,https://www.dell.com/support/kbdoc/en-us/000222882/dell-networking-sonic-how-to-configure-pvst-and-rapid-pvst
+https://www.dell.com/support/kbdoc/en-us/000222882/dell-networking-sonic-how-to-configure-pvst-and-rapid-pvst,https://www.dell.com/support/kbdoc/en-us/000222882/dell-networking-sonic-how-to-configure-pvst-and-rapid-pvst
+Juniper BGP sessions,https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html,https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+Juniper network troubleshooting,https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-network-issues.html
+https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-network-issues.html,https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-network-issues.html
+https://www.juniper.net/documentation/us/en/software/junos/mpls/topics/topic-map/troubleshooting-mpls.html,https://www.juniper.net/documentation/us/en/software/junos/mpls/topics/topic-map/troubleshooting-mpls.html

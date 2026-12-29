@@ -34,7 +34,7 @@ sbom:
 
 # Known vulnerabilities in code that the program really calls.
 scan:
-	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/... ./internal/... ./packaging/...
 	cd frontend && npm audit --omit=dev
 
 # macOS application bundle for Apple silicon and Intel. Ad-hoc signed only;
@@ -95,7 +95,7 @@ icon:
 	$(WAILS) generate icons -input build/icon.png -windowsfilename packaging/windows/GeekTerm.ico -macfilename build/unused.icns
 
 vet:
-	go vet ./...
+	go vet ./cmd/... ./internal/... ./packaging/...
 test-go:
 	go test -race ./internal/...
 test-frontend:

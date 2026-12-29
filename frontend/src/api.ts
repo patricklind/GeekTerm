@@ -94,6 +94,8 @@ export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family
 export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
+export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string }
+export interface CLIAnalysisEvent { term: string; finding: CLIAnalysisFinding }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
 export interface PlannedSubnet { request: number; count: string; prefix: string }
@@ -269,6 +271,7 @@ export const api = {
   restartUpdate: () => up<void>("Restart"),
   startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
   stopNet: (id: string) => e<void>("Stop", id),
+  cliAnalysis: (term: string, action: "enable" | "pause" | "resume" | "clear" | "disable") => e<void>("CLIAnalysis", term, action),
   lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
   planSubnets: (network: string, counts: string) => e<PlannedSubnet[]>("PlanSubnets", network, counts),
