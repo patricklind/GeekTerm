@@ -100,6 +100,26 @@ func TestMistakes(t *testing.T) {
 	}
 }
 
+func TestRecursiveFunctionsAreRejected(t *testing.T) {
+	if _, _, _, err := start(context.Background(), "def repeat():\n    repeat()\nrepeat()\n", nil); err == nil || !strings.Contains(err.Error(), "called recursively") {
+		t.Fatalf("recursive function was not refused at runtime: %v", err)
+	}
+}
+
+func TestFindBoundsResults(t *testing.T) {
+	for src, want := range map[string]string{
+		`find("x", "x" * 10001)`:                    "find() found too many matches",
+		`find("((((((((((x))))))))))", "x" * 9091)`: "find() found too many matches",
+	} {
+		if _, _, _, err := start(context.Background(), src, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+	if _, _, _, err := start(context.Background(), `matches = find("((((((((((x))))))))))", "x" * 9090)`, nil); err != nil {
+		t.Fatalf("result at the capture-value limit was rejected: %v", err)
+	}
+}
+
 // What a recording looks like must be a script that can run.
 func TestRecordedScript(t *testing.T) {
 	if err := Check("send(\"copy run start\\n\")\nif wait(\"Name [x]?\") == None:\n    fail(\"no question: Name [x]?\")\nsend(\"\\x03\")\n# end\n"); err != nil {

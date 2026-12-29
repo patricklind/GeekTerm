@@ -2,7 +2,7 @@
 
 Open **Terminal > Scripts** or the Scripts button. Write a script, give it a name, and run it in the current terminal or in all connected ones in the window. The panel shows what each run printed and how it ended.
 
-Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network.
+Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. Recursive functions are not allowed. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network.
 
 ## Record one
 
@@ -21,7 +21,7 @@ Choose **Record**, do the work in the terminal, and choose **Stop recording**. T
 | `send(text)` | Types a text. `\n` is Enter. Refused where a password is asked for |
 | `wait(text, timeout=30, regex=False)` | Waits for a text, or one of a list of texts, and gives everything up to and with it. Gives `None` if it does not come |
 | `send_password(timeout=30)` | Waits for a question for a password and answers it from the session's credential profile, or asks you. The script never sees the password |
-| `find(pattern, text)` | A list of all matches of a [regular expression](https://github.com/google/re2/wiki/Syntax). With groups, each match is a tuple. `^` and `$` match at every line |
+| `find(pattern, text)` | A list of matches of a [regular expression](https://github.com/google/re2/wiki/Syntax), up to 10,000 matches and 100,000 match and capture values per call. With groups, each match is a tuple. `^` and `$` match at every line. An error is returned if the result would exceed either limit |
 | `save(name, text)` | Saves a file in GeekTerm's `output` folder (**Terminal > Show Folder with Script Files**). A file is never replaced; the new one gets a number |
 | `print(...)` | Shows a text in the panel |
 | `sleep(seconds)` | Waits |

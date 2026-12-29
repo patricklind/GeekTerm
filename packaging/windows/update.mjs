@@ -8,6 +8,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { assertPEArchitecture } from "./pe.mjs";
 
 const arch = process.argv[2] ?? "amd64", port = 8123, debug = 9224, version = "99.0.0";
 const at = fs.mkdtempSync(path.join(os.tmpdir(), "geekterm-update-"));
@@ -33,10 +34,15 @@ const flags = `-X ${pkg}.Key=${raw(publicKey, "x")} -X ${pkg}.Base=http://127.0.
 const main = path.resolve("cmd/desktop/main.go"), door = path.join(at, "main.go"), overlay = path.join(at, "overlay.json");
 const source = fs.readFileSync(main, "utf8"), options = "application.WindowsOptions{";
 if (source.split(options).length !== 2) throw new Error("cmd/desktop/main.go has changed; change this test too");
-fs.writeFileSync(door, source.replace(options, `${options}AdditionalBrowserArgs: []string{"--remote-debugging-port=${debug}", "--lang=en"}, `));
+fs.writeFileSync(door, source.replace(options, `${options}AdditionalBrowserArgs: []string{"--remote-debugging-address=127.0.0.1", "--remote-debugging-port=${debug}", "--lang=en"}, `));
 fs.writeFileSync(overlay, JSON.stringify({ Replace: { [main]: door } }));
 execFileSync("go", ["build", "-overlay", overlay, "-trimpath", "-tags", "production", "-ldflags", `-s -w -H windowsgui ${flags}`, "-o", exe, "./cmd/desktop"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOARCH: arch } });
-for (const a of ["amd64", "arm64"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-windows-${a}.exe`), Buffer.concat([fs.readFileSync(exe), Buffer.from("the new version")]));
+for (const target of ["amd64", "arm64"]) {
+  const built = target === arch ? exe : path.join(at, `GeekTerm-${target}.exe`);
+  if (target !== arch) execFileSync("go", ["build", "-overlay", overlay, "-trimpath", "-tags", "production", "-ldflags", `-s -w -H windowsgui ${flags}`, "-o", built, "./cmd/desktop"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOARCH: target } });
+  assertPEArchitecture(fs.readFileSync(built), target, built);
+  fs.writeFileSync(path.join(files, `GeekTerm-${version}-windows-${target}.exe`), Buffer.concat([fs.readFileSync(built), Buffer.from("the new version")]));
+}
 for (const n of ["macos.zip", "setup.exe", "x64.msi", "arm64.msi"]) fs.writeFileSync(path.join(files, `GeekTerm-${version}-${n}`), "not used");
 fs.writeFileSync(path.join(at, "notes"), "A version for trying");
 execFileSync("go", ["run", "-ldflags", flags, "./packaging/release", "sign", version, files, path.join(at, "notes")], { stdio: "inherit", env: { ...process.env, UPDATE_KEY: raw(privateKey, "d") } });
@@ -57,7 +63,10 @@ async function page(run, ...values) {
   // This computer only; the debugging port has no HTTPS.
   // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
   const t = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).find((x) => x.type === "page");
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  if (!t) throw new Error("WebView2 has no page target");
+  const endpoint = new URL(t.webSocketDebuggerUrl);
+  if (endpoint.protocol !== "ws:" || endpoint.hostname !== "127.0.0.1" || Number(endpoint.port) !== debug) throw new Error("WebView2 returned a WebSocket outside the test's loopback endpoint");
+  const ws = new WebSocket(endpoint);
   // One question at a time.
   let last = 0, answer = () => {};
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === last) answer(d); };

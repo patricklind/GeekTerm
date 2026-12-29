@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -24,20 +23,17 @@ const (
 	maxOutput = 1 << 20
 	maxSaved  = 16 << 20
 	maxFiles  = 1000
+	// find bounds the number of matches and capture values it can create from
+	// terminal output in one call.
+	maxFindMatches = 10_000
+	maxFindValues  = 100_000
 	// maxSteps stops a loop that never waits for anything. A turn of
-	// a loop or a call is ten steps. The limit also keeps a value that grows by one level at
-	// each turn from being nested so deep that writing it out uses up the stack,
-	// which nothing can catch. A script made to nest thousands of levels at each
-	// turn can still do that; it only hurts the one who runs it.
+	// a loop or a call is ten steps.
 	maxSteps = 10_000_000
 	maxWait  = 24 * time.Hour
 )
 
-// The stack may grow to twice the usual, so that a value
-// with maxSteps/10 levels has room to spare.
-func init() { debug.SetMaxStack(2_000_000_000) }
-
-var options = &syntax.FileOptions{Set: true, While: true, TopLevelControl: true, GlobalReassign: true, Recursion: true}
+var options = &syntax.FileOptions{Set: true, While: true, TopLevelControl: true, GlobalReassign: true}
 
 // terminalAPI is what a script does with a terminal; *terminal.Tap has it.
 type terminalAPI interface {
@@ -239,7 +235,7 @@ func (j *job) sleep(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	}
 }
 
-// find returns every match: its groups as a tuple, or its text without groups.
+// find returns bounded matches: their groups as tuples, or their text without groups.
 func find(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kw []starlark.Tuple) (starlark.Value, error) {
 	var pattern, text string
 	if err := starlark.UnpackArgs(b.Name(), args, kw, "pattern", &pattern, "text", &text); err != nil {
@@ -249,8 +245,13 @@ func find(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kw []sta
 	if err != nil {
 		return nil, err
 	}
+	limit := min(maxFindMatches, maxFindValues/(re.NumSubexp()+1))
+	matches := re.FindAllStringSubmatch(text, limit+1)
+	if len(matches) > limit {
+		return nil, errors.New("find() found too many matches")
+	}
 	var out []starlark.Value
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
+	for _, m := range matches {
 		if len(m) == 1 {
 			out = append(out, starlark.String(m[0]))
 			continue

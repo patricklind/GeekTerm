@@ -59,14 +59,21 @@ type Manager struct {
 	// before the first use. Keep saves it, for the next time the program runs.
 	Left []Leftover
 	Keep func([]Leftover)
+	// SaveResumes synchronously saves resumable download metadata. An empty
+	// slice clears the saved state. Resolved credentials are never included.
+	SaveResumes func([]ResumeRecord) error
 
-	mu     sync.Mutex
-	open   map[string]*channel
-	jobs   []*job
-	picks  map[string][]string
-	lines  map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
-	now    map[string]string        // the terminal that shows the transfers of a place
-	sweeps map[string]*sync.RWMutex // see sweep
+	mu        sync.Mutex
+	resumeMu  sync.Mutex
+	workers   sync.WaitGroup
+	closing   bool
+	closeDone chan struct{}
+	open      map[string]*channel
+	jobs      []*job
+	picks     map[string][]string
+	lines     map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
+	now       map[string]string        // the terminal that shows the transfers of a place
+	sweeps    map[string]*sync.RWMutex // see sweep
 }
 
 type channel struct {
@@ -110,11 +117,21 @@ func wait[T any](ctx context.Context, limit time.Duration, do func() (T, error))
 }
 
 func (m *Manager) channel(term string) (*channel, error) {
+	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return nil, errors.New("file transfer manager is closing")
+	}
+	m.mu.Unlock()
 	cl, err := m.Client(term)
 	if err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return nil, errors.New("file transfer manager is closing")
+	}
 	if m.open == nil {
 		m.open = map[string]*channel{}
 	}
@@ -226,16 +243,37 @@ func (m *Manager) End(term string) {
 	m.forget(old)
 }
 
-// Close stops everything. Nothing can go on after the program ends, so the
-// beginnings of files are removed. Those on servers that are out of reach are
-// left for the next time.
+// Close stops transfers. Download parts are kept only when their resumable
+// state can be saved; upload cleanup continues through the existing path.
 func (m *Manager) Close() {
 	m.mu.Lock()
+	if m.closing {
+		done := m.closeDone
+		m.mu.Unlock()
+		if done != nil {
+			<-done
+		}
+		return
+	}
+	m.closing = true
+	m.closeDone = make(chan struct{})
+	done := m.closeDone
 	all := slices.Clone(m.jobs)
 	for _, j := range all {
-		j.cancel(errCancelled)
+		cause := errCancelled
+		if m.SaveResumes != nil && j.rest != nil && !j.t.Up && j.place != "" {
+			cause = errLost
+		}
+		j.cancel(cause)
+	}
+	open := map[string]*sftp.Client{}
+	for term, ch := range m.open {
+		if ch.c != nil {
+			open[term] = ch.c
+		}
 	}
 	m.mu.Unlock()
+	defer close(done)
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		m.mu.Lock()
 		busy := slices.ContainsFunc(all, func(j *job) bool { return !ended(j.t.State) })
@@ -244,24 +282,24 @@ func (m *Manager) Close() {
 			break
 		}
 	}
-	m.mu.Lock()
-	all = slices.DeleteFunc(all, func(j *job) bool { return !ended(j.t.State) })
-	m.jobs = nil
-	open := map[string]*sftp.Client{}
-	for term, ch := range m.open {
-		if ch.c != nil {
-			open[term] = ch.c
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	var tidy sync.WaitGroup
+	for term, c := range open {
+		tidy.Go(func() { m.tidy(ctx, term, c) })
 	}
+	tidy.Wait()
+	cancel()
+	for _, c := range open {
+		_ = c.Close() // unblock any transfer still inside an SFTP operation
+	}
+	m.workers.Wait()
+	m.persistResumes()
+	m.mu.Lock()
+	all = slices.DeleteFunc(slices.Clone(m.jobs), func(j *job) bool { return !ended(j.t.State) })
+	m.jobs = nil
+	m.open = nil
 	m.mu.Unlock()
 	m.forget(all)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	var wg sync.WaitGroup
-	for term, c := range open {
-		wg.Go(func() { m.tidy(ctx, term, c) })
-	}
-	wg.Wait()
 }
 
 // on runs one short operation on the server.

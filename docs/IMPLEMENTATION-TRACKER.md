@@ -10,7 +10,7 @@
 - [ ] Try the Windows program by hand: local shell (ConPTY), SSH agent, dialogs
 - [ ] Try on a real Intel Mac; build and try on Linux
 - [x] Translate the core error messages
-- [ ] Refuse keychain passwords that Windows cannot store (over 2,560 bytes) with a clear message
+- [x] Refuse keychain passwords over Windows Credential Manager's 2,560-byte limit before calling the operating system, with a clear message
 
 ## Next: phase 2
 
@@ -33,7 +33,8 @@
 - [ ] Try the command line on Windows
 - [x] Resuming a transfer after a lost connection
 - [x] Removing the half file of an upload that is given up
-- [ ] Resuming after a restart, replacing a file without a gap
+- [x] Resume an interrupted SFTP download after a normal quit and restart, for the same verified server identity
+- [ ] Resume uploads and SCP transfers after a restart; replace a file without a gap
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Import from PuTTY and KiTTY, and into folders that are there
 - [x] Session templates

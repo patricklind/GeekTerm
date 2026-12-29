@@ -133,6 +133,12 @@ func (Keychain) Resolve(_ context.Context, ref string) (*Secret, error) {
 
 // Store saves value under a new reference.
 func (Keychain) Store(value string) (string, error) {
+	// Windows Credential Manager rejects entries above 2,560 bytes. Check
+	// before calling it so the user gets a clear, stable error. Other operating
+	// systems have different limits and report their own errors below.
+	if tooLongForKeychain(runtime.GOOS, len(value)) {
+		return "", errors.New("this is too long for the password store of the computer; keep it in a password manager instead")
+	}
 	id := uuid.NewString()
 	if err := keyring.Set(keychainService, id, value); errors.Is(err, keyring.ErrSetDataTooBig) {
 		return "", errors.New("this is too long for the password store of the computer; keep it in a password manager instead")
@@ -140,6 +146,10 @@ func (Keychain) Store(value string) (string, error) {
 		return "", fmt.Errorf("system credential store: %w", err)
 	}
 	return keychainScheme + "://" + id, nil
+}
+
+func tooLongForKeychain(goos string, size int) bool {
+	return goos == "windows" && size > 2560
 }
 
 func (Keychain) Delete(ref string) error {

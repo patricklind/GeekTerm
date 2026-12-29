@@ -61,7 +61,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
-|  | Copy on select | Partly | Tried with a simulated core, not in the real window | 1 |
+|  | Copy on select | Partly | Enabled by default; settled terminal selections replace the system clipboard. Can be turned off in Settings. Not yet verified in the packaged app | 1 |
 |  | Paste with middle or right click | Done | Settings, off by default; tried in the interface test only | 2 |
 |  | Copy with colours | Partly | From the right-click menu, as HTML and text; checked in a browser, not yet in the packaged application. A block selection is copied without colours | 2 |
 |  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
@@ -114,7 +114,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
 |  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Cisco IOS / IOS XE PEM certificate import is supported; tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
-| Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Goes on after a lost connection. No dragging out of it | 5 |
+| Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Interrupted downloads can resume after a normal quit and restart for the same verified server identity. Uploads resume after a lost connection while GeekTerm runs. No dragging files out | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for files whose names are known, tested with OpenSSH; the others not started | 5, 7 |
@@ -136,6 +136,8 @@ Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 
 Network tools: ping, traceroute, port check, DNS lookup and subnet calculator: done. The subnet tool also plans variable-length IPv4 and IPv6 subnets from requested host counts. The port check and DNS lookup can also go through the SSH connection of a terminal. Ping and traceroute can also run on the server of that terminal, with its own programs. Who an IP address, an AS number or a MAC address belongs to can be looked up.
+
+Local device diagnosis: an offline rule set is implemented in Network tools > Diagnose. It checks a bounded snapshot of the active terminal buffer or text pasted by the user for down interfaces, non-zero interface error counters, and Rx power below a low warning or alarm threshold reported by the optic. Fixtures cover Cisco-like interface lines, Junos physical-interface state, Linux `ip link` state, and optical thresholds. Matching findings can expand into related fault guides from the user-provided 70-entry fault database, bundled locally with its source URLs. Suggested commands are display-only reference text. The analyzer does not poll devices, run commands, or send text anywhere. Rules recognize specific text formats and do not establish that the whole network is healthy; real equipment coverage remains to be validated. The supplied database README does not state a data license, so review its redistribution terms before publishing a release that includes it.
 
 ## Also planned
 
