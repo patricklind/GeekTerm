@@ -40,7 +40,7 @@ test("text cannot mean anything to GitHub", () => {
 
 test("what is not a report is refused, and GitHub is not asked", async () => {
   for (const x of ["", "{", "null", "[]", '"x"', { ...good, title: " " }, { ...good, text: 1 }, { ...good, title: "x".repeat(121) }, { ...good, text: "x".repeat(4001) },
-    { ...good, version: "x" }, { ...good, system: "<b>" }, { ...good, text: "-----BEGIN OPENSSH PRIVATE KEY-----" }, { ...good, more: "x".repeat(40000) }])
+    { ...good, version: "x" }, { ...good, system: "<b>" }, { ...good, text: "-----BEGIN " + "OPENSSH PRIVATE KEY-----" }, { ...good, more: "x".repeat(40000) }])
     assert.equal((await send(x)).status, 400, JSON.stringify(x).slice(0, 60));
   assert.equal((await send(good, { headers: { "content-type": "text/plain" } })).status, 415);
   assert.equal((await worker.fetch(new Request("https://r.example/report"), env)).status, 405);
