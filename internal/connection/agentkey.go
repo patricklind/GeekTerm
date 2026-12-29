@@ -89,6 +89,7 @@ type AgentKey struct {
 	Fingerprint string `json:"fingerprint"`
 	Type        string `json:"type"`
 	Comment     string `json:"comment"`
+	Public      string `json:"public"` // public key only; private material stays in the agent
 }
 
 // AgentKeys lists what the agent called socket has.
@@ -126,7 +127,7 @@ func AgentKeys(ctx context.Context, socket string) ([]AgentKey, error) {
 			continue
 		}
 		seen[f] = true
-		out = append(out, AgentKey{Key: "agent:" + socket + ":" + f, Fingerprint: f, Type: bare(raw).Type(), Comment: k.Comment})
+		out = append(out, AgentKey{Key: "agent:" + socket + ":" + f, Fingerprint: f, Type: bare(raw).Type(), Comment: k.Comment, Public: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(bare(raw))))})
 	}
 	return out, nil
 }
