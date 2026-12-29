@@ -33,4 +33,6 @@ if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
 fi
 git tag "v$v"
 git push origin "refs/tags/v$v"
-gh workflow run build.yml --ref "v$v"
+# A branch may have the same name as this tag. Dispatch on main and pass the
+# tag explicitly; the workflow verifies that it points to this exact commit.
+gh workflow run build.yml --ref main -f "release_tag=v$v"
