@@ -1,7 +1,7 @@
 // SSH keys: make, convert, and hand to the agent or a server.
 import { useEffect, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
-import { api, message, type KeyInfo } from "./api";
+import { api, message, type KeyInfo, type KeyTarget } from "./api";
 import { t } from "./i18n";
 import { Modal, Row } from "./ui";
 
@@ -16,12 +16,21 @@ const fileName = (p: string) => p.split(/[\\/]/).pop()!;
 export function KeysDialog({ server, onClose }: { server: Server | null; onClose: () => void }) {
   // Fixed when the dialog opens: the key must not end up on another server.
   const [to] = useState(server);
-  const [list, setList] = useState<KeyInfo[] | null>(null), [agentKeys, setAgentKeys] = useState<AgentChoice[] | null>(null), [agentsBusy, setAgentsBusy] = useState(false), [step, setStep] = useState<Step>(null), [err, setErr] = useState(""), [done, setDone] = useState("");
+  const [target, setTarget] = useState<KeyTarget | null>(null), [targetLoading, setTargetLoading] = useState(!!server), [targetError, setTargetError] = useState("");
+  const [list, setList] = useState<KeyInfo[] | null>(null), [listFailed, setListFailed] = useState(false), [agentKeys, setAgentKeys] = useState<AgentChoice[] | null>(null), [agentsBusy, setAgentsBusy] = useState(false), [step, setStep] = useState<Step>(null), [err, setErr] = useState(""), [done, setDone] = useState("");
   const [kind, setKind] = useState("ed25519"), [comment, setComment] = useState(""), [pass, setPass] = useState(""), [p1, setP1] = useState(""), [p2, setP2] = useState(""), [hours, setHours] = useState(0);
   const fail = (e: unknown) => { setDone(""); setErr(message(e)); };
   // Keys from other folders stay in the list while the dialog is open.
   const put = (x: KeyInfo) => setList((l) => [...(l ?? []).filter((y) => y.id !== x.id), x]);
-  useEffect(() => { api.sshKeys().then(setList, (e) => { setList([]); fail(e); }); }, []);
+  useEffect(() => {
+    api.sshKeys().then(setList, (e) => { setListFailed(true); setList([]); fail(e); });
+    if (!to) return;
+    let live = true;
+    api.keyTarget(to.term).then((x) => { if (live) { setTarget(x); setTargetLoading(false); } }, () => {
+      if (live) { setTargetError(t("Could not inspect the connected SSH server. Reconnect and try again.")); setTargetLoading(false); }
+    });
+    return () => { live = false; };
+  }, [to]);
   const go = (s: Step) => { setErr(""); setDone(""); setPass(""); setP1(""); setP2(""); setHours(0); setComment(s && s.k === "convert" ? s.key.comment : ""); setStep(s); };
   const finish = (text: string) => { go(null); setDone(text); };
   const findAgentKeys = async () => {
@@ -65,6 +74,7 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
       <Modal key="install" title={t("Put the key on {name}?", { name: to!.title })} submit={t("Put on the server")} onClose={() => go(null)}
         onSubmit={async () => { const added = await api.installKey(x.id, to!.term); finish(added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title })); }}>
         <p>{t("Whoever has this key can then log in as the user the terminal is logged in as. Only the public key is sent. It is added to ~/.ssh/authorized_keys.")}</p>
+        {target && <p><b>{t("Connected as")}</b><br /><span className="mono">{target.user}@{target.address}</span></p>}
         <p className="mono finger">{x.type} {x.fingerprint}<br />{x.label}</p>
       </Modal>
     );
@@ -89,23 +99,28 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
   return (
     <Modal key="list" title={t("SSH keys")} onClose={onClose} wide>
       {err && <p className="error" role="alert">{err}</p>}
+      {targetError && <p className="error" role="alert">{targetError}</p>}
       {done && <p className="note" role="status">{done}</p>}
-      {list?.length === 0 && <p className="note">{t("No private keys in ~/.ssh")}</p>}
+      {to && targetLoading && <p className="note" role="status">{t("Checking the connected server…")}</p>}
+      {!to && <p className="note">{t("Connect a terminal with SSH before putting a key on a server.")}</p>}
+      {list?.length === 0 && !listFailed && <p className="note">{t("No private keys in ~/.ssh")}</p>}
       <ul className="list keys">{list?.map((x) => <li key={x.id}>
         <span><b>{fileName(x.path)}</b><small>{x.type}{x.putty && " · PuTTY"}{x.comment && ` · ${x.comment}`}{x.encrypted ? "" : ` · ${t("no passphrase")}`}</small>{x.fingerprint && <small className="mono">{x.fingerprint}</small>}{x.cert && <small>{t("Certificate")}: {x.cert}</small>}</span>
         <div>
           <button type="button" disabled={!x.public} onClick={() => Clipboard.SetText(x.public).then(() => { setErr(""); setDone(t("The public key is copied.")); }, fail)}>{t("Copy public key")}</button>
-          <button type="button" disabled={!to || !x.public} title={to ? undefined : t("Connect the terminal to a server with SSH first.")} onClick={() => go({ k: "install", key: { id: x.id, type: x.type, fingerprint: x.fingerprint, label: fileName(x.path) } })}>{t("Put on server…")}</button>
+          <button type="button" disabled={!to || !target || !x.public} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : t("Checking the connected server…")} aria-label={t("Put {name} on server", { name: fileName(x.path) })} onClick={() => go({ k: "install", key: { id: x.id, type: x.type, fingerprint: x.fingerprint, label: fileName(x.path) } })}>{t("Put on server…")}</button>
           <button type="button" onClick={() => go({ k: "agent", key: x })}>{t("Add to agent…")}</button>
           <button type="button" onClick={() => go({ k: "convert", key: x })}>{x.putty ? t("Convert…") : t("Save a copy…")}</button>
         </div></li>)}</ul>
+      {targetError && <p className="note">{targetError}</p>}
       {agentKeys !== null && <section className="agent-keys"><h3>{t("SSH agent keys")}</h3>
         {agentKeys.length ? <ul className="list keys">{agentKeys.map((x) => <li key={x.key}>
           <span><b>{x.comment || t("SSH agent key")}</b><small>{x.type} · {x.source}</small><small className="mono">{x.fingerprint}</small></span>
-          <div><button type="button" disabled={!to} title={to ? undefined : t("Connect the terminal to a server with SSH first.")} onClick={() => go({ k: "install", key: { id: x.key, type: x.type, fingerprint: x.fingerprint, label: x.source + (x.comment ? " · " + x.comment : "") } })}>{t("Put on server…")}</button></div>
+          <div><button type="button" disabled={!to || !target} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : t("Checking the connected server…")} aria-label={t("Put {name} on server", { name: x.source + (x.comment ? " · " + x.comment : "") })} onClick={() => go({ k: "install", key: { id: x.key, type: x.type, fingerprint: x.fingerprint, label: x.source + (x.comment ? " · " + x.comment : "") } })}>{t("Put on server…")}</button></div>
         </li>)}</ul> : !err && <p className="note">{t("No keys were found in available SSH agents.")}</p>}
       </section>}
       <button type="button" disabled={agentsBusy} aria-busy={agentsBusy || undefined} onClick={() => void findAgentKeys()}>{agentsBusy ? t("Looking for SSH agent keys…") : agentKeys === null ? t("Find keys in SSH agents…") : t("Refresh SSH agent keys")}</button>
+      {agentsBusy && <p className="note" role="status">{t("Looking for SSH agent keys…")}</p>}
       <button type="button" onClick={() => go({ k: "new" })}>{t("New key…")}</button> <button type="button" onClick={() => api.openKey().then((x) => { if (x) { setErr(""); setDone(""); put(x); } }, fail)}>{t("Open a key file…")}</button>
       <p className="note">{t("Shows the keys in ~/.ssh. PuTTY keys (.ppk) can be opened, and be used directly in a credential profile.")}</p>
     </Modal>
