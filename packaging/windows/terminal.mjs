@@ -119,6 +119,10 @@ try {
     input.focus();
     return true;
   }));
+  await until("the local PowerShell prompt", 30, () => page(() => [...document.querySelectorAll(".xt .xterm-rows")].some((row) => row.innerText.includes("PS "))));
+  await page(() => document.querySelector(".xt .xterm-helper-textarea")?.focus());
+  await until("terminal keyboard focus", 5, () => page(() => document.activeElement === document.querySelector(".xt .xterm-helper-textarea")));
+  await sleep(250);
 
   const marker = "geektermkeyboardcheck";
   await typeLine("echo " + marker);
