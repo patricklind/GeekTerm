@@ -7,6 +7,19 @@ if ! printf '%s\n' "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?'; then
 	echo "\"$v\" is not a version" >&2
 	exit 1
 fi
+
+dispatch_release() {
+	: "${GITHUB_RUN_ID:?missing GitHub run id}"
+	dispatch_ref="v$v-release.$GITHUB_RUN_ID"
+	if git show-ref --verify --quiet "refs/tags/$dispatch_ref"; then
+		echo "release dispatch tag already exists: $dispatch_ref" >&2
+		exit 1
+	fi
+	git tag "$dispatch_ref"
+	git push origin "refs/tags/$dispatch_ref"
+	gh workflow run release.yml --ref "$dispatch_ref" -f "release_tag=v$v" -f "source_run_id=$GITHUB_RUN_ID"
+}
+
 if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
 	if [ "${DRY_RUN:-}" ]; then
 		echo "$v already has a tag; nothing to do"
@@ -16,9 +29,7 @@ if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
 		echo "$v has already been published; nothing to do"
 		exit 0
 	fi
-	# Reuse this successful main run’s artifacts. The release workflow runs on the tag,
-	# so the protected release environment sees a tag ref.
-	gh workflow run release.yml --ref "v$v" -f "release_tag=v$v" -f "source_run_id=${GITHUB_RUN_ID:?missing GitHub run id}"
+	dispatch_release
 	exit 0
 fi
 if [ -z "$(awk -v v="$v" '/^## /{on=($2==v); next} on' CHANGELOG.md | tr -d '[:space:]')" ]; then
@@ -34,8 +45,6 @@ if [ "${DRY_RUN:-}" ]; then
 	echo "would tag v$v"
 	exit 0
 fi
-# GitHub lets no job tag a commit whose workflows differ from those on main now.
-# The newer commit has everything this one has, and its build tags the version.
 git fetch -q origin main
 if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
 	echo "::notice::main has newer workflows; the build of the newer commit tags the version"
@@ -43,6 +52,4 @@ if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
 fi
 git tag "v$v"
 git push origin "refs/tags/v$v"
-# A branch may have the same name as this tag. Dispatch on the tag ref and pass
-# this build run id so the release workflow can use exactly these artifacts.
-gh workflow run release.yml --ref "v$v" -f "release_tag=v$v" -f "source_run_id=${GITHUB_RUN_ID:?missing GitHub run id}"
+dispatch_release
