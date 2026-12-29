@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && inputs.release_tag == github.ref_name
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.release_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -43,12 +43,17 @@ jobs:
       - name: Verify the source build
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCH_REF: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
         run: |
-          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$'
+          printf '%s\\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z0-9.]+)?$'
+          test "$DISPATCH_REF" = "$RELEASE_TAG-release.$SOURCE_RUN_ID"
+          test "$SOURCE_RUN_ID" -gt 0
           tag_sha=$(git rev-parse "$RELEASE_TAG^{commit}")
           git fetch --no-tags origin main
+          git fetch --no-tags origin "refs/tags/$DISPATCH_REF:refs/tags/$DISPATCH_REF"
+          dispatch_sha=$(git rev-parse "$DISPATCH_REF^{commit}")
           source_run=
           attempt=0
           while [ "$attempt" -lt 36 ]; do
@@ -64,6 +69,7 @@ jobs:
           test "$(printf '%s' "$source_run" | jq -r .event)" = push
           test "$(printf '%s' "$source_run" | jq -r .head_branch)" = main
           source_sha=$(printf '%s' "$source_run" | jq -r .head_sha)
+          test "$dispatch_sha" = "$source_sha"
           git fetch --no-tags origin "$source_sha"
           git merge-base --is-ancestor "$tag_sha" "$source_sha"
           if ! git diff --quiet "$tag_sha" "$source_sha" -- . ':!.github/workflows' ':!packaging/release/tag.sh' ':!VERSION.md' ':!docs/RELEASING.md'; then
