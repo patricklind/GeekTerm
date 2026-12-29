@@ -256,7 +256,7 @@ func (s *KeyService) Target(term string) (KeyTarget, error) {
 
 // Install puts the public key on the server that a terminal is connected to.
 // It returns false if the key was there already.
-func (s *KeyService) Install(ctx context.Context, id, term string) (bool, error) {
+func (s *KeyService) Install(ctx context.Context, id, term string, expected KeyTarget) (bool, error) {
 	var line, fingerprint string
 	if strings.HasPrefix(id, "agent:") {
 		x, err := connection.PublicAgentKey(ctx, id)
@@ -282,9 +282,13 @@ func (s *KeyService) Install(ctx context.Context, id, term string) (bool, error)
 	if err != nil {
 		return false, err
 	}
+	address := c.RemoteAddr().String()
+	if c.User() != expected.User || address != expected.Address {
+		return false, errors.New("the connected server changed; reopen SSH keys to confirm the destination again")
+	}
 	added, err := keys.Install(ctx, c, line, 30*time.Second)
 	if err == nil && added {
-		s.c.Engine.Audit("key.installed", fingerprint+" "+c.User()+"@"+c.RemoteAddr().String())
+		s.c.Engine.Audit("key.installed", fingerprint+" "+c.User()+"@"+address)
 	}
 	return added, err
 }
