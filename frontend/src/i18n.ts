@@ -1,5 +1,9 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
+  "Could not inspect the connected SSH server. Reconnect and try again.": "Kunne ikke kontrollere den forbundne SSH-server. Forbind igen, og prøv igen.",
+  "Connected as": "Forbundet som", "Checking the connected server…": "Kontrollerer den forbundne server…",
+  "Connect a terminal with SSH before putting a key on a server.": "Forbind en terminal med SSH, før du lægger en nøgle på en server.",
+  "Put {name} on server": "Læg {name} på serveren",
   "Could not read SSH agent keys. Unlock your password manager and try again.": "Kunne ikke læse SSH-agentnøgler. Lås adgangskodeprogrammet op, og prøv igen.",
   "Find keys in SSH agents…": "Find nøgler i SSH-agenter…", "Refresh SSH agent keys": "Opdater SSH-agentnøgler", "Looking for SSH agent keys…": "Leder efter SSH-agentnøgler…",
   "SSH agent keys": "SSH-agentnøgler", "System SSH agent": "Systemets SSH-agent", "1Password SSH agent": "1Password SSH-agent", "SSH agent key": "SSH-agentnøgle",
