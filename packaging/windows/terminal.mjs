@@ -123,7 +123,6 @@ try {
   await until("the local PowerShell prompt", 30, () => page(() => [...document.querySelectorAll(".xt .xterm-rows")].some((row) => row.innerText.includes("PS "))));
   await page(() => document.querySelector(".xt .xterm-helper-textarea")?.focus());
   await until("terminal keyboard focus", 5, () => page(() => document.activeElement === document.querySelector(".xt .xterm-helper-textarea")));
-  await sleep(250);
 
   const marker = "geektermkeyboardcheck";
   await typeLine("echo " + marker);
@@ -155,7 +154,10 @@ try {
 } finally {
   ws?.close();
   try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
-  await Promise.race([childExit, sleep(5000)]);
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 5000);
+    void childExit.then(() => { clearTimeout(timer); resolve(); });
+  });
   if (failed) say("test data left at", at);
   else {
     for (let i = 0; i < 10; i++) {
