@@ -213,18 +213,33 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+// DNS fallback needs the same port on both transports. A free TCP port may
+// already be in use or reserved for UDP, so try another pair in that case.
+func dnsListeners(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	var lastErr error
+	for range 16 {
+		stream, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		packet, err := net.ListenPacket("udp4", stream.Addr().String())
+		if err == nil {
+			t.Cleanup(func() { packet.Close() })
+			t.Cleanup(func() { stream.Close() })
+			return packet, stream
+		}
+		stream.Close()
+		lastErr = err
+	}
+	t.Fatalf("listen on a shared TCP and UDP port: %v", lastErr)
+	return nil, nil
+}
+
 // answers is a DNS server that knows a few names.
 func answers(t *testing.T) string {
-	c, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
-	l, err := net.Listen("tcp", c.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
+	t.Helper()
+	c, l := dnsListeners(t)
 	name := func(s string) (b []byte) {
 		for _, l := range strings.Split(s, ".") {
 			b = append(append(b, byte(len(l))), l...)
