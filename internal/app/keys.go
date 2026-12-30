@@ -246,6 +246,12 @@ type KeyTarget struct {
 	Address string `json:"address"`
 }
 
+type KeyInstallResult struct {
+	Added        bool   `json:"added"`
+	SessionSaved bool   `json:"sessionSaved"`
+	SaveError    string `json:"saveError"`
+}
+
 func (s *KeyService) Target(term string) (KeyTarget, error) {
 	c, err := s.c.Engine.SSH(term)
 	if err != nil {
@@ -255,40 +261,69 @@ func (s *KeyService) Target(term string) (KeyTarget, error) {
 }
 
 // Install puts the public key on the server that a terminal is connected to.
-// It returns false if the key was there already.
-func (s *KeyService) Install(ctx context.Context, id, term string, expected KeyTarget) (bool, error) {
+// It reports whether the public key was added and whether the saved session
+// choice was updated. A key that already exists still updates that choice.
+func (s *KeyService) Install(ctx context.Context, id, term, sessionID string, expected KeyTarget) (KeyInstallResult, error) {
+	var result KeyInstallResult
+	activeSession := s.c.Engine.SessionID(term)
+	if sessionID != activeSession {
+		return result, errors.New("the selected session does not match this terminal")
+	}
 	var line, fingerprint string
 	if strings.HasPrefix(id, "agent:") {
 		x, err := connection.PublicAgentKey(ctx, id)
 		if err != nil {
-			return false, err
+			return result, err
 		}
 		line, fingerprint = x.Public, x.Fingerprint
 	} else {
 		p, err := s.path(id)
 		if err != nil {
-			return false, err
+			return result, err
 		}
 		x, err := keys.Look(p)
 		if err != nil {
-			return false, err
+			return result, err
 		}
 		if x.Public == "" {
-			return false, errors.New("the public key is not known; open the key once and save a copy")
+			return result, errors.New("the public key is not known; open the key once and save a copy")
 		}
 		line, fingerprint = x.Public, x.Fingerprint
 	}
 	c, err := s.c.Engine.SSH(term)
 	if err != nil {
-		return false, err
+		return result, err
 	}
 	address := c.RemoteAddr().String()
 	if c.User() != expected.User || address != expected.Address {
-		return false, errors.New("the connected server changed; reopen SSH keys to confirm the destination again")
+		return result, errors.New("the connected server changed; reopen SSH keys to confirm the destination again")
 	}
-	added, err := keys.Install(ctx, c, line, 30*time.Second)
-	if err == nil && added {
+	result.Added, err = keys.Install(ctx, c, line, 30*time.Second)
+	if err != nil {
+		return result, err
+	}
+	if result.Added {
 		s.c.Engine.Audit("key.installed", fingerprint+" "+c.User()+"@"+address)
 	}
-	return added, err
+	if sessionID != "" {
+		if s.c.Engine.SessionID(term) != sessionID {
+			result.SaveError = "the terminal session changed before its key choice could be saved"
+			return result, nil
+		}
+		choice := id
+		if !strings.HasPrefix(id, "agent:") {
+			choice, err = s.path(id)
+			if err != nil {
+				result.SaveError = "its key file path could not be saved: " + err.Error()
+				return result, nil
+			}
+		}
+		if err := s.c.Sessions.SetKey(ctx, sessionID, choice); err != nil {
+			result.SaveError = err.Error()
+			return result, nil
+		}
+		result.SessionSaved = true
+		changed("sessions")
+	}
+	return result, nil
 }

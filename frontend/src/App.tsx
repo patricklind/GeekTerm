@@ -164,7 +164,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     void loadKeys();
     api.equipment().then(setGear, fail);
     const off = Events.On("changed", (e) => {
-      if (e.data === "sessions") void reload();
+      if (e.data === "sessions") {
+        void reload();
+        for (const p of Object.values(live.current.panes)) if ("sessionId" in p.term.spec) {
+          const term = p.term, sessionId = p.term.spec.sessionId;
+          void api.session(sessionId).then(async (s) => term.applySession(s.settings, await api.inherited(s.folderId))).catch(fail);
+        }
+      }
       if (e.data === "commands") void load();
       if (e.data === "keys") void loadKeys();
       if (e.data === "schemes") api.schemes().then((l) => { setOwn(l); setOwned((n) => n + 1); }, fail);
@@ -212,8 +218,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
       mark: (mark) => patch({ mark }),
       lost: () => away(`${id} lost`),
-      confirmPaste: (text) => new Promise((ok) => {
-        if (!live.current.prefs.confirmPaste && !isRisky(text)) return ok(true);
+      confirmPaste: (text, required) => new Promise((ok) => {
+        if (!required && !isRisky(text)) return ok(true);
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
           body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text.slice(0, 20_000))}</pre>{text.length > 20_000 && <p className="note">{t("Only the first part is shown here.")}</p>}</> });
@@ -243,6 +249,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? turnTo(x, id) : x))),
     }, idle, ticket);
+    if ("sessionId" in spec) {
+      void api.session(spec.sessionId).then(async (s) => term.applySession(s.settings, await api.inherited(s.folderId))).catch(fail);
+    }
     return { id, title, detail, state: idle && !ticket ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
   };
   const addTab = (p: Pane, front = true) => {
@@ -916,7 +925,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   };
   // A program that uses the mouse gets the click, unless Shift is held.
   const middle = (e: React.MouseEvent, p: Pane) => {
-    if (e.button !== 1 || !prefs.middlePaste || (p.term.mouse && !e.shiftKey)) return;
+    if (e.button !== 1 || !p.term.preferences.middlePaste || (p.term.mouse && !e.shiftKey)) return;
     e.preventDefault();
     if (e.type === "auxclick") p.term.pasteClipboard().catch(fail);
   };
@@ -928,7 +937,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   };
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
     e.preventDefault();
-    if (prefs.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
+    if (p.term.preferences.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
     setMenu({ x: e.clientX, y: e.clientY, items: [
       { label: t("Copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Clear"), run: () => p.term.xterm.clear() },
       { label: t("Highlight the selected text"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), run: () => setMarked([]) }] : []), { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
@@ -1058,7 +1067,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
       {dialog?.k === "import-from" && <ImportFrom onClose={() => setDialog(null)} read={(v) => setDialog({ k: "import", v })} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}
-      {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title } : null} onClose={() => setDialog(null)} />}
+      {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title, sessionId: "sessionId" in (pane.term.spec) ? pane.term.spec.sessionId : "" } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "data" && <DataDialog onClose={() => setDialog(null)} />}

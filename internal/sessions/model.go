@@ -3,6 +3,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -103,6 +104,35 @@ type Settings struct {
 	// Columns is the width of the terminal, 0 to follow the window.
 	Columns *int `json:"columns,omitempty"`
 
+	// Per-terminal presentation and interaction preferences. Nil inherits from
+	// the containing folder and then the user's global terminal preferences.
+	FontFamily    *string  `json:"fontFamily,omitempty"`
+	FontSize      *int     `json:"fontSize,omitempty"`
+	Scrollback    *int     `json:"scrollback,omitempty"`
+	ScreenReader  *bool    `json:"screenReader,omitempty"`
+	LineHeight    *float64 `json:"lineHeight,omitempty"`
+	LetterSpacing *int     `json:"letterSpacing,omitempty"`
+	CursorStyle   *string  `json:"cursorStyle,omitempty"`
+	CursorBlink   *bool    `json:"cursorBlink,omitempty"`
+	BoldBright    *bool    `json:"boldBright,omitempty"`
+	Contrast      *float64 `json:"contrast,omitempty"`
+	Bell          *string  `json:"bell,omitempty"`
+	Activity      *bool    `json:"activity,omitempty"`
+	ScrollSpeed   *int     `json:"scrollSpeed,omitempty"`
+	FastScroll    *int     `json:"fastScroll,omitempty"`
+	TypeScrolls   *bool    `json:"typeScrolls,omitempty"`
+	KeepErased    *bool    `json:"keepErased,omitempty"`
+	Separators    *string  `json:"separators,omitempty"`
+	RightClick    *string  `json:"rightClick,omitempty"`
+	MiddlePaste   *bool    `json:"middlePaste,omitempty"`
+	ConfirmPaste  *bool    `json:"confirmPaste,omitempty"`
+	CopySelect    *bool    `json:"copySelect,omitempty"`
+	LinkClick     *bool    `json:"linkClick,omitempty"`
+	ForceSelect   *bool    `json:"forceSelect,omitempty"`
+	Reconnect     *bool    `json:"reconnect,omitempty"`
+	Retries       *int     `json:"retries,omitempty"`
+	OptionMeta    *bool    `json:"optionMeta,omitempty"`
+
 	// These are deliberately not inherited: weakening or giving up the
 	// encryption, opening tunnels and running a program on this computer
 	// must be decided for each session.
@@ -116,6 +146,58 @@ type Settings struct {
 	LoginSteps []LoginStep `json:"loginSteps,omitempty"` // answered after connecting
 
 	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
+
+	unknown map[string]json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON keeps fields written by a newer version so ordinary session
+// edits in this version do not silently erase settings it does not understand.
+func (s *Settings) UnmarshalJSON(data []byte) error {
+	type plain Settings
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	knownJSON, err := json.Marshal(decoded)
+	if err != nil {
+		return err
+	}
+	var known map[string]json.RawMessage
+	if err := json.Unmarshal(knownJSON, &known); err != nil {
+		return err
+	}
+	for key := range known {
+		delete(raw, key)
+	}
+	*s = Settings(decoded)
+	if len(raw) != 0 {
+		s.unknown = raw
+	}
+	return nil
+}
+
+// MarshalJSON writes supported fields and carries unknown fields through.
+// Known fields win if a caller has since set one of the same names.
+func (s Settings) MarshalJSON() ([]byte, error) {
+	type plain Settings
+	encoded, err := json.Marshal(plain(s))
+	if err != nil || len(s.unknown) == 0 {
+		return encoded, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return nil, err
+	}
+	for key, value := range s.unknown {
+		if _, present := fields[key]; !present {
+			fields[key] = value
+		}
+	}
+	return json.Marshal(fields)
 }
 
 type Folder struct {
@@ -189,6 +271,32 @@ type Effective struct {
 	Scheme            string            `json:"scheme"`
 	Charset           string            `json:"charset"`
 	Columns           int               `json:"columns"`
+	FontFamily        string            `json:"fontFamily"`
+	FontSize          int               `json:"fontSize"`
+	Scrollback        int               `json:"scrollback"`
+	ScreenReader      bool              `json:"screenReader"`
+	LineHeight        float64           `json:"lineHeight"`
+	LetterSpacing     int               `json:"letterSpacing"`
+	CursorStyle       string            `json:"cursorStyle"`
+	CursorBlink       bool              `json:"cursorBlink"`
+	BoldBright        bool              `json:"boldBright"`
+	Contrast          float64           `json:"contrast"`
+	Bell              string            `json:"bell"`
+	Activity          bool              `json:"activity"`
+	ScrollSpeed       int               `json:"scrollSpeed"`
+	FastScroll        int               `json:"fastScroll"`
+	TypeScrolls       bool              `json:"typeScrolls"`
+	KeepErased        bool              `json:"keepErased"`
+	Separators        string            `json:"separators"`
+	RightClick        string            `json:"rightClick"`
+	MiddlePaste       bool              `json:"middlePaste"`
+	ConfirmPaste      bool              `json:"confirmPaste"`
+	CopySelect        bool              `json:"copySelect"`
+	LinkClick         bool              `json:"linkClick"`
+	ForceSelect       bool              `json:"forceSelect"`
+	Reconnect         bool              `json:"reconnect"`
+	Retries           int               `json:"retries"`
+	OptionMeta        bool              `json:"optionMeta"`
 	RemoteCommand     string            `json:"remoteCommand"`
 	LoginSteps        []LoginStep       `json:"loginSteps"`
 	Origin            map[string]string `json:"origin"`
@@ -249,6 +357,32 @@ func resolve(layers []layer) Effective {
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
 	pick(&e.Columns, e.Origin, "columns", layers, func(s *Settings) *int { return s.Columns })
 	pick(&e.Charset, e.Origin, "charset", layers, func(s *Settings) *string { return s.Charset })
+	pick(&e.FontFamily, e.Origin, "fontFamily", layers, func(s *Settings) *string { return s.FontFamily })
+	pick(&e.FontSize, e.Origin, "fontSize", layers, func(s *Settings) *int { return s.FontSize })
+	pick(&e.Scrollback, e.Origin, "scrollback", layers, func(s *Settings) *int { return s.Scrollback })
+	pick(&e.ScreenReader, e.Origin, "screenReader", layers, func(s *Settings) *bool { return s.ScreenReader })
+	pick(&e.LineHeight, e.Origin, "lineHeight", layers, func(s *Settings) *float64 { return s.LineHeight })
+	pick(&e.LetterSpacing, e.Origin, "letterSpacing", layers, func(s *Settings) *int { return s.LetterSpacing })
+	pick(&e.CursorStyle, e.Origin, "cursorStyle", layers, func(s *Settings) *string { return s.CursorStyle })
+	pick(&e.CursorBlink, e.Origin, "cursorBlink", layers, func(s *Settings) *bool { return s.CursorBlink })
+	pick(&e.BoldBright, e.Origin, "boldBright", layers, func(s *Settings) *bool { return s.BoldBright })
+	pick(&e.Contrast, e.Origin, "contrast", layers, func(s *Settings) *float64 { return s.Contrast })
+	pick(&e.Bell, e.Origin, "bell", layers, func(s *Settings) *string { return s.Bell })
+	pick(&e.Activity, e.Origin, "activity", layers, func(s *Settings) *bool { return s.Activity })
+	pick(&e.ScrollSpeed, e.Origin, "scrollSpeed", layers, func(s *Settings) *int { return s.ScrollSpeed })
+	pick(&e.FastScroll, e.Origin, "fastScroll", layers, func(s *Settings) *int { return s.FastScroll })
+	pick(&e.TypeScrolls, e.Origin, "typeScrolls", layers, func(s *Settings) *bool { return s.TypeScrolls })
+	pick(&e.KeepErased, e.Origin, "keepErased", layers, func(s *Settings) *bool { return s.KeepErased })
+	pick(&e.Separators, e.Origin, "separators", layers, func(s *Settings) *string { return s.Separators })
+	pick(&e.RightClick, e.Origin, "rightClick", layers, func(s *Settings) *string { return s.RightClick })
+	pick(&e.MiddlePaste, e.Origin, "middlePaste", layers, func(s *Settings) *bool { return s.MiddlePaste })
+	pick(&e.ConfirmPaste, e.Origin, "confirmPaste", layers, func(s *Settings) *bool { return s.ConfirmPaste })
+	pick(&e.CopySelect, e.Origin, "copySelect", layers, func(s *Settings) *bool { return s.CopySelect })
+	pick(&e.LinkClick, e.Origin, "linkClick", layers, func(s *Settings) *bool { return s.LinkClick })
+	pick(&e.ForceSelect, e.Origin, "forceSelect", layers, func(s *Settings) *bool { return s.ForceSelect })
+	pick(&e.Reconnect, e.Origin, "reconnect", layers, func(s *Settings) *bool { return s.Reconnect })
+	pick(&e.Retries, e.Origin, "retries", layers, func(s *Settings) *int { return s.Retries })
+	pick(&e.OptionMeta, e.Origin, "optionMeta", layers, func(s *Settings) *bool { return s.OptionMeta })
 	pick(&e.Proxy, e.Origin, "proxy", layers, func(s *Settings) *string { return s.Proxy })
 	for i := range layers {
 		if s := &layers[i].s; s.Proxy != nil {
@@ -280,12 +414,19 @@ func resolve(layers []layer) Effective {
 // Common keeps what may be chosen for all sessions at once.
 func (s Settings) Common() Settings {
 	return Settings{Username: s.Username, KeepaliveSec: s.KeepaliveSec, ConnectTimeoutSec: s.ConnectTimeoutSec, TermType: s.TermType,
-		LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, AntiIdleSec: s.AntiIdleSec}
+		LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, AntiIdleSec: s.AntiIdleSec,
+		FontFamily: s.FontFamily, FontSize: s.FontSize, Scrollback: s.Scrollback, ScreenReader: s.ScreenReader, LineHeight: s.LineHeight,
+		LetterSpacing: s.LetterSpacing, CursorStyle: s.CursorStyle, CursorBlink: s.CursorBlink, BoldBright: s.BoldBright, Contrast: s.Contrast,
+		Bell: s.Bell, Activity: s.Activity, ScrollSpeed: s.ScrollSpeed, FastScroll: s.FastScroll, TypeScrolls: s.TypeScrolls,
+		KeepErased: s.KeepErased, Separators: s.Separators, RightClick: s.RightClick, MiddlePaste: s.MiddlePaste,
+		ConfirmPaste: s.ConfirmPaste, CopySelect: s.CopySelect, LinkClick: s.LinkClick, ForceSelect: s.ForceSelect,
+		Reconnect: s.Reconnect, Retries: s.Retries, OptionMeta: s.OptionMeta}
 }
 
 func (s *Settings) Check() error { return s.validate() }
 
 var schemeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
+var fontName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{0,64}$`)
 
 // A kind that a newer version knows is kept, and looked for when it is used.
 var deviceKind = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
@@ -370,6 +511,47 @@ func (s *Settings) validate() error {
 	}
 	if s.Charset != nil && !charset.Known(*s.Charset) {
 		return errors.New("unknown character set")
+	}
+	if s.FontFamily != nil {
+		if !fontName.MatchString(*s.FontFamily) {
+			return errors.New("invalid font name")
+		}
+	}
+	if s.FontSize != nil && (*s.FontSize < 6 || *s.FontSize > 72) {
+		return errors.New("font size must be between 6 and 72")
+	}
+	if s.Scrollback != nil && (*s.Scrollback < 0 || *s.Scrollback > 1_000_000) {
+		return errors.New("scrollback must be between 0 and 1,000,000 lines")
+	}
+	if s.LineHeight != nil && (*s.LineHeight < 1 || *s.LineHeight > 2) {
+		return errors.New("line height must be between 1 and 2")
+	}
+	if s.LetterSpacing != nil && (*s.LetterSpacing < 0 || *s.LetterSpacing > 10) {
+		return errors.New("letter spacing must be between 0 and 10")
+	}
+	if s.CursorStyle != nil && *s.CursorStyle != "block" && *s.CursorStyle != "bar" && *s.CursorStyle != "underline" {
+		return errors.New("unknown cursor")
+	}
+	if s.Contrast != nil && (*s.Contrast < 1 || *s.Contrast > 21) {
+		return errors.New("contrast must be between 1 and 21")
+	}
+	if s.Bell != nil && *s.Bell != "off" && *s.Bell != "mark" && *s.Bell != "sound" {
+		return errors.New("unknown choice for the bell")
+	}
+	if s.ScrollSpeed != nil && (*s.ScrollSpeed < 1 || *s.ScrollSpeed > 10) {
+		return errors.New("scroll speed must be between 1 and 10")
+	}
+	if s.FastScroll != nil && (*s.FastScroll < 1 || *s.FastScroll > 50) {
+		return errors.New("fast scroll speed must be between 1 and 50")
+	}
+	if s.Separators != nil && (len(*s.Separators) > 64 || strings.ContainsFunc(*s.Separators, unicode.IsControl)) {
+		return errors.New("invalid characters between words")
+	}
+	if s.RightClick != nil && *s.RightClick != "menu" && *s.RightClick != "paste" {
+		return errors.New("unknown choice for the right mouse button")
+	}
+	if s.Retries != nil && (*s.Retries < 1 || *s.Retries > 1000) {
+		return errors.New("attempts must be between 1 and 1000")
 	}
 	if err := CheckKeys(s.Maps); err != nil {
 		return err

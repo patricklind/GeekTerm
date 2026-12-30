@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- Terminal presentation and interaction preferences can now be overridden per folder and session, with field-level reset to inherited settings. Resolution remains session → folder → global preferences and saved settings remain in the existing SQLite JSON column.
+- After a public key is installed or found on the verified server, GeekTerm saves its stable agent reference or actual local key path on the saved SSH session that started the action. Other sessions are unchanged; Quick Connect has no saved session to update.
+
+### Fixes
+- Public Key Assistant now checks that the session id supplied by the interface belongs to the active terminal before installing a key, and reports when server installation succeeded but saving the session choice failed.
+- Session saves retain unrecognized settings fields, so this version does not erase session preferences written by a newer build.
+
 ## 0.12.0
 
 ### New features

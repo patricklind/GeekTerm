@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/google/uuid"
 )
@@ -28,9 +29,10 @@ type entry struct {
 // Store is the only writer of folders and sessions; the search index it keeps
 // in memory is therefore always current (the app is single-instance).
 type Store struct {
-	db    *database.DB
-	mu    sync.RWMutex
-	index map[string]*entry
+	db      *database.DB
+	mu      sync.RWMutex
+	writeMu sync.Mutex
+	index   map[string]*entry
 
 	// Defaults, when set, gives what applies where neither the session nor a
 	// folder says anything.
@@ -286,10 +288,50 @@ func (st *Store) Save(ctx context.Context, list ...*Session) error {
 	return st.insert(ctx, nil, list)
 }
 
+// SetKey changes only the chosen key on one saved SSH session. Updating the
+// JSON value in its own transaction preserves every other session setting.
+func (st *Store) SetKey(ctx context.Context, id, key string) error {
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var protocol, raw string
+	if err := tx.QueryRowContext(ctx, "SELECT protocol,settings FROM sessions WHERE id=?", id).Scan(&protocol, &raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if protocol != ProtocolSSH {
+		return errors.New("the saved session is not an SSH session")
+	}
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return err
+	}
+	if err := connection.CheckKey(key); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(key)
+	if err != nil {
+		return err
+	}
+	settings["key"] = encoded
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET settings=?,updated_at=? WHERE id=?", js(settings), time.Now().Unix(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 const insertFolder = "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)"
 
 // insert writes checked folders and sessions in one transaction.
 func (st *Store) insert(ctx context.Context, folders []Folder, list []*Session) error {
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

@@ -1,5 +1,13 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
+  "Use inherited": "Brug nedarvet værdi", "Use inherited for {name}": "Brug nedarvet værdi for {name}", "Custom value": "Tilpasset værdi",
+  "Terminal settings": "Terminalindstillinger", "Terminal preferences inherit from the folder and global settings. Use the reset button to follow the inherited value again.": "Terminalindstillinger nedarves fra mappen og de globale indstillinger. Brug nulstillingsknappen for at følge den nedarvede værdi igen.",
+  "Fast scroll speed": "Hurtig rullehastighed", "Open links with a click": "Åbn links med et klik",
+  "The key was installed, but GeekTerm could not save the key choice for this session: {error}": "Nøglen blev installeret, men GeekTerm kunne ikke gemme nøglevalget for denne session: {error}",
+  "CLI checks use 109 licensed parser signatures plus local generic interface and counter patterns · CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89": "CLI-kontroller bruger 109 licenserede parser-signaturer plus lokale generiske interface- og tællermønstre · CSV SHA-256 875544f46b7113c44e3c2dad7dde1a8f64d0f1b07bac0ee0ffa285655e1c7a89",
+  "Saved for this session. It will be used next time you connect; other sessions are unchanged.": "Gemt for denne session. Nøglen bruges næste gang du forbinder; andre sessioner er uændrede.",
+  "This changes the key choice for the saved session {name} only. Other sessions are unchanged. The new key is used next time this session connects.": "Dette ændrer kun nøglevalget for den gemte session {name}. Andre sessioner er uændrede. Den nye nøgle bruges næste gang sessionen forbindes.",
+  "This terminal has no saved session, so no session settings will be changed.": "Denne terminal har ingen gemt session, så ingen sessionsindstillinger ændres.",
   "From {profile}": "Fra {profile}",
   "The SSH session could not be inspected. Reconnect it and reopen SSH keys.": "SSH-sessionen kunne ikke kontrolleres. Forbind igen, og åbn SSH-nøgler på ny.",
   "the connected server changed; reopen SSH keys to confirm the destination again": "Den forbundne server er ændret. Åbn SSH-nøgler igen for at bekræfte destinationen på ny.",

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template } from "./api";
 import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
@@ -7,6 +7,7 @@ import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies"
 import { credentialUsernameHint, folderPaths, parseQuick, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
+import { resetTerminalOverride, terminalPreferenceKeys } from "./sessionSettings";
 
 // ---- inheritable settings ----
 type Setter = (p: Partial<Settings>) => void;
@@ -108,6 +109,47 @@ function AdvancedSettings({ s, set, inh, port, ssh = true, agent = ssh }: { ssh?
       <datalist id="termtypes">{["xterm-256color", "xterm", "vt100", "vt220", "linux"].map((x) => <option key={x} value={x} />)}</datalist></Row>
     {agent && <Tri label={t("Forward SSH agent")} k="agentForwarding" s={s} set={set} inh={inh} />}
   </>;
+}
+
+const TERMINAL_PREFS = terminalPreferenceKeys;
+/** Global terminal preferences can be overridden here and reset to inheritance field by field. */
+function TerminalSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const mac = navigator.platform.startsWith("Mac");
+  const field = (k: typeof TERMINAL_PREFS[number], label: string, value: ReactElement, hint?: string) => <InheritedField key={k} k={k} label={label} value={value} hint={hint} s={s} set={set} inh={inh} />;
+  const number = (k: "fontSize" | "scrollback" | "letterSpacing" | "lineHeight" | "contrast" | "scrollSpeed" | "fastScroll" | "retries", label: string, min: number, max: number, step = 1, hint?: string) => field(k, label, <input type="number" min={min} max={max} step={step} value={s[k] ?? ""} placeholder={inheritedText(inh, k)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : Number(e.target.value) })} />, hint);
+  const yes = (k: "screenReader" | "cursorBlink" | "boldBright" | "activity" | "typeScrolls" | "keepErased" | "middlePaste" | "confirmPaste" | "copySelect" | "linkClick" | "forceSelect" | "reconnect" | "optionMeta", label: string) => field(k, label, <input type="checkbox" checked={s[k] ?? !!inh?.[k]} aria-label={label} onChange={(e) => set({ [k]: e.target.checked })} />);
+  return <>
+    <p className="note">{t("Terminal preferences inherit from the folder and global settings. Use the reset button to follow the inherited value again.")}</p>
+    {field("fontFamily", t("Terminal font"), <input value={s.fontFamily ?? ""} placeholder={inheritedText(inh, "fontFamily")} maxLength={64} onChange={(e) => set({ fontFamily: e.target.value || undefined })} />)}
+    {number("fontSize", t("Font size"), 6, 72)}
+    {number("scrollback", t("Scrollback lines"), 0, 1_000_000)}
+    {yes("screenReader", t("Support screen readers"))}
+    {number("lineHeight", t("Line height"), 1, 2, 0.05)}
+    {number("letterSpacing", t("Space between letters"), 0, 10)}
+    {field("cursorStyle", t("Cursor"), <select value={s.cursorStyle ?? "$inherit"} onChange={(e) => set({ cursorStyle: e.target.value === "$inherit" ? undefined : e.target.value as Settings["cursorStyle"] })}><option value="$inherit">{inheritedText(inh, "cursorStyle")}</option><option value="block">{t("Block")}</option><option value="bar">{t("Bar")}</option><option value="underline">{t("Underline")}</option></select>)}
+    {yes("cursorBlink", t("Blinking cursor"))}{yes("boldBright", t("Bold text in bright colours"))}
+    {number("contrast", t("Contrast"), 1, 21, 0.5)}
+    {field("bell", t("Bell"), <select value={s.bell ?? "$inherit"} onChange={(e) => set({ bell: e.target.value === "$inherit" ? undefined : e.target.value as Settings["bell"] })}><option value="$inherit">{inheritedText(inh, "bell")}</option><option value="off">{t("Ignore")}</option><option value="mark">{t("Mark the tab")}</option><option value="sound">{t("Mark the tab and play a sound")}</option></select>)}
+    {yes("activity", t("Mark tabs with new output"))}
+    {number("scrollSpeed", t("Scroll speed"), 1, 10)}{number("fastScroll", t("Fast scroll speed"), 1, 50)}
+    {yes("typeScrolls", t("Go to the bottom when typing"))}{yes("keepErased", t("Keep the text when a program clears the screen"))}
+    {field("separators", t("Characters that end a word"), <input className="mono" maxLength={64} value={s.separators ?? ""} placeholder={inheritedText(inh, "separators")} onChange={(e) => set({ separators: e.target.value || undefined })} />)}
+    {field("rightClick", t("Right mouse button"), <select value={s.rightClick ?? "$inherit"} onChange={(e) => set({ rightClick: e.target.value === "$inherit" ? undefined : e.target.value as Settings["rightClick"] })}><option value="$inherit">{inheritedText(inh, "rightClick")}</option><option value="menu">{t("Shows a menu")}</option><option value="paste">{t("Pastes")}</option></select>)}
+    {yes("middlePaste", t("Paste with the middle mouse button"))}{yes("confirmPaste", t("Ask before pasting several lines"))}
+    {yes("copySelect", t("Copy when text is selected"))}{yes("linkClick", t("Open links with a click"))}{mac && yes("forceSelect", t("Select text with Option held down"))}
+    {mac && yes("optionMeta", t("Option key as Meta"))}
+    {yes("reconnect", t("Reconnect by itself"))}{number("retries", t("Number of attempts"), 1, 1000)}
+  </>;
+}
+
+function InheritedField({ k, label, value, hint, s, set, inh }: { k: typeof TERMINAL_PREFS[number]; label: string; value: ReactElement; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
+  const id = useId(), labelId = `${id}-label`, statusId = `${id}-status`;
+  const status = s[k] === undefined ? inheritedText(inh, k) : t("Custom value");
+  const control = cloneElement(value as ReactElement<Record<string, unknown>>, { id, "aria-labelledby": labelId, "aria-describedby": statusId });
+  return <div className="field"><span id={labelId}>{label}</span><div>
+    <div className="split wideleft">{control}<button type="button" aria-label={t("Use inherited for {name}", { name: label })} disabled={s[k] === undefined} onClick={() => set(resetTerminalOverride(k))}>{t("Use inherited")}</button></div>
+    <small id={statusId} aria-live="polite">{status}</small>{hint && <small>{hint}</small>}
+  </div></div>;
 }
 
 /** A text that can be inherited, left out or written. */
@@ -287,6 +329,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     if (tags === was.tags.join(", ")) setTags(next.tags.join(", "));
   };
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
+  const terminalHas = TERMINAL_PREFS.some((k) => c[k] !== undefined);
   // A new session is most often wanted at once, one that is changed is not.
   const save = async (also: boolean) => {
     const settings = { ...x.settings };
@@ -298,7 +341,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], [6, t("Terminal settings"), terminalHas], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
@@ -324,6 +367,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
         <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
+      <div key={`6${template}`} data-page={6} hidden={tab !== 6}><TerminalSettings s={x.settings} set={set} inh={inh} /></div>
       <div key={`4${template}`} data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
       <div key={`3${template}`} data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
       <div key={`5${template}`} data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
@@ -378,6 +422,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Appearance")} s={initial.settings} keys={["scheme", "columns"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Terminal settings")} s={initial.settings} keys={TERMINAL_PREFS}><TerminalSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Own keys")} s={initial.settings} keys={["maps"]}><KeySettings s={f.settings} set={set} inh={inh} /></Fold>

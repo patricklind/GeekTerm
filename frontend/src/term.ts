@@ -7,13 +7,14 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { Clipboard, Stream } from "@wailsio/runtime";
-import type { KeyMap, Preferences } from "./api";
+import type { Effective, KeyMap, Preferences, Settings } from "./api";
 import { t, terr } from "./i18n";
 import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
 import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
 import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
+import { withTerminalSettings } from "./sessionSettings";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
@@ -27,7 +28,7 @@ export interface Hooks {
   /** The question was answered somewhere else. */
   withdrawn(id: number): void;
   /** Resolves true when the user agrees to paste. */
-  confirmPaste(text: string): Promise<boolean>;
+  confirmPaste(text: string, required: boolean): Promise<boolean>;
   link(url: string): void;
   focus(): void;
   log(s: LogState): void;
@@ -89,6 +90,7 @@ export class Term {
   readonly el = document.createElement("div");
   readonly search = new SearchAddon();
   readonly xterm: Terminal;
+  private prefs: Preferences;
   state: State = "closed";
   private fitter = new FitAddon();
   private stream: ReturnType<typeof Stream> | null = null;
@@ -106,6 +108,9 @@ export class Term {
   private seen = false; // on the screen now
   private marked: Mark = "";
   private own = ""; // colours of the session itself
+  private globalPrefs: Preferences;
+  private sessionSettings: Settings | null = null;
+  private inherited: Effective | null = null;
   private columns = 0; // a fixed width, 0 follows the window
   private asked = 0; // the width the equipment has chosen
   private ackTimer = 0;
@@ -123,7 +128,9 @@ export class Term {
   private quiet = false;
   private told: { look?: Look; term: string; files: string; log: LogState; offer: string } = { term: "", files: "", log: "off", offer: "" };
 
-  constructor(readonly spec: Spec, private prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
+  constructor(readonly spec: Spec, prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
+    this.globalPrefs = prefs;
+    this.prefs = prefs;
     this.el.className = "xt";
     this.xterm = new Terminal({
       allowProposedApi: true, ...this.look(prefs, dark),
@@ -180,12 +187,25 @@ export class Term {
   }
 
   apply(p: Preferences, isDark: boolean) {
-    this.prefs = p;
+    this.globalPrefs = p;
+    this.prefs = this.withSessionSettings(p);
     this.dark = isDark;
     if (!p.reconnect) this.stopRetry();
-    Object.assign(this.xterm.options, this.look(p, isDark));
-    this.marks.refresh(themeOf(p, isDark, this.own));
+    Object.assign(this.xterm.options, this.look(this.prefs, isDark));
+    this.marks.refresh(themeOf(this.prefs, isDark, this.own));
     this.fit();
+  }
+
+  applySession(settings: Settings, inherited: Effective) {
+    this.sessionSettings = settings;
+    this.inherited = inherited;
+    this.apply(this.globalPrefs, this.dark);
+  }
+
+  get preferences(): Preferences { return this.prefs; }
+
+  private withSessionSettings(p: Preferences): Preferences {
+    return withTerminalSettings(p, this.sessionSettings, this.inherited);
   }
 
   /** A bounded, plain-text snapshot of the local xterm buffer for diagnostics. */
@@ -558,7 +578,7 @@ export class Term {
   async paste(raw: string) {
     const text = cleanPaste(raw);
     if (!text) return;
-    if (runsOnPaste(text) && !(await this.hooks.confirmPaste(text))) return;
+    if (runsOnPaste(text) && !(await this.hooks.confirmPaste(text, this.prefs.confirmPaste))) return;
     // The core may slow a paste down, so it must know that it is one.
     this.pasting = true;
     try { this.xterm.paste(text); } finally { this.pasting = false; }

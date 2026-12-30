@@ -110,6 +110,26 @@ func (e *Engine) SSH(id string) (*ssh.Client, error) {
 	return nil, errors.New("the terminal is not connected")
 }
 
+// SessionID reports the saved session currently used by a terminal. Quick
+// connects and local terminals return an empty id.
+func (e *Engine) SessionID(id string) string {
+	e.mu.Lock()
+	var found *term
+	for t := range e.live {
+		if t.id == id {
+			found = t
+			break
+		}
+	}
+	e.mu.Unlock()
+	if found == nil {
+		return ""
+	}
+	found.mu.Lock()
+	defer found.mu.Unlock()
+	return found.sid
+}
+
 // Close ends every terminal, so that logs get their last lines. It waits no
 // longer than the limit.
 func (e *Engine) Close(limit time.Duration) {

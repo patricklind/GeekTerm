@@ -25,7 +25,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | RSA, ECDSA, Ed25519 keys | Done | Checked with OpenSSH, from a file and from an agent: RSA 2048 and 3072, P-256, P-384, P-521 and Ed25519 | 1 |
 |  | DSA keys | No | Broken algorithm; decision pending | 7 |
 |  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
-|  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then | 3 |
+|  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then. Public Key Assistant saves its choice on the active saved session after a successful install or when the key is already present | 3 |
 |  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
@@ -55,14 +55,14 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Right-to-left text | No |  | 7 |
 |  | Other character sets, national replacement sets | Partly | 23 sets, for a session or a folder: Latin, DOS, Windows, Cyrillic, Greek, Chinese, Japanese and Korean. Not ISO 2022, and no national replacement sets | 2 |
 |  | 80/132 column switching, fixed column count | Done | For a session or a folder. Equipment may switch only after it has asked to (`CSI ? 40 h`) | 2 |
-|  | Scrollback | Done | Up to 1,000,000 lines | 1 |
+|  | Scrollback | Done | Up to 1,000,000 lines; global, folder or session setting | 1 |
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
-|  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |
+|  | Cursor, line height, spacing, bell, bold and contrast | Partly | Global preferences can be overridden by folder or session, with a field-level reset to inheritance; packaged per-session behavior has not been checked by hand | 2 |
 |  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
-|  | Copy on select | Partly | Enabled by default; settled terminal selections replace the system clipboard. Can be turned off in Settings. Not yet verified in the packaged app | 1 |
-|  | Paste with middle or right click | Done | Settings, off by default; tried in the interface test only | 2 |
+|  | Copy on select | Partly | Enabled by default; can be overridden by folder or session. Settled terminal selections replace the system clipboard. Not yet verified in the packaged app | 1 |
+|  | Paste with middle or right click | Done | Global settings can be overridden by folder or session; tried in the interface test only | 2 |
 |  | Copy with colours | Partly | From the right-click menu, as HTML and text; checked in a browser, not yet in the packaged application. A block selection is copied without colours | 2 |
 |  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
 |  | Line and character send delay, wait for prompt | Done | For pastes; the command line has its own pace | 2 |

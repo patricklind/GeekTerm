@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/keys"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/testssh"
@@ -56,7 +57,7 @@ func TestKeyService(t *testing.T) {
 			t.Error("read a file by its path", id)
 		}
 	}
-	if _, err := s.Install(context.Background(), made.ID, "none", KeyTarget{}); err == nil || !strings.Contains(err.Error(), "not connected") {
+	if _, err := s.Install(context.Background(), made.ID, "none", "", KeyTarget{}); err == nil || !strings.Contains(err.Error(), "not connected") {
 		t.Error(err)
 	}
 	if runtime.GOOS != "windows" {
@@ -95,6 +96,15 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 	if err := ring.Add(agent.AddedKey{PrivateKey: key, Comment: "from agent"}); err != nil {
 		t.Fatal(err)
 	}
+	already, err := keys.Generate("ed25519")
+	if err != nil { t.Fatal(err) }
+	alreadyPub, err := ssh.NewPublicKey(already.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ring.Add(agent.AddedKey{PrivateKey: already, Comment: "already present"}); err != nil {
+		t.Fatal(err)
+	}
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +123,13 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 
 	x := newQuiet(t)
 	remoteHome := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(remoteHome, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alreadyLine := string(ssh.MarshalAuthorizedKey(alreadyPub))
+	if err := os.WriteFile(filepath.Join(remoteHome, ".ssh", "authorized_keys"), []byte(alreadyLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	srv := testssh.Start(t, testssh.Options{Password: x.pw, Exec: func(command string, c ssh.Channel) uint32 {
 		cmd := exec.Command("/bin/sh", "-c", command)
 		cmd.Env = []string{"HOME=" + remoteHome, "PATH=/usr/bin:/bin"}
@@ -126,6 +143,7 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 		return 0
 	}})
 	id := x.session("server", sessions.ProtocolSSH, srv.Host, srv.Port, nil)
+	siblingID := x.session("sibling", sessions.ProtocolSSH, srv.Host, srv.Port, nil)
 	term := x.open(id).term
 	service := NewKeyService(x.c)
 	target, err := service.Target(term)
@@ -133,30 +151,110 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 		t.Fatalf("unexpected connected target: %+v %v", target, err)
 	}
 	list, err := service.InAgent(x.ctx, "system")
-	if err != nil || len(list) != 1 || list[0].Fingerprint != ssh.FingerprintSHA256(pub) {
+	if err != nil || len(list) != 2 {
 		t.Fatalf("agent key not listed: %+v %v", list, err)
 	}
-	added, err := service.Install(x.ctx, list[0].Key, term, target)
-	if err != nil || !added {
-		t.Fatalf("agent key not installed: %t %v", added, err)
+	var fresh, present connection.AgentKey
+	for _, candidate := range list {
+		if candidate.Fingerprint == ssh.FingerprintSHA256(pub) {
+			fresh = candidate
+		}
+		if candidate.Fingerprint == ssh.FingerprintSHA256(alreadyPub) {
+			present = candidate
+		}
+	}
+	if fresh.Key == "" || present.Key == "" {
+		t.Fatalf("agent keys are missing: %+v", list)
+	}
+	if _, err := service.Install(x.ctx, fresh.Key, term, "wrong-session", target); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("session mismatch was accepted: %v", err)
+	}
+	beforeMismatch, err := os.ReadFile(filepath.Join(remoteHome, ".ssh", "authorized_keys"))
+	if err != nil || string(beforeMismatch) != alreadyLine {
+		t.Fatalf("mismatched session changed authorized_keys: %q %v", beforeMismatch, err)
+	}
+	added, err := service.Install(x.ctx, fresh.Key, term, id, target)
+	if err != nil || !added.Added || !added.SessionSaved {
+		t.Fatalf("agent key not installed: %+v %v", added, err)
+	}
+	saved, err := x.c.Sessions.Get(x.ctx, id)
+	if err != nil || saved.Settings.Key == nil || *saved.Settings.Key != fresh.Key {
+		t.Fatalf("agent reference was not stored on the active session: %+v %v", saved, err)
+	}
+	sibling, err := x.c.Sessions.Get(x.ctx, siblingID)
+	if err != nil || sibling.Settings.Key != nil {
+		t.Fatalf("another session was modified: %+v %v", sibling, err)
 	}
 	path := filepath.Join(remoteHome, ".ssh", "authorized_keys")
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != list[0].Public+"\n" {
+	if err != nil || string(got) != alreadyLine+fresh.Public+"\n" {
 		t.Fatalf("unexpected authorized_keys contents: %q %v", got, err)
 	}
-	if added, err := service.Install(x.ctx, list[0].Key, term, target); err != nil || added {
-		t.Fatalf("duplicate key was not idempotent: %t %v", added, err)
+	if added, err := service.Install(x.ctx, present.Key, term, id, target); err != nil || added.Added || !added.SessionSaved {
+		t.Fatalf("existing key was not saved on the session: %+v %v", added, err)
+	}
+	saved, err = x.c.Sessions.Get(x.ctx, id)
+	if err != nil || saved.Settings.Key == nil || *saved.Settings.Key != present.Key {
+		t.Fatalf("existing agent key was not selected: %+v %v", saved, err)
+	}
+	if added, err := service.Install(x.ctx, fresh.Key, term, id, target); err != nil || added.Added || !added.SessionSaved {
+		t.Fatalf("duplicate key was not idempotent: %+v %v", added, err)
+	}
+	privatePath := filepath.Join(dir, "chosen-key")
+	if err := keys.Save(privatePath, key, "local key", nil); err != nil {
+		t.Fatal(err)
+	}
+	fileInfo, err := keys.Look(privatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileInfo = service.add(fileInfo)
+	if _, err := service.Install(x.ctx, fileInfo.ID, term, id, target); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = x.c.Sessions.Get(x.ctx, id)
+	if err != nil || saved.Settings.Key == nil || *saved.Settings.Key != privatePath {
+		t.Fatalf("file key stored as a temporary id instead of its path: %+v %v", saved, err)
 	}
 	changed := target
 	changed.Address += ".wrong"
-	if _, err := service.Install(x.ctx, list[0].Key, term, changed); err == nil || !strings.Contains(err.Error(), "server changed") {
+	if _, err := service.Install(x.ctx, fresh.Key, term, id, changed); err == nil || !strings.Contains(err.Error(), "server changed") {
 		t.Fatalf("changed confirmation target was accepted: %v", err)
+	}
+	beforeQuick, err := x.c.Sessions.All(x.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickTerm := x.openQuick(srv.Host, srv.Port, "lab").term
+	quickTarget, err := service.Target(quickTerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickResult, err := service.Install(x.ctx, fresh.Key, quickTerm, "", quickTarget)
+	if err != nil || quickResult.Added || quickResult.SessionSaved || quickResult.SaveError != "" {
+		t.Fatalf("Quick Connect changed session state: %+v %v", quickResult, err)
+	}
+	afterQuick, err := x.c.Sessions.All(x.ctx)
+	if err != nil || len(afterQuick) != len(beforeQuick) {
+		t.Fatalf("Quick Connect created a saved session: before=%d after=%d err=%v", len(beforeQuick), len(afterQuick), err)
+	}
+	missingID := x.session("removed while connected", sessions.ProtocolSSH, srv.Host, srv.Port, nil)
+	missingTerm := x.open(missingID).term
+	missingTarget, err := service.Target(missingTerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.c.Sessions.Delete(x.ctx, []string{missingID}); err != nil {
+		t.Fatal(err)
+	}
+	partial, err := service.Install(x.ctx, present.Key, missingTerm, missingID, missingTarget)
+	if err != nil || partial.SaveError == "" || partial.SessionSaved {
+		t.Fatalf("partial success was not reported: %+v %v", partial, err)
 	}
 	if err := ring.Remove(pub); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Install(x.ctx, list[0].Key, term, target); err == nil || !strings.Contains(err.Error(), "no longer available") {
+	if _, err := service.Install(x.ctx, fresh.Key, term, id, target); err == nil || !strings.Contains(err.Error(), "no longer available") {
 		t.Fatalf("stale agent reference was accepted: %v", err)
 	}
 }

@@ -5,6 +5,7 @@
 - The import from PuTTY was tried with files made by the tests after PuTTY's settings, not with ones from PuTTY itself, and its reading of the Windows registry is compiled but not tried. Colours, fonts, X11 and other choices of the terminal do not come along. The user name and password for a proxy must be entered again. A session that used a program on this computer as its proxy comes along without it, and is listed; one whose proxy or jump host cannot be used is left out.
 - The synchronisation has been tried with two copies of GeekTerm on one Mac and a folder that imitates iCloud Drive. The real iCloud Drive, OneDrive and Google Drive, and two real computers, have not been tried. The places where the cloud programs have their folders come from their documentation.
 - If the clock of a computer is wrong, an older change can win over a newer one in the synchronisation.
+- Older GeekTerm versions can discard session settings they do not recognize when saving a synced session. Current session saves preserve unrecognized settings fields, but computers using older releases can still erase new fields; keep synced computers on the same release.
 - A session with a password in the keychain needs that password on every computer. The synchronisation window lists what is missing.
 - Encryption, the first steps and a chosen folder have not been tried on Windows; there they are compiled and checked only.
 - An encrypted database is written more carefully and without a write-ahead log, so saving many sessions at once takes longer.
