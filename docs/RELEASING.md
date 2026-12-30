@@ -10,7 +10,7 @@ Installed programs only accept versions signed with this key. If it is lost, the
    go run ./packaging/release key ~/geekterm-update-key.txt
    ```
 
-2. On GitHub, under Settings > Environments, make the environment `release`. Let only tags like `v*` use it. You can also choose yourself as required reviewer; then each release waits for you. GeekTerm itself has had none since 2026-12-28. Then save the private half there as `UPDATE_KEY`:
+2. On GitHub, under Settings > Environments, make the environment `release`. Let only tags like `v*` use it. You can also choose yourself as required reviewer; then each release waits for you. Check the environment settings before authorizing a release. Then save the private half there as `UPDATE_KEY`:
 
    ```bash
    gh secret set UPDATE_KEY --env release < ~/geekterm-update-key.txt
@@ -19,13 +19,13 @@ Installed programs only accept versions signed with this key. If it is lost, the
 3. Keep a copy in a password manager, since GitHub never shows a secret again. Then delete the file.
 4. Commit `internal/update/key.go`.
 
-Until the key is made, releases are built without `update.json`, and GeekTerm does not look for updates.
+The project already has an update verification key. Keep it when preparing a release. Signing a regular release requires the matching environment secret.
 
 ## Each time
 
-A pull request with something new also gives GeekTerm a new version number. When it is merged, the rest happens by itself.
+Follow [VERSION.md](../VERSION.md) to decide whether a change needs a release. Documentation-only changes keep the current version.
 
-1. In the pull request, set the version in `internal/app/services.go`, `frontend/package.json` and `package-lock.json`, and give it a heading in `CHANGELOG.md`, such as `## 0.5.0`. The last number is for corrections, the one before it for new functions.
+1. In the pull request, set the version in `internal/app/services.go`, `frontend/package.json` and `frontend/package-lock.json`, and give it a heading in `CHANGELOG.md`, such as `## 0.5.0`. The last number is for corrections, the one before it for new functions.
 2. Merge it to `main`. GitHub tests and builds everything once. When all has passed, `packaging/release/tag.sh` makes the tag and creates a unique `vX.Y.Z-release.RUN_ID` helper tag at the same commit, then dispatches `release.yml` on that helper tag with the successful main Build run ID. The helper ref makes the workflow definition available and satisfies tag-only environment protection; publication still targets the version tag. The release workflow downloads the exact artifacts from that run, verifies their source and version, and publishes them without repeating the platform builds. Each main merge has its own build, so two merges close together do not stop each other. The older version must be tagged first, or it is refused. If a later merge changes workflows, the older one is not tagged and its changes come out with the later version. A version that has a tag already is not released again; a change without a new number, such as documentation, only runs the tests.
 3. The release workflow runs on the helper tag ref to satisfy the `release` environment’s tag protection. It verifies that the helper tag commit exactly matches the source Build run and publishes only the requested version tag. If that environment has a required reviewer, GitHub waits under Actions > Review deployments. **The yes publishes the release**, and installed programs that look for updates find it.
 4. The release has:
@@ -44,6 +44,6 @@ A pull request with something new also gives GeekTerm a new version number. When
 
 Without the reviewer nobody is asked, and **the merge publishes the release** once all tests pass. Then everybody who can merge to `main` or push a tag can send a program to all who have GeekTerm installed, and can use the key. Set the reviewer again before others get the right to push.
 
-A tag can still be pushed by hand. A version with a suffix, such as `0.5.0-test`, becomes a prerelease. Installed programs do not see it.
+Pushing a tag alone does not dispatch the release workflow. An explicitly authorized prerelease uses the same successful main build and helper-tag dispatch. A version with a suffix such as `0.5.0-test` is published as a prerelease without a signed update manifest.
 
 If the build of a tag fails for a reason outside the code, run it again under Actions. If the code is wrong, correct it and use the next number; a tag is never moved.

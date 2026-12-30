@@ -6,10 +6,10 @@ Of 116 functions, 61 are done, 34 partly and 21 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
-## 1. Before the first public release
+## 1. Release readiness
 
 - [ ] 👤 Keep a copy of the key that signs updates in a password manager, and delete the file ([guide](docs/RELEASING.md)). If it is lost, installed programs can never update themselves again
-- [ ] 👤 Decide what to do with the draft release of 0.1.0. It was never published, and 0.3.0 is out
+- [ ] 👤 Decide what to do with the draft release of 0.1.0. Check its current status before taking action
 - [ ] 👤 Apple Developer account: sign and notarize the Mac program, so macOS does not warn
 - [ ] 👤 Certificate for Windows: sign the program, the installer and the `.msi` packages
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens

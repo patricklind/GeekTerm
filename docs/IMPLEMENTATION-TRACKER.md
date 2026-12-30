@@ -34,7 +34,8 @@
 - [x] Resuming a transfer after a lost connection
 - [x] Removing the half file of an upload that is given up
 - [x] Resume an interrupted SFTP download after a normal quit and restart, for the same verified server identity
-- [ ] Resume uploads and SCP transfers after a restart; replace a file without a gap
+- [ ] Resume uploads and SCP transfers after a restart
+- [x] Replace an existing regular file during SFTP upload using a temporary file and atomic rename when the server supports the OpenSSH POSIX rename extension
 - [x] Import from OpenSSH and CSV; export and import of sessions
 - [x] Import from PuTTY and KiTTY, and into folders that are there
 - [x] Session templates
