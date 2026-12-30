@@ -1,5 +1,7 @@
 # GeekTerm
 
+![GeekTerm terminal prompt with an SSH connection to a core switch and a branching network diagram](assets/readme-banner.svg)
+
 An open source, fully local terminal and session manager for network engineers.
 
 **Status: early.** SSH, local shells, session management and credential references work on macOS. On Windows the program is tested, installed and started automatically, but nobody has used it there yet. It has been tried with simulated equipment only, not with real switches and routers. See [the feature list](docs/FEATURES.md) before you decide to rely on it. What is missing is in [TODO.md](TODO.md).
