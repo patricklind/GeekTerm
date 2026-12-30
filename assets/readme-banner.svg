@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-labelledby="title desc">
+  <title id="title">GeekTerm</title>
+  <desc id="desc">A mint terminal prompt beside an SSH command and a branching network diagram.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.2" fill="#374957"/></pattern>
+  </defs>
+  <rect width="1280" height="300" rx="20" fill="#141b25"/>
+  <rect x="696" width="584" height="300" rx="20" fill="url(#grid)"/>
+  <g transform="translate(52 82) scale(1.4)"><rect x="2" y="2" width="92" height="92" rx="22" fill="#141b25" stroke="#48616a" stroke-width="2"/>
+  <path d="m23 30 18 18-18 18m23 0h14" fill="none" stroke="#38d9a9" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="69" cy="66" r="8" fill="#141b25" stroke="#38d9a9" stroke-width="6"/></g>
+  <text x="225" y="161" fill="#f3f8f6" font-family="Helvetica, Arial, sans-serif" font-size="90" font-weight="700" letter-spacing="-4">Geek<tspan fill="#38d9a9">Term</tspan></text>
+  <text x="230" y="207" fill="#bbd0cf" font-family="Menlo, Consolas, monospace" font-size="26">$ ssh core-sw1<tspan fill="#38d9a9"> ▋</tspan></text>
+  <g fill="none" stroke-linejoin="round">
+    <path d="M732 150h104l60-60h114l42-42h132m-174 42 60 60h142M836 150l60 60h114l42 42h132" stroke="#496974" stroke-width="4"/>
+    <path d="M732 150h104l60-60h114l60 60h142" stroke="#38d9a9" stroke-width="4"/>
+  </g>
+  <g fill="#141b25" stroke-width="4">
+    <g stroke="#38d9a9"><circle cx="732" cy="150" r="8"/><circle cx="836" cy="150" r="12"/><circle cx="1010" cy="90" r="10"/><rect x="1200" y="138" width="24" height="24" rx="5"/></g>
+    <g stroke="#78939c"><circle cx="1184" cy="48" r="8"/><circle cx="1184" cy="252" r="8"/></g>
+  </g>
+</svg>
