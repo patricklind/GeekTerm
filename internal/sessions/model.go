@@ -200,6 +200,102 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+// PreserveTerminalSettingsFrom carries newer terminal preferences through a
+// session record written by a client that does not know those fields.
+func (s *Settings) PreserveTerminalSettingsFrom(previous Settings) bool {
+	changed := false
+	if s.FontFamily == nil && previous.FontFamily != nil {
+		s.FontFamily, changed = previous.FontFamily, true
+	}
+	if s.FontSize == nil && previous.FontSize != nil {
+		s.FontSize, changed = previous.FontSize, true
+	}
+	if s.Scrollback == nil && previous.Scrollback != nil {
+		s.Scrollback, changed = previous.Scrollback, true
+	}
+	if s.ScreenReader == nil && previous.ScreenReader != nil {
+		s.ScreenReader, changed = previous.ScreenReader, true
+	}
+	if s.LineHeight == nil && previous.LineHeight != nil {
+		s.LineHeight, changed = previous.LineHeight, true
+	}
+	if s.LetterSpacing == nil && previous.LetterSpacing != nil {
+		s.LetterSpacing, changed = previous.LetterSpacing, true
+	}
+	if s.CursorStyle == nil && previous.CursorStyle != nil {
+		s.CursorStyle, changed = previous.CursorStyle, true
+	}
+	if s.CursorBlink == nil && previous.CursorBlink != nil {
+		s.CursorBlink, changed = previous.CursorBlink, true
+	}
+	if s.BoldBright == nil && previous.BoldBright != nil {
+		s.BoldBright, changed = previous.BoldBright, true
+	}
+	if s.Contrast == nil && previous.Contrast != nil {
+		s.Contrast, changed = previous.Contrast, true
+	}
+	if s.Bell == nil && previous.Bell != nil {
+		s.Bell, changed = previous.Bell, true
+	}
+	if s.Activity == nil && previous.Activity != nil {
+		s.Activity, changed = previous.Activity, true
+	}
+	if s.ScrollSpeed == nil && previous.ScrollSpeed != nil {
+		s.ScrollSpeed, changed = previous.ScrollSpeed, true
+	}
+	if s.FastScroll == nil && previous.FastScroll != nil {
+		s.FastScroll, changed = previous.FastScroll, true
+	}
+	if s.TypeScrolls == nil && previous.TypeScrolls != nil {
+		s.TypeScrolls, changed = previous.TypeScrolls, true
+	}
+	if s.KeepErased == nil && previous.KeepErased != nil {
+		s.KeepErased, changed = previous.KeepErased, true
+	}
+	if s.Separators == nil && previous.Separators != nil {
+		s.Separators, changed = previous.Separators, true
+	}
+	if s.RightClick == nil && previous.RightClick != nil {
+		s.RightClick, changed = previous.RightClick, true
+	}
+	if s.MiddlePaste == nil && previous.MiddlePaste != nil {
+		s.MiddlePaste, changed = previous.MiddlePaste, true
+	}
+	if s.ConfirmPaste == nil && previous.ConfirmPaste != nil {
+		s.ConfirmPaste, changed = previous.ConfirmPaste, true
+	}
+	if s.CopySelect == nil && previous.CopySelect != nil {
+		s.CopySelect, changed = previous.CopySelect, true
+	}
+	if s.LinkClick == nil && previous.LinkClick != nil {
+		s.LinkClick, changed = previous.LinkClick, true
+	}
+	if s.ForceSelect == nil && previous.ForceSelect != nil {
+		s.ForceSelect, changed = previous.ForceSelect, true
+	}
+	if s.Reconnect == nil && previous.Reconnect != nil {
+		s.Reconnect, changed = previous.Reconnect, true
+	}
+	if s.Retries == nil && previous.Retries != nil {
+		s.Retries, changed = previous.Retries, true
+	}
+	if s.OptionMeta == nil && previous.OptionMeta != nil {
+		s.OptionMeta, changed = previous.OptionMeta, true
+	}
+	if len(previous.unknown) != 0 {
+		if s.unknown == nil {
+			s.unknown = make(map[string]json.RawMessage, len(previous.unknown))
+		}
+		for key, value := range previous.unknown {
+			if _, present := s.unknown[key]; !present {
+				s.unknown[key] = value
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
 type Folder struct {
 	ID           string   `json:"id"`
 	ParentID     string   `json:"parentId"`

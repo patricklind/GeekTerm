@@ -316,6 +316,17 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	if local, err = localData(ctx, tx, known, me); err != nil {
 		return nil, w, nil, err
 	}
+	// A client that predates terminal settings may have replaced a session
+	// record without those fields. Publish the locally preserved session as a
+	// new record so every other computer receives the same values.
+	for _, key := range w.preservedSessions {
+		e, ok := known[key]
+		if !ok || local[key] == nil {
+			continue
+		}
+		e.Record = cloud.Record{Key: key, Value: local[key], At: max(time.Now().UnixMilli(), e.At+1), By: me}
+		known[key] = e
+	}
 	for k, e := range known {
 		e.Seen = local[k]
 		known[k] = e

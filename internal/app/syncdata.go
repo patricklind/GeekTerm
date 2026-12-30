@@ -50,8 +50,11 @@ func (k keptBy) elsewhere(what, me string) bool {
 
 type sentSession struct {
 	sessions.Session
-	Kept keptBy `json:"kept,omitempty"`
+	Kept                    keptBy `json:"kept,omitempty"`
+	TerminalSettingsVersion int    `json:"terminalSettingsVersion,omitempty"`
 }
+
+const terminalSettingsSyncVersion = 1
 
 type sentProfile struct {
 	credentials.Profile
@@ -263,7 +266,7 @@ func sendSession(s sessions.Session, k keptBy, me string, key func(*sessions.Set
 	s.Meta = maps.Clone(s.Meta)
 	delete(s.Meta, sessions.InventoryField)
 	key(set)
-	return sentSession{s, k}
+	return sentSession{Session: s, Kept: k, TerminalSettingsVersion: terminalSettingsSyncVersion}
 }
 
 // joined puts together what two computers had before they were kept alike.
@@ -320,9 +323,10 @@ func checkWhole(key string, v json.RawMessage) error {
 
 // written is what came in, and what has to happen after it is saved.
 type written struct {
-	changed []string
-	forget  []string // references in the keychain
-	skipped []error
+	changed           []string
+	forget            []string // references in the keychain
+	skipped           []error
+	preservedSessions []string
 }
 
 // writeData carries out what other computers have changed. What cannot be used
@@ -386,6 +390,9 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 				}
 				delete(s.Meta, sessions.InventoryField)
 				if old := mine[id]; old != nil {
+					if x.TerminalSettingsVersion < terminalSettingsSyncVersion && s.Settings.PreserveTerminalSettingsFrom(old.Settings) {
+						w.preservedSessions = append(w.preservedSessions, r.Key)
+					}
 					if v := old.Meta[sessions.InventoryField]; v != "" {
 						s.Meta[sessions.InventoryField] = v
 					}

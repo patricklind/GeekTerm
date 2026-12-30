@@ -8,7 +8,7 @@
 
 ### Fixes
 - Public Key Assistant now checks that the session id supplied by the interface belongs to the active terminal before installing a key, and reports when server installation succeeded but saving the session choice failed.
-- Session saves retain unrecognized settings fields, so this version does not erase session preferences written by a newer build.
+- Session saves retain unrecognized settings fields, and synchronization carries terminal overrides forward when an older client saves the same session.
 
 ## 0.12.0
 

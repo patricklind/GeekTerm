@@ -97,7 +97,9 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	already, err := keys.Generate("ed25519")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	alreadyPub, err := ssh.NewPublicKey(already.Public())
 	if err != nil {
 		t.Fatal(err)
