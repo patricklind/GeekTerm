@@ -4,10 +4,15 @@ Use English for project documentation, code comments, tests, release notes and a
 
 ## Before editing
 
-1. Check the working directory, branch, HEAD, upstream, worktrees and local changes with `git status -sb`, `git branch -vv`, `git log -1 --oneline` and `git worktree list`. Check GitHub when the task depends on the current main branch or latest release. Local remote-tracking refs can be stale.
-2. Read `README.md`, `TODO.md`, `docs/FEATURES.md`, `docs/KNOWN-ISSUES.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY-ARCHITECTURE.md` and relevant guides. If something is missing, check the branch and existing documentation before creating a replacement.
+1. Check the working directory, branch, HEAD, upstream, worktrees and local changes with `git status -sb`, `git branch -vv`, `git log -1 --oneline` and `git worktree list`. Verify the current `main` commit and latest published release on GitHub, and check the version in source. Base new work on the verified `main` revision. Use a separate worktree when needed to preserve local changes.
+2. Read `AGENTS.md`, `VERSION.md`, `README.md`, `TODO.md`, `docs/FEATURES.md`, `docs/KNOWN-ISSUES.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY-ARCHITECTURE.md` and relevant guides and tests. If something is missing, check the branch and existing documentation before creating a replacement.
 3. Inspect the implementation and its tests. Extend existing features and conventions. Preserve user data and other contributors' changes. Never switch branches, reset files or rewrite history to clean up someone else's work.
 4. Define the goal, acceptance criteria, risks, dependencies and test plan. Deliver the smallest complete change. Prioritize stability, upgrades and daily use before new tools, integrations and extensions.
+5. Before changing per-session SSH keys, trace the session model, store, key resolver, session editor and key assistant. Persist the selected key reference through `Settings.Key` and the existing session store. Preserve the distinction between an inherited, explicitly empty and selected key, including credential-profile precedence. Keep the assistant bound to the session selected when it opens. Verify that changing one session leaves sibling sessions intact.
+
+## Agency-agents
+
+Use all relevant, available agency-agents to review architecture, backend, frontend and UI, state management, security and tests. Give each reviewer a concrete question and a bounded scope. Check findings against the implementation and tests, incorporate relevant findings, and verify the resulting changes yourself. Report only reviews that actually ran.
 
 ## Architecture and security
 
