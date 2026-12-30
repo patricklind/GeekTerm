@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Tests
+- Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.
+
 ## 0.12.0
 
 ### New features
