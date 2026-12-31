@@ -39,6 +39,7 @@
 - SFTP: a download that ends before the whole file has come is reported as failed, and not as done. A file that grows meanwhile, or a server that sends less at a time than it is asked for, no longer leaves a hole in the file.
 - Synchronisation: a computer that joins waits until the data of another computer has arrived, and its own commands, keys, scratchpad and settings no longer replace newer ones that arrive later.
 - Synchronisation: what you change and delete while it is turned off is kept when you turn it on again.
+- Synchronisation: keeping the terminal settings of a session that an older version has saved no longer undoes a later change, and a terminal setting that you clear stays cleared.
 - Windows: closing a connection through a proxy command can no longer make GeekTerm hang.
 - An unused picture is no longer part of the program.
 

@@ -434,10 +434,9 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 					s.Meta = map[string]string{}
 				}
 				delete(s.Meta, sessions.InventoryField)
+				kept := false
 				if old := mine[id]; old != nil {
-					if x.TerminalSettingsVersion < terminalSettingsSyncVersion && s.Settings.PreserveTerminalSettingsFrom(old.Settings) {
-						w.preserved = append(w.preserved, r.Key)
-					}
+					kept = x.TerminalSettingsVersion < terminalSettingsSyncVersion && s.Settings.PreserveTerminalSettingsFrom(old.Settings)
 					if v := old.Meta[sessions.InventoryField]; v != "" {
 						s.Meta[sessions.InventoryField] = v
 					}
@@ -449,6 +448,9 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 				if err := s.CheckSaved(); err != nil {
 					bad(r, err)
 					continue
+				}
+				if kept {
+					w.preserved = append(w.preserved, r.Key)
 				}
 				tree.Sessions = append(tree.Sessions, &s)
 			}

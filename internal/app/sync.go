@@ -326,6 +326,14 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	if w, err = s.c.writeData(ctx, tx, todo); err != nil {
 		return nil, w, nil, err
 	}
+	// What comes from a version with terminal settings is sent on as such, also
+	// when there are none in it: they may have been cleared.
+	for _, r := range todo {
+		if e, ok := known[r.Key]; ok && knowsTerminal(r.Value) {
+			e.Seen = r.Value
+			known[r.Key] = e
+		}
+	}
 	if local, err = localData(ctx, tx, known, me); err != nil {
 		return nil, w, nil, err
 	}
@@ -337,11 +345,8 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		if !ok || local[key] == nil {
 			continue
 		}
-		at := e.At + 1
-		if !begins { // otherwise a newer one may still be on its way
-			at = max(time.Now().UnixMilli(), at)
-		}
-		e.Record = cloud.Record{Key: key, Value: local[key], At: at, By: me}
+		// Hardly newer: a real change may still be on its way.
+		e.Record = cloud.Record{Key: key, Value: local[key], At: e.At + 1, By: me}
 		known[key] = e
 	}
 	for k, e := range known {
