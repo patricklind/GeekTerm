@@ -44,14 +44,20 @@ type Store struct {
 	// Elsewhere tells whether something else than a profile uses a reference.
 	Elsewhere func(ctx context.Context, ref string) bool
 
-	// mu is held from the look at what is in use until it is removed, and while
-	// a profile is saved.
+	// Erase removes from the keychain. Tests can replace it.
+	Erase func(ref string) error
+
+	// mu is held while a profile is saved, and from the look at what is in use
+	// until it is in gone. It is never held while the keychain is asked, which
+	// may wait for the user.
 	mu    sync.Mutex
 	typed []string        // see Keep
-	gone  map[string]bool // removed from the keychain
+	gone  map[string]bool // removed from the keychain, or on the way out
 }
 
-func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db: db, reg: reg} }
+func NewStore(db *database.DB, reg *Registry) *Store {
+	return &Store{db: db, reg: reg, Erase: Keychain{}.Delete}
+}
 
 func (p *Profile) validate(reg *Registry) error {
 	p.Name = strings.TrimSpace(p.Name)
@@ -116,11 +122,18 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	if err := p.validate(s.reg); err != nil {
 		return err
 	}
+	unused, err := s.save(ctx, p)
+	s.erase(ctx, unused)
+	return err
+}
+
+// save returns what is to be erased.
+func (s *Store) save(ctx context.Context, p *Profile) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range p.refs() {
 		if s.gone[ref] {
-			return errors.New("the password has been removed from the keychain; type it again")
+			return nil, errors.New("the password has been removed from the keychain; type it again")
 		}
 	}
 	if p.ID == "" {
@@ -128,43 +141,78 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	}
 	b, err := json.Marshal(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	old, _ := s.Get(ctx, p.ID) // nil for a new profile
 	now := time.Now().Unix()
 	_, err = s.db.ExecContext(ctx, saveProfile, p.ID, p.Name, string(b), now, now)
-	if err == nil && old != nil {
-		s.forget(ctx, old.PasswordRef, old.PassphraseRef)
+	if err != nil || old == nil {
+		return nil, err
 	}
-	return err
+	return s.unused(ctx, old.PasswordRef, old.PassphraseRef), nil
 }
 
 // Forget removes what is in the keychain and nothing uses any more. When that
 // cannot be told, it stays.
 func (s *Store) Forget(ctx context.Context, refs ...string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.forget(ctx, refs...)
-}
-
-func (s *Store) forget(ctx context.Context, refs ...string) {
-	list, err := s.List(ctx)
-	if err != nil {
+	if !slices.ContainsFunc(refs, InKeychain) {
 		return
 	}
+	s.mu.Lock()
+	unused := s.unused(ctx, refs...)
+	s.mu.Unlock()
+	s.erase(ctx, unused)
+}
+
+// unused picks those that nothing uses, and notes that they are gone, so that
+// nothing can begin to use them. The caller holds mu, and calls erase after it.
+func (s *Store) unused(ctx context.Context, refs ...string) (out []string) {
+	if !slices.ContainsFunc(refs, InKeychain) {
+		return nil
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil
+	}
 	for _, ref := range refs {
-		if !strings.HasPrefix(ref, keychainScheme+"://") || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
+		if !InKeychain(ref) || s.gone[ref] || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
 			slices.ContainsFunc(list, func(p Profile) bool { return slices.Contains(p.refs(), ref) }) {
 			continue
-		}
-		if err := (Keychain{}).Delete(ref); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			continue // Discard tries again
 		}
 		if s.gone == nil {
 			s.gone = map[string]bool{}
 		}
 		s.gone[ref] = true
-		s.typed = slices.DeleteFunc(s.typed, func(x string) bool { return x == ref })
+		out = append(out, ref)
+	}
+	return out
+}
+
+// eraseWait is how long anyone waits for the keychain. It goes on by itself.
+const eraseWait = 3 * time.Second
+
+func (s *Store) erase(ctx context.Context, refs []string) {
+	if len(refs) == 0 {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for _, ref := range refs {
+			err := s.Erase(ref)
+			s.mu.Lock()
+			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+				delete(s.gone, ref) // it is still there, and Discard tries again
+			} else {
+				s.typed = slices.DeleteFunc(s.typed, func(x string) bool { return x == ref })
+			}
+			s.mu.Unlock()
+		}
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	case <-time.After(eraseWait):
 	}
 }
 
@@ -185,12 +233,13 @@ func (s *Store) Keep(value string) (string, error) {
 // that was there before GeekTerm started is never touched.
 func (s *Store) Discard(ctx context.Context, refs ...string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	mine := slices.Clone(s.typed)
 	if len(refs) > 0 {
 		mine = slices.DeleteFunc(mine, func(ref string) bool { return !slices.Contains(refs, ref) })
 	}
-	s.forget(ctx, mine...)
+	unused := s.unused(ctx, mine...)
+	s.mu.Unlock()
+	s.erase(ctx, unused)
 }
 
 // Delete refuses while a session or folder still points at the profile.
@@ -204,15 +253,21 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if n > 0 {
 		return fmt.Errorf("the profile is used by %d sessions or folders", n)
 	}
+	unused, err := s.remove(ctx, id)
+	s.erase(ctx, unused)
+	return err
+}
+
+// remove returns what is to be erased.
+func (s *Store) remove(ctx context.Context, id string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, err := s.Get(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", id); err != nil {
-		return err
+		return nil, err
 	}
-	s.forget(ctx, p.PasswordRef, p.PassphraseRef)
-	return nil
+	return s.unused(ctx, p.PasswordRef, p.PassphraseRef), nil
 }
