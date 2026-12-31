@@ -9,6 +9,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/nettools"
 	"github.com/geekterm/geekterm/internal/noc"
+	"github.com/geekterm/geekterm/internal/terminal"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/crypto/ssh"
 )
@@ -78,6 +79,8 @@ type CLIAnalysisFinding struct {
 	Confidence     string `json:"confidence"`
 	SourceTitle    string `json:"sourceTitle"`
 	SourceURL      string `json:"sourceUrl"`
+	// Line is where in a text that was checked, from 1.
+	Line int `json:"line,omitempty"`
 }
 
 type CLIAnalysisEvent struct {
@@ -87,11 +90,13 @@ type CLIAnalysisEvent struct {
 
 func NewNetService(c *Core) *NetService {
 	matcher, _ := noc.New()
-	return &NetService{c: c, matcher: matcher, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
+	s := &NetService{c: c, matcher: matcher, asks: nettools.NewRegistries(), live: map[string]netRun{}, emit: func(e NetEvent) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("net", e)
 		}
 	}}
+	c.part("network", nil, s.stopAll)
+	return s
 }
 
 // CLIAnalysis explicitly controls passive recognition of incoming terminal
@@ -103,12 +108,17 @@ func (s *NetService) CLIAnalysis(term, action string) error {
 	if action != "enable" && action != "pause" && action != "resume" && action != "clear" && action != "disable" {
 		return errors.New("unknown CLI analysis action")
 	}
+	if action == "enable" || action == "resume" {
+		if err := s.c.on("diagnose"); err != nil {
+			return err
+		}
+	}
 	if action == "enable" && s.matcher == nil {
 		return errors.New("the local signature catalogue could not be loaded")
 	}
 	var recentMu sync.Mutex
 	recent := map[string]time.Time{}
-	return s.c.Engine.SetCLIAnalysis(term, action, func(line string) {
+	err := s.c.Engine.SetCLIAnalysis(term, action, func(line string) {
 		// This map belongs to one enable call and is discarded on disable.
 		for _, match := range s.matcher.MatchCLI(line) {
 			now := time.Now()
@@ -126,6 +136,55 @@ func (s *NetService) CLIAnalysis(term, action string) error {
 			}
 		}
 	})
+	if off := s.c.on("diagnose"); err == nil && off != nil { // turned off meanwhile
+		_ = s.c.Engine.SetCLIAnalysis(term, "disable", nil)
+		return off
+	}
+	return err
+}
+
+// checkedText is how much text is checked at once, as in the window.
+const checkedText = 256 << 10
+
+// CheckCLI looks for the messages of the licensed signatures in text that the
+// user chose, once. Each kind of message is told of once, with the newest line
+// that has it. The general patterns are left to the window, which has its own.
+func (s *NetService) CheckCLI(ctx context.Context, text string) ([]CLIAnalysisFinding, error) {
+	if s.c.Locked() {
+		return nil, errLocked
+	}
+	if err := s.c.on("diagnose"); err != nil {
+		return nil, err
+	}
+	if len(text) > 4*checkedText { // the window counts characters, and this bytes
+		return nil, errors.New("the text is too long to check")
+	}
+	if s.matcher == nil {
+		return nil, errors.New("the local signature catalogue could not be loaded")
+	}
+	found, at := []CLIAnalysisFinding{}, map[string]int{}
+	n := 0
+	for line := range strings.Lines(text) {
+		n++
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		// The window has taken these out already, and nothing depends on that.
+		if line = strings.TrimSpace(terminal.Printable(line)); line == "" {
+			continue
+		}
+		for _, match := range s.matcher.Match(line) {
+			x := cliAnalysisFinding(match, line)
+			x.Line = n
+			if i, old := at[match.ID]; old {
+				found[i] = x
+				continue
+			}
+			at[match.ID] = len(found)
+			found = append(found, x)
+		}
+	}
+	return found, nil
 }
 
 func cliAnalysisFinding(match noc.Signature, line string) CLIAnalysisFinding {
@@ -144,6 +203,9 @@ func firstSourceURL(s string) string {
 func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	if s.c.Locked() {
 		return errLocked
+	}
+	if err := s.c.on("network"); err != nil {
+		return err
 	}
 	if id == "" || len(id) > 64 {
 		return errors.New("unknown request")
@@ -173,6 +235,11 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 		s.mu.Unlock()
 		cancel()
 		return errors.New("too many are running; stop one first")
+	}
+	if err := s.c.on("network"); err != nil { // stopAll waits for the same lock
+		s.mu.Unlock()
+		cancel()
+		return err
 	}
 	s.live[id] = netRun{cancel, window}
 	s.mu.Unlock()
@@ -272,6 +339,14 @@ func (s *NetService) WindowClosed(window uint) {
 	}
 }
 
+func (s *NetService) stopAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.live {
+		r.stop()
+	}
+}
+
 // Close ends all, and waits a moment for the programs to go.
 func (s *NetService) Close() {
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
@@ -291,6 +366,9 @@ func (s *NetService) Close() {
 func (s *NetService) Lookup(ctx context.Context, name, kind, server, through string) ([]nettools.Record, error) {
 	if s.c.Locked() {
 		return nil, errLocked
+	}
+	if err := s.c.on("network"); err != nil {
+		return nil, err
 	}
 	far, err := s.through(through)
 	if err != nil {
@@ -328,6 +406,9 @@ func (s *NetService) Owner(ctx context.Context, text string) (*nettools.Owner, e
 	if s.c.Locked() {
 		return nil, errLocked
 	}
+	if err := s.c.on("network"); err != nil {
+		return nil, err
+	}
 	return s.asks.Owner(ctx, text, s.list())
 }
 
@@ -338,6 +419,9 @@ func (s *NetService) Makers() string { return s.list().Fetched() }
 func (s *NetService) FetchMakers(ctx context.Context) (string, error) {
 	if s.c.Locked() {
 		return "", errLocked
+	}
+	if err := s.c.on("network"); err != nil {
+		return "", err
 	}
 	if !s.making.TryLock() {
 		return "", errors.New("the list is being fetched already")

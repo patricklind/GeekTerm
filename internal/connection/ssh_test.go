@@ -241,7 +241,7 @@ func TestLegacyAlgorithmsNeedOptIn(t *testing.T) {
 	d, _ := dialer(t, yes)
 	tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
 	_, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
-	if err == nil || !strings.Contains(err.Error(), "legacy algorithms can be allowed") {
+	if err == nil || !strings.Contains(err.Error(), "Allow legacy algorithms") {
 		t.Fatal(err)
 	}
 	tg.LegacyAlgorithms = true
@@ -361,7 +361,7 @@ func TestParseForward(t *testing.T) {
 			t.Errorf("%s: %+v %v", s, f, err)
 		}
 	}
-	for _, s := range []string{"", "L", "L 80", "X 1:a:2", "L 0:a:1", "L 1:a:99999", "D :1080", "D 1 2"} {
+	for _, s := range []string{"", "L", "L 80", "X 1:a:2", "L 0:a:1", "L 1:a:99999", "D :1080", "D 1 2", "L 8080:[10.0.0.5:443]:80"} {
 		if _, err := ParseForward(s); err == nil {
 			t.Errorf("accepted %q", s)
 		}

@@ -73,23 +73,30 @@ func (d *Dialer) Plain(ctx context.Context, jumps []Target, t Target, kind Kind,
 
 // hops logs in to each server in turn and returns the last, or nil.
 func (d *Dialer) hops(ctx, life context.Context, c *sshConn, hops []Target) (via *ssh.Client, err error) {
+	for i := range hops {
+		if via, err = d.hop(ctx, life, c, via, &hops[i]); err != nil {
+			return nil, ofJumpHost(err)
+		}
+	}
+	return via, nil
+}
+
+// hop logs in to one server through the one before it, if any.
+func (d *Dialer) hop(ctx, life context.Context, c *sshConn, via *ssh.Client, t *Target) (*ssh.Client, error) {
 	// The first hop owns the socket. Closing a later one is a polite message
 	// that a stalled first hop would never deliver.
 	var kill func()
-	for i := range hops {
-		cl, err := d.client(ctx, via, &hops[i], kill)
-		if err != nil {
-			return nil, err
-		}
-		c.clients = append(c.clients, cl)
-		if i == 0 {
-			kill = func() { cl.Close() }
-			defer context.AfterFunc(ctx, kill)()
-		}
-		go keepalive(life, cl, hops[i].KeepaliveSec)
-		via = cl
+	if len(c.clients) > 0 {
+		kill = func() { c.clients[0].Close() }
+		defer context.AfterFunc(ctx, kill)()
 	}
-	return via, nil
+	cl, err := d.client(ctx, via, t, kill)
+	if err != nil {
+		return nil, err
+	}
+	c.clients = append(c.clients, cl)
+	go keepalive(life, cl, t.KeepaliveSec)
+	return cl, nil
 }
 
 const (
@@ -213,14 +220,21 @@ func (c *plainConn) write(p []byte, secret bool) (int, error) {
 				out = append(out, 0) // a bare CR is sent as CR NUL
 			}
 		}
+		// Until the server says that it echoes, the terminal must. It does so
+		// before the server can answer, or the answer would come first and be
+		// taken for a line that is over. What shows nothing, as Ctrl+C, does
+		// not wait for the output to be read.
+		if echo {
+			shown := localEcho(part)
+			if secret {
+				shown = bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'}))
+			}
+			if len(shown) > 0 {
+				c.pw.Write(shown)
+			}
+		}
 		if err := c.enqueue(out); err != nil {
 			return start, err
-		}
-		// Until the server says that it echoes, the terminal must.
-		if echo && secret {
-			c.pw.Write(bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'})))
-		} else if echo {
-			c.pw.Write(localEcho(part))
 		}
 	}
 	return len(p), nil

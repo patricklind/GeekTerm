@@ -286,6 +286,9 @@ func (s *InventoryService) token(ctx context.Context, ref, master string) (token
 
 // Fetch asks the server, and tells what an import would do. Nothing is changed.
 func (s *InventoryService) Fetch(ctx context.Context, id, master string) (*InventoryPreview, error) {
+	if err := s.c.on("inventory"); err != nil {
+		return nil, err
+	}
 	ctx, done, err := s.c.whileOpen(ctx)
 	if err != nil {
 		return nil, err
@@ -547,6 +550,9 @@ func allow(v *sessions.Session, plain bool) error {
 // Import does what the user ticked in the preview called id. It returns how
 // many sessions were made and changed.
 func (s *InventoryService) Import(ctx context.Context, id string, c InventoryChoices) (int, error) {
+	if err := s.c.on("inventory"); err != nil {
+		return 0, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.plan

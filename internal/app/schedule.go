@@ -200,8 +200,14 @@ func (x *Schedule) on(now time.Time, days int) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	t := time.Date(now.Year(), now.Month(), now.Day()+days, at.Hour(), at.Minute(), 0, 0, now.Location())
-	return t, slices.Contains(x.Days, int(t.Weekday()))
+	day := time.Date(now.Year(), now.Month(), now.Day()+days, 12, 0, 0, 0, time.UTC) // of the calendar
+	t := time.Date(day.Year(), day.Month(), day.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
+	if t.Day() != day.Day() { // summer time removes midnight: the first moment of the day
+		if _, end := t.ZoneBounds(); !end.IsZero() {
+			t = end.In(now.Location())
+		}
+	}
+	return t, t.Day() == day.Day() && slices.Contains(x.Days, int(day.Weekday()))
 }
 
 // latest is the last time it should have run, and next the one after now.
@@ -228,6 +234,9 @@ func (c *Core) lookAtSchedules(now time.Time) {
 	c.idle() // it may be time to lock, such as after a sleep
 	if c.Locked() {
 		return // the password managers are closed too
+	}
+	if c.on("schedules") != nil {
+		return
 	}
 	ctx := c.plans.ctx
 	list, err := setting[Schedule](ctx, c, schedulesKey)
@@ -391,6 +400,9 @@ func (c *Core) runSchedule(x Schedule, slot int64, now time.Time) error {
 	defer p.mu.Unlock()
 	if p.shut {
 		return errors.New("GeekTerm is closing")
+	}
+	if err := c.on("schedules"); err != nil { // halt waits for the same lock
+		return err
 	}
 	if p.runs[x.ID] != nil {
 		return errors.New("the schedule is already running")

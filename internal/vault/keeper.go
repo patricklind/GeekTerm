@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -38,9 +40,10 @@ type file struct {
 type Keeper struct {
 	Dir   string
 	Chain Chain
+	File  string // "" is FileName; a backup has it under another name
 }
 
-func (k Keeper) path() string { return filepath.Join(k.Dir, FileName) }
+func (k Keeper) path() string { return filepath.Join(k.Dir, cmp.Or(k.File, FileName)) }
 
 func (k Keeper) read() (*file, error) {
 	b, err := os.ReadFile(k.path())
@@ -88,15 +91,30 @@ func (k Keeper) Make(password string) (key []byte, undo func(), err error) {
 
 // Recover opens the key with the password and puts it in the keychain again.
 func (k Keeper) Recover(password string) error {
-	f, err := k.read()
-	if err != nil {
-		return err
-	}
-	key, err := f.Recovery.Open(password, forDatabase)
+	key, err := k.Open(password)
 	if err != nil {
 		return err
 	}
 	defer clear(key)
+	return k.Renew(key)
+}
+
+// Open gives the key with the password.
+func (k Keeper) Open(password string) ([]byte, error) {
+	f, err := k.read()
+	if err != nil {
+		return nil, err
+	}
+	return f.Recovery.Open(password, forDatabase)
+}
+
+// Renew puts the key in the keychain as a new entry, which the file then names.
+// The entry it named before stays, as another copy of the file may name it.
+func (k Keeper) Renew(key []byte) error {
+	f, err := k.read()
+	if err != nil {
+		return err
+	}
 	return k.put(f, key)
 }
 
@@ -152,13 +170,58 @@ func (k Keeper) Forget() error {
 	return errors.Join(os.Remove(k.path()), k.Chain.Delete(f.Ref))
 }
 
-// CopyTo writes the file beside a copy of the database.
-func (k Keeper) CopyTo(path string) error {
+// CanCopyTo tells whether CopyTo would write to path. Another key that is there
+// may be the only one to an older backup.
+func (k Keeper) CanCopyTo(path string) error {
 	b, err := os.ReadFile(k.path())
 	if err != nil {
 		return err
 	}
-	return WriteFile(path, b)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return k.same(path, b)
+}
+
+// same tells whether path is there and is a copy of the key b, and why not.
+func (k Keeper) same(path string, b []byte) error {
+	at, err := os.Stat(path)
+	if err != nil { // a link that goes nowhere, too
+		return fmt.Errorf("the file for the key cannot be read. Choose another name for the backup: %w", err)
+	}
+	if own, err := os.Stat(k.path()); err != nil || os.SameFile(at, own) {
+		return errors.Join(err, errors.New("the key of the data in use has the name that the key of the backup would get. Choose another name for the backup"))
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(old, b) {
+		return nil
+	}
+	return fmt.Errorf("there is another key in %s already, and an older backup may need it. Choose another name for the backup", path)
+}
+
+// CopyTo writes the file beside a copy of the database. It never replaces one:
+// made tells whether the file is new, or was there with the same key.
+func (k Keeper) CopyTo(path string) (made bool, err error) {
+	b, err := os.ReadFile(k.path())
+	if err != nil {
+		return false, err
+	}
+	// Not by renaming, which would replace one that came there meanwhile.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return false, k.same(path, b)
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		os.Remove(path)
+	}
+	return err == nil, err
 }
 
 // ToChain and FromChain keep a key in the keychain, which holds text.

@@ -53,11 +53,7 @@ type fileSession struct {
 // folderID is "". What the sessions need from outside the folder, inherited
 // settings and jump hosts, comes along.
 func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, proxies []sessions.Proxy, folderID string) ([]byte, int, error) {
-	folders, err := st.Folders(ctx)
-	if err != nil {
-		return nil, 0, err
-	}
-	all, err := st.All(ctx)
+	folders, all, err := below(ctx, st, folderID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -68,28 +64,6 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, pr
 	names := map[string]string{}
 	for _, p := range list {
 		names[p.ID] = p.Name
-	}
-	if folderID != "" {
-		parent := map[string]string{}
-		for _, f := range folders {
-			parent[f.ID] = f.ParentID
-		}
-		if _, ok := parent[folderID]; !ok {
-			return nil, 0, fmt.Errorf("folder: %w", sessions.ErrNotFound)
-		}
-		inside := func(id string) bool {
-			for ; id != ""; id = parent[id] {
-				if id == folderID {
-					return true
-				}
-			}
-			return false
-		}
-		p := &Plan{Folders: folders, Sessions: all}
-		folders, all = p.without(func(s *sessions.Session) bool { return !inside(s.FolderID) })
-	}
-	if len(all) == 0 {
-		return nil, 0, errors.New("there are no sessions to export")
 	}
 	logins := func(s *sessions.Settings) fileLogin {
 		name := func(id *string) *string {
@@ -132,6 +106,42 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, pr
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	return append(b, '\n'), len(all), err
+}
+
+// below gives a folder with everything in it and what that needs, or all when
+// folderID is "".
+func below(ctx context.Context, st *sessions.Store, folderID string) ([]sessions.Folder, []*sessions.Session, error) {
+	folders, err := st.Folders(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := st.All(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if folderID != "" {
+		parent := map[string]string{}
+		for _, f := range folders {
+			parent[f.ID] = f.ParentID
+		}
+		if _, ok := parent[folderID]; !ok {
+			return nil, nil, fmt.Errorf("folder: %w", sessions.ErrNotFound)
+		}
+		inside := func(id string) bool {
+			for ; id != ""; id = parent[id] {
+				if id == folderID {
+					return true
+				}
+			}
+			return false
+		}
+		p := &Plan{Folders: folders, Sessions: all}
+		folders, all = p.without(func(s *sessions.Session) bool { return !inside(s.FolderID) })
+	}
+	if len(all) == 0 {
+		return nil, nil, errors.New("there are no sessions to export")
+	}
+	return folders, all, nil
 }
 
 func readJSON(b []byte, name string) (*Plan, error) {

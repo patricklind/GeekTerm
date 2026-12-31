@@ -32,7 +32,13 @@ type ModemService struct {
 
 	mu   sync.Mutex
 	runs map[string]context.CancelCauseFunc
+	// Where the files of the latest transfers were saved, the oldest first.
+	saved []savedMove
 }
+
+type savedMove struct{ id, folder string }
+
+const keptMoves = 50
 
 // ModemEvent tells how a transfer is doing.
 type ModemEvent struct {
@@ -50,11 +56,19 @@ type ModemEvent struct {
 }
 
 func NewModemService(c *Core, f *FileService) *ModemService {
-	return &ModemService{c: c, f: f, runs: map[string]context.CancelCauseFunc{}, emit: func(e ModemEvent) {
+	s := &ModemService{c: c, f: f, runs: map[string]context.CancelCauseFunc{}, emit: func(e ModemEvent) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("modem", e)
 		}
 	}}
+	c.part("modem", s.busy, nil)
+	return s
+}
+
+func (s *ModemService) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.runs) > 0
 }
 
 var errModemStopped = errors.New("stopped")
@@ -73,6 +87,9 @@ func knownProtocol(p string, up bool) error {
 
 // usable tells early what would be in the way, before anything is chosen.
 func (s *ModemService) usable(term string) error {
+	if err := s.c.on("modem"); err != nil {
+		return err
+	}
 	tap, err := s.c.Engine.Attach(context.Background(), term)
 	if err != nil {
 		return err
@@ -204,8 +221,16 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 	}
 	ev.ID, ev.State, ev.Size, ev.Saved = rand.Text(), "running", -1, []string{}
 	s.mu.Lock()
-	s.runs[ev.ID] = cancel
+	err = s.c.on("modem") // the file may have been chosen before it was turned off
+	if err == nil {
+		s.runs[ev.ID] = cancel
+	}
 	s.mu.Unlock()
+	if err != nil {
+		tap.Close()
+		cancel(nil)
+		return err
+	}
 	if a := s.c.Engine.Audit; a != nil {
 		how := "received"
 		if ev.Up {
@@ -247,6 +272,7 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 				ev.Saved = append(ev.Saved, filepath.Base(n))
 			}
 			ev.Folder = folder
+			s.keep(ev)
 		}
 		if errors.Is(err, errModemStopped) || errors.Is(err, terminal.ErrTaken) {
 			ev.State, ev.Error = "stopped", ""
@@ -256,6 +282,36 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 		s.emit(ev)
 	}()
 	return nil
+}
+
+func (s *ModemService) keep(ev ModemEvent) {
+	if ev.Folder == "" || len(ev.Saved) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saved = append(s.saved, savedMove{ev.ID, ev.Folder})
+	s.saved = s.saved[max(0, len(s.saved)-keptMoves):]
+}
+
+func (s *ModemService) folder(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.saved {
+		if x.id == id {
+			return x.folder, nil
+		}
+	}
+	return "", files.ErrNoFolder
+}
+
+// Show opens the folder that a transfer saved files in; see FileService.Show.
+func (s *ModemService) Show(id string) error {
+	dir, err := s.folder(id)
+	if err != nil {
+		return err
+	}
+	return showSaved(dir)
 }
 
 func (s *ModemService) Stop(id string) {
@@ -291,6 +347,9 @@ const maxText = 4 << 20
 // Text asks for a text file. The interface shows it and pastes it, at the
 // speed of the session. The name is empty when cancelled.
 func (s *ModemService) Text(ctx context.Context) (*TextFile, error) {
+	if err := s.c.on("modem"); err != nil {
+		return nil, err
+	}
 	p, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.f.start(&s.f.from, ""))).PromptForSingleSelection()
 	if err != nil || p == "" {
 		return &TextFile{}, err

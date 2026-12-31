@@ -10,11 +10,37 @@ The standard folder is `~/Library/Application Support/GeekTerm` on macOS and `%A
 - A move is made when GeekTerm starts the next time. Everything is copied and compared before the new place is used. The old files stay until you delete them in the same window.
 - If the drive is not connected, GeekTerm says so and waits. It does not start with empty data.
 
+## Backup, and putting one back
+
+**File > Back Up Database** writes everything in the database to one file. When the data is encrypted, a `.key` file with the same name is put beside it. Keep the two together, and remember the password.
+
+**File > Put Back a Backup** replaces what you have with a backup. It is also in the first window when GeekTerm is new, and in the window that is shown when the data cannot be opened.
+
+1. Choose the backup. GeekTerm reads all of it, and checks that it is not damaged, that it is not from a newer version, and that the key fits. Until that is done nothing is changed. The password for the data is only asked for when the keychain does not have the key. When GeekTerm has a lock, its password is asked for too.
+2. Quit GeekTerm and open it again. The files change places at the start, before anything is open. If that is interrupted, it goes on at the next start.
+3. What you had is kept in a folder named `earlier-data-` and the time, in the data folder. To go back, put back the file `geekterm.db` in it. Delete it under **File > Data on This Computer** when you no longer need it.
+
+| In a backup | Not in it |
+|---|---|
+| Sessions, folders, login profiles, templates, proxies, scripts, commands, colours, layouts and settings | Passwords in the keychain |
+| The password for the lock: after this, the one from the backup counts | The list of host keys, logs and saved output |
+| Saved configurations, but they can only be opened with the keychain of the computer that read them | |
+
+Nothing in a backup starts by itself. The schedules in it are turned off, no sessions open when GeekTerm starts, and local terminals use the standard shell, until you choose otherwise. If sessions or folders in it start a program on this computer to connect, GeekTerm says how many: look at **Proxy command** in them first if the backup is not your own. While a backup waits to be put back, the encryption and the synchronisation cannot be changed.
+
+The synchronisation is off after a backup has been put back. Turn it on again when you have looked at the data. The backup then counts as a new computer: nothing is deleted on the others, what they have changed since is kept, and what was deleted since the backup comes back on all of them.
+
+## When the data cannot be opened
+
+If the keychain does not have the key, GeekTerm asks for the password for the data. If the database is damaged, or `geekterm.key` is missing, it shows why. In both cases you can put back a backup, choose another folder, or start again with empty data. The old data is kept in the folder, in case the password or the missing file is found.
+
 ## Encryption
 
-Choose a password of at least 12 characters. The whole database is then encrypted, and GeekTerm opens as before: the key is in the keychain of the system. The password is only asked for on a new computer, for a copy, or when the keychain has been reset. Copies that GeekTerm made before an upgrade or a synchronisation are deleted, as they are not encrypted.
+Choose a password of at least 12 characters. The whole database is then encrypted, and GeekTerm opens as before: the key is in the keychain of the system. The password is only asked for on a new computer, for a copy, or when the keychain has been reset. Copies that GeekTerm made before an upgrade or a synchronisation, or when a backup was put back, are deleted if they are not encrypted.
 
 **Keep the password in your password manager.** If both the keychain and the password are lost, nobody can open the data, and neither can a later version of GeekTerm.
+
+If you have only forgotten the password, GeekTerm still opens on this computer, but the password cannot be changed without the old one. Turn on the synchronisation, which has a password of its own, or export the sessions, and take them to another computer while you can.
 
 Take the file `geekterm.key` along when you copy the folder yourself. A backup made in GeekTerm gets a `.key` file beside it. It is worthless without the password.
 

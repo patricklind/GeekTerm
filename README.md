@@ -109,7 +109,7 @@ GeekTerm uses the programs these come with, and stores only a reference to the e
 | KeePassXC | KeePassXC with `keepassxc-cli` | `keepassxc:///path/file.kdbx?entry=/Group/Entry&field=Password` |
 | HashiCorp Vault | The `vault` CLI, and `vault login` in a terminal | `vault://server:8200/mount/path#field` |
 
-Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes (a setting) after the last use; **File > Lock and Forget Passwords** closes it at once. These have been tested with simulated programs, not yet with real accounts.
+Bitwarden and KeePassXC entries can be found and picked under **File > Credential profiles**. When one of them is locked, GeekTerm asks for its master password in a dialog of its own. It stays open for 15 minutes (a setting) after the last use; **File > Forget Typed Passwords** closes it at once. These have been tested with simulated programs, not yet with real accounts.
 
 ## Documentation
 

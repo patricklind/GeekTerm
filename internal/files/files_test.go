@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/testssh"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
 type bench struct {
+	key ssh.PublicKey // of the server
 	*Manager
 	far, near string // folders on this computer
 	dir       string // far, as the server writes it
@@ -44,7 +46,7 @@ func start2(t *testing.T, o testssh.Options) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	b.client = c
+	b.client, b.key = c, srv.Key.PublicKey()
 	b.Manager = &Manager{
 		Client: func(id string) (*ssh.Client, error) {
 			if id != "t" {
@@ -133,6 +135,12 @@ func TestBrowse(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s was accepted", what)
 		}
+	}
+	if err := b.Mkdir(ctx, "t", l.Path, "new"); err == nil || err.Error() != "the name is in use" {
+		t.Error(err)
+	}
+	if err := plain(&sftp.StatusError{Code: 4}); !strings.Contains(err.Error(), "does not say why") {
+		t.Error(err)
 	}
 	if read(t, b.far, "d.txt") != "keep" {
 		t.Error("replaced")

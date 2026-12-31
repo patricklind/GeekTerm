@@ -6,6 +6,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+func TestTabReachesTheButtonsOnAMac(t *testing.T) {
+	if tab := windowOptions("/").Mac.WebviewPreferences.TabFocusesLinks; !tab.IsSet() || !tab.Get() {
+		t.Error("Tab passes by the buttons")
+	}
+}
+
 func TestPlaceOnTheScreen(t *testing.T) {
 	b := application.Rect{X: 100, Y: 50, Width: 1000, Height: 628} // a title of 28
 	for _, c := range []struct{ x, y, w, h, wantX, wantY float64 }{

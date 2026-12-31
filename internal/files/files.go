@@ -4,6 +4,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -51,7 +52,9 @@ type Manager struct {
 	Client func(term string) (*ssh.Client, error)
 	Emit   func(Transfer)
 	Audit  func(kind, detail string)
-	Limit  time.Duration // for an answer; 30 seconds if not set
+	// Allowed tells, just before a transfer starts, whether it still may.
+	Allowed func() error
+	Limit   time.Duration // for an answer; 30 seconds if not set
 	// Place names what a terminal is connected to, so that a transfer can go on
 	// in a new terminal. It is "" when nobody knows.
 	Place func(term string) string
@@ -68,6 +71,8 @@ type Manager struct {
 	workers   sync.WaitGroup
 	closing   bool
 	closeDone chan struct{}
+	late      context.Context // see leaving
+	leave     context.CancelFunc
 	open      map[string]*channel
 	jobs      []*job
 	picks     map[string][]string
@@ -93,6 +98,8 @@ var (
 	errSilent = errors.New("the server does not answer")
 	errLost   = errors.New("the connection was lost")
 	errShort  = errors.New("the file ended before the size that the server gave; it may have been changed meanwhile")
+	errShrunk = errors.New("the file became shorter while it was sent")
+	errOther  = errors.New("the file changed while it was sent; send it again")
 )
 
 // wait runs something that takes no context. What is left behind ends with
@@ -254,7 +261,19 @@ func (m *Manager) End(term string) {
 	m.forget(old)
 }
 
-// Close stops transfers. Download parts are kept only when their resumable
+// leaving is for what is still asked of a server when a transfer has ended. It
+// is over when the program quits and cannot wait any longer.
+func (m *Manager) leaving() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.late == nil {
+		m.late, m.leave = context.WithCancel(context.Background())
+	}
+	return m.late
+}
+
+// Close stops transfers. It ends in a few seconds, also when the network is
+// silent, as nothing here waits for a server without a limit. Download parts are kept only when their resumable
 // state can be saved; upload cleanup continues through the existing path.
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -285,6 +304,8 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	defer close(done)
+	m.leaving()
+	defer m.leave()
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		m.mu.Lock()
 		busy := slices.ContainsFunc(all, func(j *job) bool { return !ended(j.t.State) })
@@ -317,12 +338,19 @@ func (m *Manager) Close() {
 	}
 	tidy.Wait()
 	cancel()
-	if busy {
+	var shut sync.WaitGroup
+	hangUp := func() {
 		for _, c := range open {
-			_ = c.Close() // unblock any transfer still inside an SFTP operation
+			// It waits until the other end has hung up too, which a silent
+			// one never does.
+			shut.Go(func() { _ = c.Close() })
 		}
 	}
-	m.workers.Wait()
+	if busy {
+		m.leave()
+		hangUp() // unblock any transfer still inside an SFTP operation
+	}
+	m.workers.Wait() // for the state that is saved below
 	if !busy {
 		// A cancelled upload can record its remote leftover after the first
 		// tidy attempt. Sweep again now that every worker has finished.
@@ -331,9 +359,7 @@ func (m *Manager) Close() {
 			m.tidy(ctx, term, c)
 		}
 		cancel()
-	}
-	for _, c := range open {
-		_ = c.Close()
+		hangUp()
 	}
 	m.persistResumes()
 	m.mu.Lock()
@@ -342,6 +368,10 @@ func (m *Manager) Close() {
 	m.open = nil
 	m.mu.Unlock()
 	m.forget(all)
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	go func() { shut.Wait(); cancel() }()
+	<-ctx.Done()
 }
 
 // on runs one short operation on the server.
@@ -363,11 +393,19 @@ func plain(err error) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("the file or folder does not exist")
 	case errors.Is(err, fs.ErrPermission):
-		return errors.New("the server refuses access")
+		return errors.New("the server refuses access; your user may not do this here")
 	case errors.Is(err, fs.ErrExist):
 		return errors.New("the name is in use")
 	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
 		return errLost
+	}
+	if s := (*sftp.StatusError)(nil); errors.As(err, &s) {
+		switch s.FxCode() {
+		case sftp.ErrSSHFxFailure:
+			return errors.New("the server could not do it, and does not say why; the disk may be full, or the name in use")
+		case sftp.ErrSSHFxOpUnsupported:
+			return errors.New("the server cannot do this")
+		}
 	}
 	// When it is seen while sending, it comes as the network has it.
 	if n := (*net.OpError)(nil); errors.As(err, &n) || errors.Is(err, net.ErrClosed) {
@@ -398,8 +436,37 @@ func entry(i fs.FileInfo) Entry {
 	return e
 }
 
-// List shows a folder. An empty path is where the server starts.
+// Look is which files of a folder to show, and in what order. Both count before
+// the list is cut, so that the newest of very many are among those shown.
+type Look struct {
+	Order string // new or large first, else by name
+	Find  string // a part of the name
+}
+
+func (l Look) compare(a, b Entry) int {
+	if a.Dir != b.Dir {
+		if a.Dir {
+			return -1
+		}
+		return 1
+	}
+	first := 0
+	switch {
+	case l.Order == "new":
+		first = cmp.Compare(b.Modified, a.Modified)
+	case l.Order == "large" && !a.Dir:
+		first = cmp.Compare(b.Size, a.Size)
+	}
+	return cmp.Or(first, strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
+}
+
+// List shows a folder by name. An empty path is where the server starts.
 func (m *Manager) List(ctx context.Context, term, dir string) (*Listing, error) {
+	return m.ListBy(ctx, term, dir, Look{})
+}
+
+// ListBy shows a folder as it is asked for. Total counts all that would be shown.
+func (m *Manager) ListBy(ctx context.Context, term, dir string, look Look) (*Listing, error) {
 	if dir == "" {
 		dir = "."
 	}
@@ -415,22 +482,17 @@ func (m *Manager) List(ctx context.Context, term, dir string) (*Listing, error) 
 		if err != nil {
 			return nil, err
 		}
-		l := &Listing{Path: full, Total: len(all), Entries: []Entry{}}
+		l, find := &Listing{Path: full, Total: len(all), Entries: []Entry{}}, strings.ToLower(look.Find)
 		for _, i := range all {
 			// A name with a slash is not one that a server can have.
-			if checkName(i.Name()) == nil {
+			if checkName(i.Name()) == nil && strings.Contains(strings.ToLower(i.Name()), find) {
 				l.Entries = append(l.Entries, entry(i))
 			}
 		}
-		slices.SortFunc(l.Entries, func(a, b Entry) int {
-			if a.Dir != b.Dir {
-				if a.Dir {
-					return -1
-				}
-				return 1
-			}
-			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
+		if find != "" {
+			l.Total = len(l.Entries)
+		}
+		slices.SortFunc(l.Entries, look.compare)
 		l.Entries = l.Entries[:min(len(l.Entries), maxEntries)]
 		links := 0
 		for i := range l.Entries {
@@ -457,7 +519,13 @@ func (m *Manager) Mkdir(ctx context.Context, term, dir, name string) error {
 	if err := errors.Join(check(dir), checkName(name)); err != nil {
 		return err
 	}
-	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) { return none{}, c.Mkdir(path.Join(dir, name)) })
+	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) {
+		// Servers do not say that this is why.
+		if _, err := c.Lstat(path.Join(dir, name)); err == nil {
+			return none{}, fs.ErrExist
+		}
+		return none{}, c.Mkdir(path.Join(dir, name))
+	})
 	return err
 }
 

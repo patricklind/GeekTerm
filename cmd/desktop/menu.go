@@ -46,7 +46,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "restore", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome", "update":
 		d.newWindow(action)
 	}
 }
@@ -72,8 +72,27 @@ func (d *desktop) firstMenu() *application.Menu {
 	if runtime.GOOS == "darwin" {
 		m.AddRole(application.AppMenu)
 		d.editRoles(m.AddSubmenu(d.tr("Rediger", "Edit")))
+		d.systemLabels(m)
 	}
 	return m
+}
+
+// systemLabels puts the system's own items on a Mac in the chosen language. They
+// come in English, with the name of the program where it belongs.
+func (d *desktop) systemLabels(m *application.Menu) {
+	if d.tr("da", "en") != "da" {
+		return
+	}
+	for role, label := range map[application.Role]string{
+		application.About: "Om GeekTerm", application.ServicesMenu: "Tjenester", application.Hide: "Skjul GeekTerm",
+		application.HideOthers: "Skjul andre", application.UnHide: "Vis alle", application.Quit: "Slut GeekTerm",
+		application.WindowMenu: "Vindue", application.Minimise: "Minimer", application.Zoom: "Zoom",
+		application.Front: "Anbring alle forrest",
+	} {
+		if it := m.FindByRole(role); it != nil {
+			it.SetLabel(label)
+		}
+	}
 }
 
 // editRoles adds the system's own items, so they also work in text fields.
@@ -92,10 +111,29 @@ func (d *desktop) editRoles(e *application.Menu) {
 	}
 }
 
+// functions has the lines of the menu that belong to a function the user can turn
+// off. They are not in the menu then.
+var functions = map[string]string{
+	"Files (SFTP and SCP)":                         "files",
+	"Send or Receive a File Through the Terminal…": "modem",
+	"TFTP Server…":                                 "tftp",
+	"Network Tools…":                               "network",
+	"Saved Commands…":                              "commands",
+	"Scripts":                                      "scripts",
+	"Configurations":                               "configs",
+	"Scheduled Reading…":                           "schedules",
+	"Get Equipment from Servers and Labs…":         "inventory",
+	"Scratchpad":                                   "scratchpad",
+	"Show Folder with Script Files":                "scripts",
+}
+
 func (d *desktop) menu() *application.Menu {
 	mac := runtime.GOOS == "darwin"
 	m := d.app.NewMenu()
 	item := func(to *application.Menu, da, en, key string, do func()) {
+		if d.core.Off(functions[en]) {
+			return
+		}
 		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) {
 			if !d.core.Locked() || en == "Quit" {
 				do()
@@ -130,7 +168,10 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow("") })
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
-	item(f, "Lås og glem adgangskoder", "Lock and Forget Passwords", "", d.core.Lock)
+	item(f, "Glem indtastede adgangskoder", "Forget Typed Passwords", "", func() {
+		d.core.Lock() // here, as the page may be busy; it only tells that it is done
+		d.send("forgot")
+	})
 	item(f, "Lås GeekTerm", "Lock GeekTerm", shortcut("Cmd+Shift+L", "Ctrl+Shift+Q"), func() {
 		// Not through the page, which may be busy or show a dialog.
 		if d.core.LockApp() != nil {
@@ -147,7 +188,8 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Importér fra PuTTY…", "Import from PuTTY…", "", send("import-putty"))
 	item(f, "Hent udstyr fra servere og labs…", "Get Equipment from Servers and Labs…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
-	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
+	item(f, "Sikkerhedskopiér database…", "Back Up Database…", "", send("backup"))
+	item(f, "Gendan sikkerhedskopi…", "Put Back a Backup…", "", send("restore"))
 	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))
 	item(f, "Synkronisér med andre computere…", "Synchronise with Other Computers…", "", send("sync"))
 	f.AddSeparator()
@@ -236,5 +278,8 @@ func (d *desktop) menu() *application.Menu {
 	h := m.AddSubmenu(d.tr("Hjælp", "Help"))
 	item(h, "De første trin…", "First Steps…", "", send("welcome"))
 	item(h, "Rapportér en fejl…", "Report a Bug…", "", send("report"))
+	if mac {
+		d.systemLabels(m)
+	}
 	return m
 }

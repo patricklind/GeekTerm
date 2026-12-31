@@ -4,36 +4,54 @@ import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
 import { api, message, type ConfigChange, type ChangePlan } from "./api";
 import { t, terr } from "./i18n";
+import { isShut } from "./shut";
 import { Modal, Row } from "./ui";
 
+/** What was sent to a terminal, so that it can be corrected when a line is
+ *  refused. It may hold passwords: it is only in memory, for a quarter of an hour at most,
+ *  and not after the terminal is closed or GeekTerm is locked. */
+const SENT = 15 * 60_000;
+const sent = new Map<string, { text: string; lines: string[] }>();
+const forget = (keep: (term: string) => boolean = () => false) => { for (const x of [...sent.keys()]) if (!keep(x)) sent.delete(x); };
+/** The line that the equipment refused, if the error names one. */
+export const refusedLine = (error: string, lines: string[]) => { const m = /(?:^|\n)refused at line (\d+)\b/.exec(error); return m ? lines[Number(m[1]) - 1]?.trim() ?? "" : ""; };
+
 /** How it goes outlives the panel. */
-export function useChanges(): [ConfigChange[], () => void] {
+export function useChanges(terms: string[]): [ConfigChange[], () => void] {
   const [list, setList] = useState<ConfigChange[]>([]);
+  useEffect(() => Events.On("changed", (e) => { if (e.data === "lock") forget(); }), []);
+  const open = terms.join(" ");
+  useEffect(() => forget((term) => terms.includes(term)), [open]);
   useEffect(() => Events.On("change", (e) => {
     const x = e.data as ConfigChange;
+    if (x.state === "done") sent.delete(x.term);
     setList((all) => (all.some((c) => c.run === x.run) ? all.map((c) => (c.run === x.run ? x : c)) : [...all.filter((c) => c.term !== x.term || c.state === "running"), x]));
   }), []);
-  return [list, () => setList((all) => all.filter((c) => c.state === "running"))];
+  return [list, () => { forget((term) => list.some((c) => c.term === term && c.state === "running")); setList((all) => all.filter((c) => c.state === "running")); }];
 }
 
-export function Changes({ list, clear, title, compare }: { list: ConfigChange[]; clear: () => void; title: (term: string) => string; compare: (c: ConfigChange) => void }) {
+export function Changes({ list, clear, title, compare, again }: { again: (term: string, text: string) => (() => void) | undefined; list: ConfigChange[]; clear: () => void; title: (term: string) => string; compare: (c: ConfigChange) => void }) {
   if (!list.length) return null;
   const step = (c: ConfigChange) => ({ waiting: t("Waits for the one before…"), before: t("Reading the configuration first…"), sending: t("Sending the lines…"), keeping: t("Saving on the equipment…"), after: t("Reading the configuration again…") })[c.step];
   const end = (c: ConfigChange) => c.state === "done" ? (c.same ? t("Sent, but no difference is seen") : t("Sent")) : c.state === "stopped" ? t("Stopped") : t("Failed");
   // What the user must know about how the equipment was left.
   const left = (c: ConfigChange) => c.state === "running" || c.state === "done" || !c.before ? "" : c.undone ? t("Nothing was changed.") : c.after ? (c.same ? t("No difference is seen in the configuration.") : t("{n} of {m} lines are sent, and may be in effect. See the changes.", { n: c.lines, m: c.total }))
     : t("{n} of {m} lines were sent. Look in the terminal: it may still be in the configuration, or ask something.", { n: c.lines, m: c.total });
+  const fix = (c: ConfigChange) => { const x = c.state === "running" || c.state === "done" ? undefined : sent.get(c.term), go = x && again(c.term, x.text); return go && <div className="acts"><button onClick={go}>{t("Correct and send again…")}</button></div>; };
+  const line = (c: ConfigChange) => refusedLine(c.error, sent.get(c.term)?.lines ?? []);
   return <section className="changes" aria-label={t("Changes sent")}><ul className="runs reads">{list.map((c) => <li key={c.run}>
     <div className="head"><span role="status"><b>{title(c.term) || c.name}</b> · {c.state === "running" ? step(c) : end(c)}</span>{c.state === "running" ? <button onClick={() => void api.stopConfigs([c.run])}>{t("Stop")}</button> : c.before && c.after && !c.same && <button onClick={() => compare(c)}>{t("See changes")}</button>}</div>
     {c.state === "running" && c.step === "sending" && <div className="part"><progress max={Math.max(1, c.total)} value={c.lines} aria-label={title(c.term) || c.name} /><small>{t("Sent {n} of {m} lines", { n: c.lines, m: c.total })}</small></div>}
     {c.error && <p className="error" role="alert">{c.error.split("\n").map((l, i) => <span key={i}>{terr(l)}<br /></span>)}</p>}
+    {c.error && line(c) && <p>{t("The line that was refused:")} <code>{line(c)}</code></p>}
     {left(c) && <p className="note">{left(c)}</p>}
-    {c.said.length > 0 && <details><summary>{t("What the equipment answered ({n})", { n: c.said.length })}</summary><pre>{c.said.join("\n\n")}</pre></details>}</li>)}</ul>
+    {c.said.length > 0 && <details><summary>{t("What the equipment answered ({n})", { n: c.said.length })}</summary><pre>{c.said.join("\n\n")}</pre></details>}
+    {fix(c)}</li>)}</ul>
     <div className="acts"><button disabled={list.every((c) => c.state === "running")} onClick={clear}>{t("Clear results")}</button></div></section>;
 }
 
-export function SendDialog({ terms, now, failed, starts, onClose }: { failed: (text: string) => void; /** Old results give way. */ starts: () => void; terms: { run: string; title: string }[]; now: string; onClose: () => void }) {
-  const [every, setEvery] = useState(!now), [text, setText] = useState(""), [plans, setPlans] = useState<{ list: ChangePlan[]; /** What the plans are for. */ text: string } | null>(null), [err, setErr] = useState("");
+export function SendDialog({ terms, now, first = "", failed, starts, onClose }: { /** What to begin with. */ first?: string; failed: (text: string) => void; /** Old results give way. */ starts: () => void; terms: { run: string; title: string }[]; now: string; onClose: () => void }) {
+  const [every, setEvery] = useState(!now), [text, setText] = useState(first), [plans, setPlans] = useState<{ list: ChangePlan[]; /** What the plans are for. */ text: string } | null>(null), [err, setErr] = useState("");
   const [keep, setKeep] = useState(false), [sure, setSure] = useState(false), file = useRef<HTMLInputElement>(null), titles = useRef<Record<string, string>>({});
   for (const x of terms) titles.current[x.run] = x.title;
   const name = (id: string) => titles.current[id] ?? "–";
@@ -43,7 +61,13 @@ export function SendDialog({ terms, now, failed, starts, onClose }: { failed: (t
     return <Modal key="see" title={t("Send this to the equipment?")} wide className="config" cancel={t("Back")} submit={plan && !mixed ? (good.length === 1 ? t("Send to {name}", { name: name(good[0].term) }) : t("Send to {n} devices", { n: good.length })) : undefined} danger={why.size > 0} disabled={why.size > 0 && !sure}
       onClose={() => { setPlans(null); setSure(false); }} onSubmit={!plan || mixed ? undefined : async () => {
         starts();
+        for (const p of good) sent.delete(p.term);
         const bad = Object.entries(await api.sendChange(good.map((p) => ({ term: p.term, kind: p.plan!.kind, prompt: p.prompt })), plans.text, keep, sure));
+        for (const p of good) if (!isShut() && !bad.some(([id]) => id === p.term)) {
+          const x = { text: plans.text, lines: p.plan!.lines };
+          sent.set(p.term, x);
+          setTimeout(() => { if (sent.get(p.term) === x) sent.delete(p.term); }, SENT);
+        }
         const texts = bad.map(([id, e]) => `${name(id)}: ${terr(e)}`);
         if (bad.length === good.length) throw new Error(texts.join(". "));
         failed(texts.join("\n"));

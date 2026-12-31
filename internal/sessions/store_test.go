@@ -558,3 +558,26 @@ func TestTelnetTLS(t *testing.T) {
 		t.Fatalf("%+v %v", e, err)
 	}
 }
+
+func TestAJumpHostInUseIsNotDeletedAndItsUsersAreNamed(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	f := must(st.SaveFolder(ctx, Folder{Name: "Jump hosts"}))(t)
+	b := &Session{Name: "bastion", Protocol: "ssh", Host: "b.example", FolderID: f.ID}
+	if err := st.Save(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 11 {
+		if err := st.Save(ctx, &Session{Name: fmt.Sprintf("sw%02d", i), Protocol: "ssh", Host: "10.0.0.1", Settings: Settings{JumpHostID: &b.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "used by 11 other sessions or folders; choose another one in them first: sw00, sw01, sw02, sw03, sw04, sw05, sw06, sw07, sw08, sw09, …"
+	for what, err := range map[string]error{"session": st.Delete(ctx, []string{b.ID}), "folder": st.DeleteFolder(ctx, f.ID)} {
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if _, err := st.Get(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+}

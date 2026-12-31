@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- **File > Put Back a Backup** puts a backup in the place of the data, also in the first window and when the data cannot be opened. What you had is kept. Nothing in a backup starts by itself: schedules are turned off, no sessions open at the start, and GeekTerm says if sessions in it start a program on this computer.
+- Sessions can be exported as a table for a spreadsheet, and imported again. Cells that a spreadsheet would run as a formula are made text, and own fields that sound like a password are left out.
+- Files: **Send only the new ones** when some of the files are on the server already, a name filter, a choice of order, tick boxes for permissions, and **Show in folder** when a transfer is done.
+- Sessions: **Save a password…** without making a credential profile first, **Move to folder…**, and port forwards as fields instead of a syntax.
+- **I use a screen reader** in the first steps and in the command palette.
+- Settings > Functions turns off what you do not use: saved commands, scripts, configurations, scheduled reading, files, a file through the terminal, the TFTP server, network tools, Diagnose, inventory and the scratchpad. What is off is gone from menus, toolbar, command palette and keys, and does not run in the background. Nothing you have saved is deleted, and everything is on until you choose otherwise. The choice is for this computer only.
+- Scripts can be made without code: write the commands, one on each line, and choose whether the answers are saved in a file. There are steps for waiting, answering a question, pressing a key and entering the saved password; GeekTerm waits for the question before it answers. The code is still there for those who want it, and scripts you already have work as before; the simple ones, and recordings, are shown as steps too.
+- Diagnose checks what the terminal shows, or only what is marked, with one button. The same fault on many ports is told of once, counters say which interface they are from, and native VLAN, duplex, MAC flapping, OSPF and BGP messages from Cisco equipment are recognised.
+
+### Improvements
+- When a connection or a login fails, GeekTerm says in plain words what is wrong and what to do, also for keys, jump hosts, proxies, certificates, serial ports and files.
+- A closed terminal can be given another name or address before it connects again, and a saved password that is missing in the keychain is asked for instead of ending the login.
+- What a server writes in a login question is marked as coming from the server.
+- Network tools take addresses, ports and lists as people write them, and give the result in words. **Owner** also takes a name.
+- The command palette and the settings are found by everyday words, such as “backup” or “password”.
+- Highlighting: a rule can be plain text, the rules that come with GeekTerm say what they find, and **Keep always** saves a text that was highlighted for the moment.
+- The command line keeps the text until it is sent, and Escape goes back to the terminal.
+- A proxy is written as a kind, an address and a port. The export and the import say what comes along.
+- The interface can be used in a small window and at 200% size, all buttons can be reached with Tab on macOS, and lists keep their place after Edit and Delete.
+- The menus and the file windows of macOS follow the language of GeekTerm.
+- **Forget Typed Passwords** is the new name of Lock and Forget Passwords. A bug report can be copied and sent without an account on GitHub.
+- **Duplicate** opens a copy that is not saved until you choose Save.
+- Configurations: when the equipment refuses a line, the line is shown, and **Correct and send again** opens what you wrote. Versions from the same minute show their seconds.
+- Scripts and Configurations tell why a button cannot be used, and a script without a name is called after its first command.
+- Network tools offer the way through SSH only for a terminal that has an SSH connection.
+
+### Fixes
+- Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.
+- Files: an upload goes to the folder that was shown when Upload was chosen, and one that waits for a silent server can be cancelled.
+- SFTP: an upload of a file that becomes shorter or changes while it is sent is reported as failed, and no longer replaces the file on the server.
+- SFTP: a download goes on with the other files when one is shorter than the server said, and names those that failed.
+- GeekTerm quits in a few seconds when the network has gone silent and the file panel was used, and a partial download is kept if the connection is lost just as it goes on.
+- Login: the time limit and Cancel also end a login when the SSH agent does not answer, or when a jump host stops answering before the terminal is open.
+- Login: “Remember until GeekTerm quits” also works for the login to a proxy.
+- Login: a server that has a host certificate beside its key can be used; its plain key is checked as usual.
+- Login: a question follows its terminal to another window.
+- A password typed in a credential profile is removed from the keychain again if you cancel the profile.
+- Backup: a backup of an encrypted database never replaces another key, and is not reported as done without its own.
+- Synchronisation: a damaged file of this computer is made again from its own data, and the damaged one is kept. If GeekTerm cannot tell whether the file is still being fetched, it asks in the synchronisation window.
+- Synchronisation: after an old backup is put back, GeekTerm waits for its own file instead of writing an older one over it. Turning it off and on leaves no unused files.
+- Synchronisation: a time in the future no longer wins over a change that has not been sent, and the window tells when the clocks of two computers are not alike.
+- Synchronisation: a login profile that is deleted on another computer is kept, with its password, if something here uses it.
+- Import: a CSV file that is not UTF-8 is read as Windows-1252, and the preview shows the names to check. One that is mostly UTF-8 is refused.
+- A scheduled reading at midnight also runs on the day when summer time removes midnight.
+- NOC Diagnose recognises log lines as the equipment writes them, ports with a description and more error counters from Linux, and no longer mistakes an optical threshold for the measurement.
+- Context menus, tooltips and the command palette show the keys you have chosen yourself.
+- The buttons for a file through the terminal can be reached with Cmd+F6 or Ctrl+F6.
+- Messages are passed to screen readers while a dialog is open, with the reason a connection was lost, and explanations below fields are read as descriptions.
+- A costly pattern in Find no longer makes the window wait.
+- Telnet: when the terminal shows what is typed, the answer of a quick server is no longer shown before the line it answers. A script that waited for a question for a password could then miss it and stop. Ctrl+C no longer holds up what is typed after it while the output is paused.
+
 ## 0.13.1
 
 ### Fixes

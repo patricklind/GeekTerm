@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"slices"
 	"testing"
 )
 
@@ -118,6 +119,43 @@ func TestMergeSettlesAfterComingBack(t *testing.T) {
 				bad++
 				if bad < 4 {
 					t.Error(seed, string(want), string(got))
+				}
+			}
+		}
+		// All have the same. What one of them takes out now is gone, whether it
+		// takes part or comes back, in whatever order they look, and also when its
+		// clock is wrong.
+		var items []int
+		json.Unmarshal(bs[0].local["k0"], &items)
+		if len(items) == 0 {
+			continue
+		}
+		b, gone := bs[r.Intn(3)], items[r.Intn(len(items))]
+		b.local["k0"], _ = json.Marshal(slices.DeleteFunc(items, func(v int) bool { return v == gone }))
+		delete(b.local, "k1")
+		if r.Intn(2) == 0 {
+			n++
+			b.begins, b.id = true, fmt.Sprintf("f%d", n)
+		}
+		right := clock
+		clock += int64([]int{-7_200_000, 0, 7_200_000}[r.Intn(3)])
+		pass(b, false)
+		clock = right
+		for range 12 {
+			clock++
+			pass(bs[r.Intn(3)], true)
+		}
+		for range 3 {
+			for _, x := range bs {
+				clock++
+				pass(x, false)
+			}
+		}
+		for _, x := range bs {
+			json.Unmarshal(x.local["k0"], &items)
+			if slices.Contains(items, gone) || x.local["k1"] != nil {
+				if bad++; bad < 4 {
+					t.Error(seed, "deleted, and back:", gone, string(x.local["k0"]), string(x.local["k1"]))
 				}
 			}
 		}

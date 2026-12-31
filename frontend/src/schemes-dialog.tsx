@@ -29,7 +29,7 @@ export function SchemesDialog({ initial, now, onClose }: { initial: OwnScheme[];
       <div role="status">{told && <p className="note">{told}</p>}</div>
       {!list.length && <p className="note">{t("Make your own, or import from iTerm2, Windows Terminal, kitty, Ghostty or X resources.")}</p>}
       <ul className="list own">{list.map((x) => <li key={x.id}><Swatch s={x} /><span><b>{x.name}</b><small>{x.dark ? t("Dark") : t("Light")}</small></span>
-        <button type="button" onClick={() => setS(x)}>{t("Edit…")}</button><button type="button" aria-label={`${t("Export…")} ${x.name}`} onClick={() => void quick(api.exportScheme(x.id).then((p) => (p ? `${t("Saved")}: ${p}` : "")))}>{t("Export…")}</button><button type="button" onClick={() => setDrop(x)}>{t("Delete")}</button></li>)}</ul>
+        <button type="button" aria-label={`${t("Edit…")}: ${x.name}`} onClick={() => setS(x)}>{t("Edit…")}</button><button type="button" aria-label={`${t("Export…")} ${x.name}`} onClick={() => void quick(api.exportScheme(x.id).then((p) => (p ? `${t("Saved")}: ${p}` : "")))}>{t("Export…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(x)}>{t("Delete")}</button></li>)}</ul>
       <div className="two"><button type="button" data-first="" onClick={() => from(now)}>{t("New colours")}</button>
         <button type="button" onClick={() => void quick(api.importSchemes().then((n) => (n.length ? t("Imported: {names}", { names: n.slice(0, 10).join(", ") + (n.length > 10 ? " …" : "") }) : "")))}>{t("Import…")}</button></div>
       <p className="note">{t("Choose them under Settings, Appearance, or for one session or folder.")}</p>

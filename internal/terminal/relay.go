@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 )
@@ -16,7 +17,8 @@ import (
 //	core        move-left    after the last output, with a ticket
 //	old window  frames of type 4 with what is on the screen, then move-pack
 //	new window  move-join    on a stream of its own, with the ticket
-//	core        move-arrived, the screen, what came meanwhile, move-settled
+//	core        move-arrived, the screen, what came meanwhile, a question that
+//	            is still open, move-settled
 //	core        move-done    to the old window, which has kept it until now
 //
 // If nobody comes for it the old window gets it back. A terminal without a
@@ -49,6 +51,14 @@ type relay struct {
 	size   int
 	held   [][]byte // came while it was moving
 	timer  *time.Timer
+	asks   []asked // questions nobody has answered yet
+}
+
+// A question belongs to the terminal and not to a window. The one that shows
+// the terminal when the move is over gets it.
+type asked struct {
+	id    int
+	frame []byte
 }
 
 type moving struct {
@@ -126,6 +136,9 @@ func (r *relay) idle() {
 }
 
 func (r *relay) end() {
+	r.mu.Lock()
+	r.asks = nil // nobody waits for the answers any more
+	r.mu.Unlock()
 	r.stay("") // so that its last words are heard
 	r.mu.Lock()
 	r.forget()
@@ -164,6 +177,38 @@ func (r *relay) Send(b []byte) error {
 	at := r.at
 	r.mu.Unlock()
 	return at.Send(b)
+}
+
+// ask sends a question and keeps it for another window until it is settled.
+func (r *relay) ask(id int, frame []byte) {
+	r.sending.Lock()
+	defer r.sending.Unlock()
+	r.mu.Lock()
+	r.asks = append(r.asks, asked{id, frame})
+	at, moving := r.at, r.ticket != ""
+	r.mu.Unlock()
+	if !moving { // else it comes with the terminal
+		at.Send(frame)
+	}
+}
+
+// settle forgets a question that needs no answer any more.
+func (r *relay) settle(id int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asks = slices.DeleteFunc(r.asks, func(a asked) bool { return a.id == id })
+}
+
+// answered settles a question, unless the terminal is on its way: then the
+// window that gets it asks, and an answer from the one it leaves is too much.
+func (r *relay) answered(id int) bool {
+	r.mu.Lock()
+	moving := r.ticket != ""
+	r.mu.Unlock()
+	if !moving {
+		r.settle(id)
+	}
+	return !moving
 }
 
 func (r *relay) Receive() ([]byte, error) {
@@ -265,6 +310,9 @@ func (r *relay) stay(ticket string) {
 		return
 	}
 	at, held := r.at, r.held
+	for _, a := range r.asks {
+		held = append(held, a.frame)
+	}
 	r.forget()
 	r.mu.Unlock()
 	at.Send(message(moving{Type: "move-back"}))
@@ -295,6 +343,9 @@ func (r *relay) join(ticket string, s Stream) chan struct{} {
 	}
 	frames := append([][]byte{message(moving{Type: "move-arrived", Data: r.about})}, r.screen...)
 	frames = append(frames, r.held...)
+	for _, a := range r.asks {
+		frames = append(frames, a.frame)
+	}
 	r.mu.Unlock()
 	// Send is held back by sending, so held does not grow.
 	for _, b := range append(frames, message(moving{Type: "move-settled"})) {

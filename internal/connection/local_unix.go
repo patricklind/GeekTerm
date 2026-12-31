@@ -69,6 +69,9 @@ func (c *localConn) Resize(cols, rows int) error {
 
 func (c *localConn) Wait() string {
 	<-c.done
+	if c.cmd.ProcessState.Success() {
+		return LoggedOut
+	}
 	return c.cmd.ProcessState.String()
 }
 

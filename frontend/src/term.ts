@@ -10,6 +10,7 @@ import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Effective, KeyMap, Preferences, Settings } from "./api";
 import { t, terr } from "./i18n";
 import { coloured } from "./colours";
+import { PatternSearch } from "./find";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
 import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
@@ -19,19 +20,25 @@ import { withTerminalSettings } from "./sessionSettings";
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
 export interface Question {
-  kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string;
-  fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean }[]; remember?: boolean;
+  kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string; /** What the server wrote. It can write anything. */ said?: string;
+  fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean; required?: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
-  state(s: State): void;
+  /** why: the reason a connection ended, when there is one. */
+  state(s: State, why?: string): void;
   question(id: number, q: Question): void;
   /** The question was answered somewhere else. */
   withdrawn(id: number): void;
   /** Resolves true when the user agrees to paste. */
   confirmPaste(text: string, required: boolean): Promise<boolean>;
+  /** A file has the connection now, so nothing else gets through. */
+  moving(): boolean;
+  /** Nothing was pasted, and why. */
+  unpasted(why: "offline" | "moving"): void;
   link(url: string): void;
   focus(): void;
-  log(s: LogState): void;
+  /** told: the program says so, and not a connection that ended or went to another window. */
+  log(s: LogState, told?: boolean): void;
   /** Whether the key was used for something else than typing. */
   key(e: KeyboardEvent): boolean;
   /** Whether it is about to connect again by itself, and when that is known, when. */
@@ -58,7 +65,7 @@ const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
 interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string; columns?: number }
 /** What a terminal takes along to another window, beside its screen. */
 const BAR = 14; // the room xterm.js keeps for its scroll bar
-interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
+interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** See Term.user. */ user?: string; userAt?: string; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
 export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
@@ -89,9 +96,13 @@ let webgl = 0;
 export class Term {
   readonly el = document.createElement("div");
   readonly search = new SearchAddon();
+  /** For regular expressions, which may take too long for the search above. */
+  readonly patterns: PatternSearch;
   readonly xterm: Terminal;
   private prefs: Preferences;
   state: State = "closed";
+  /** Why the last connection ended, in the words of the core. */
+  why = "";
   private fitter = new FitAddon();
   private stream: ReturnType<typeof Stream> | null = null;
   private gl: WebglAddon | null = null;
@@ -128,6 +139,10 @@ export class Term {
   private arriving = false; // keeps the size it had until its screen is drawn
   private packed: ((ticket: string) => void) | null = null;
   private quiet = false;
+  /** The user name that was typed at the login, and worked. */
+  user = "";
+  /** Where that name was typed, in the words of the core, which uses it nowhere else. */
+  private userAt = "";
   private told: { look?: Look; term: string; files: string; log: LogState; offer: string } = { term: "", files: "", log: "off", offer: "" };
 
   constructor(readonly spec: Spec, prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
@@ -144,6 +159,7 @@ export class Term {
     this.marks.refresh(themeOf(prefs, dark));
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
+    this.patterns = new PatternSearch(this.xterm, (col, row, cells) => this.markFound(col, row, cells));
     this.xterm.loadAddon(new Unicode11Addon());
     this.xterm.unicode.activeVersion = "11";
     this.xterm.loadAddon(new WebLinksAddon((e, uri) => { if (this.prefs.linkClick || e.metaKey || e.ctrlKey) hooks.link(uri); }));
@@ -188,7 +204,14 @@ export class Term {
     };
   }
 
+  /** What a screen reader calls the terminal, in the language of the program. */
+  private callIt() {
+    Object.assign(Terminal.strings, { promptLabel: t("Type in the terminal"), tooMuchOutput: t("Too much output to read aloud. Go to the lines to read them.") });
+    this.xterm.textarea?.setAttribute("aria-label", t("Type in the terminal"));
+  }
+
   apply(p: Preferences, isDark: boolean) {
+    this.callIt();
     this.globalPrefs = p;
     this.prefs = this.withSessionSettings(p);
     this.dark = isDark;
@@ -219,23 +242,30 @@ export class Term {
     return withTerminalSettings(p, this.sessionSettings, this.inherited);
   }
 
-  /** A bounded, plain-text snapshot of the local xterm buffer for diagnostics. */
-  plainText(limit = 256 * 1024) {
-    const buffer = this.xterm.buffer.active, first = Math.max(0, buffer.length - 1000);
-    const lines: string[] = [];
-    let size = 0;
-    for (let i = buffer.length - 1; i >= first && size < limit; i--) {
-      const line = buffer.getLine(i)?.translateToString(true) ?? "";
-      lines.push(line);
-      size += line.length + 1;
+  /** What is marked, or else the newest lines, for a check on this computer.
+   *  A line that goes on below is one line, or a message would be cut in two. */
+  plainText(limit = 256 * 1024): { text: string; marked: boolean } {
+    const marked = this.xterm.getSelection();
+    if (marked.trim()) return { text: marked.slice(0, limit), marked: true };
+    const buffer = this.xterm.buffer.active, lines: string[] = [];
+    let size = 0, rest = "";
+    for (let i = buffer.length - 1; i >= 0 && lines.length < 1000 && size < limit; i--) {
+      const row = buffer.getLine(i);
+      if (!row) continue;
+      const text = row.translateToString(!rest) + rest;
+      if (row.isWrapped && i > 0 && text.length < limit) { rest = text; continue; }
+      rest = "";
+      lines.push(text.trimEnd());
+      size += text.length + 1;
     }
-    return lines.reverse().join("\n").slice(-limit);
+    return { text: lines.reverse().join("\n").trim().slice(-limit), marked: false };
   }
 
   /** Called once the element is in the document. */
   mount() {
     if (!this.opened) {
       this.opened = true;
+      this.callIt();
       this.xterm.open(this.el);
       this.fit();
       // The text comes at once, and the session may keep more lines than the rest.
@@ -299,7 +329,7 @@ export class Term {
     this.hooks.waiting(false);
     this.up = 0;
     this.set("connecting");
-    this.listen(() => this.control({ type: "open", ...this.spec, cols: this.xterm.cols, rows: this.xterm.rows }));
+    this.listen(() => this.control({ type: "open", ...this.spec, user: this.user, userAt: this.userAt, cols: this.xterm.cols, rows: this.xterm.rows }));
   }
 
   private listen(hello: (st: ReturnType<typeof Stream>) => void) {
@@ -324,10 +354,11 @@ export class Term {
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
       else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "", columns: m.columns ?? 0 });
-      else if (m.type === "log") this.hooks.log((this.told.log = m.state));
+      else if (m.type === "log") this.hooks.log((this.told.log = m.state), true);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
+          if (m.user) { this.user = m.user; this.userAt = m.userAt ?? ""; }
           if (m.state === "connected") { this.up = performance.now(); this.told.offer = ""; this.hooks.term((this.told.term = m.term ?? "")); this.hooks.files((this.told.files = m.files ? m.term : "")); }
           this.set(m.state);
         }
@@ -384,7 +415,7 @@ export class Term {
       if (this.stream !== st || !this.away) return;
       this.acked();
       for (const part of screenOf(this.xterm, this.modes)) this.frame(SCREEN, enc.encode(part), true);
-      const data: Baggage = { ...this.told, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected", asked: this.asked };
+      const data: Baggage = { ...this.told, user: this.user, userAt: this.userAt, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected", asked: this.asked };
       this.control({ type: "move-pack", data }, true);
       this.packed?.(m.ticket!);
       this.packed = null;
@@ -404,6 +435,7 @@ export class Term {
       this.hollow = !d.up;
       if (d.look) this.dress(d.look);
       this.asked = d.asked ?? 0;
+      this.user = d.user ?? ""; this.userAt = d.userAt ?? "";
       this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer };
       if (!d.up) return;
       this.up = performance.now();
@@ -439,13 +471,16 @@ export class Term {
     if (this.up && performance.now() - this.up > 30_000) this.tries = 0;
     // Only what was connected comes back by itself, and only when the network
     // was the reason: never after a refused login or a logout.
+    // It may be the name that is wrong now, so it is asked for again.
+    if (!this.up && error && !retry) this.user = "";
     const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < this.prefs.retries;
     if (!again) this.tries = 0;
     if (this.up > 0 && (error || retry)) this.mark("lost");
     if (this.up > 0) this.hooks.lost();
     this.stream = null;
     st?.close();
-    this.set("closed");
+    this.why = text;
+    this.set("closed", text && terr(text));
     this.hooks.waiting(again);
     this.hooks.log("off");
     this.hooks.term("");
@@ -483,14 +518,22 @@ export class Term {
   }
 
   /** The search selects what it finds, which must not reach the clipboard. */
-  find(text: string, back: boolean, regex: boolean): boolean {
+  find(text: string, back: boolean): boolean {
+    this.patterns.stop();
     this.cancelSelectionCopy();
     this.finding = true;
-    try { return back ? this.search.findPrevious(text, { regex }) : this.search.findNext(text, { regex }); } finally { this.finding = false; }
+    try { return back ? this.search.findPrevious(text) : this.search.findNext(text); } finally { this.finding = false; }
+  }
+  private markFound(col: number, row: number, cells: number) {
+    this.cancelSelectionCopy();
+    this.finding = true;
+    try { this.xterm.select(col, row, cells); } finally { this.finding = false; }
+    const top = this.xterm.buffer.active.viewportY;
+    if (row < top || row >= top + this.xterm.rows) this.xterm.scrollLines(row - top - Math.floor(this.xterm.rows / 2));
   }
 
   /** How many there are, and which one is marked. Gives up counting before it is felt. */
-  hits(text: string, regex: boolean): Hits {
+  hits(text: string): Hits {
     if (!text) return { n: 0, at: 0, more: false };
     const b = this.xterm.buffer.active;
     function* lines() {
@@ -501,7 +544,7 @@ export class Term {
         yield { row: from, text: s };
       }
     }
-    return countHits(lines(), this.xterm.cols, new RegExp(regex ? text : literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100, regex ? 10000 : Infinity);
+    return countHits(lines(), this.xterm.cols, new RegExp(literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100);
   }
 
   private cancelSelectionCopy() {
@@ -524,7 +567,7 @@ export class Term {
     }, 60);
   }
 
-  private set(s: State) { this.state = s; this.hooks.state(s); }
+  private set(s: State, why = "") { this.state = s; this.hooks.state(s, why); }
 
   /** Text from the core has already lost its control characters there. */
   private note(text: string, colour = 90) {
@@ -604,12 +647,19 @@ export class Term {
 
   async paste(raw: string) {
     const text = cleanPaste(raw);
-    if (!text) return;
-    if (runsOnPaste(text) && !(await this.hooks.confirmPaste(text, this.prefs.confirmPaste))) return;
+    if (!text || !this.reached()) return;
+    // It can be gone when the question has been answered.
+    if (runsOnPaste(text) && (!(await this.hooks.confirmPaste(text, this.prefs.confirmPaste)) || !this.reached())) return;
     // The core may slow a paste down, so it must know that it is one.
     this.pasting = true;
     try { this.xterm.paste(text); } finally { this.pasting = false; }
     this.focus();
+  }
+  /** Whether a paste gets to the other end; it is told when not. */
+  private reached(): boolean {
+    const why = this.state !== "connected" ? "offline" : this.hooks.moving() ? "moving" : "";
+    if (why) this.hooks.unpasted(why);
+    return !why;
   }
   async pasteClipboard() { await this.paste(await Clipboard.Text()); }
   /** With colours, for programs that can show them. Must be called from a click. */
@@ -665,6 +715,7 @@ export class Term {
     clearTimeout(this.retryTimer);
     this.dropGL();
     this.marks.dispose();
+    this.patterns.dispose();
     this.xterm.dispose();
     this.el.remove();
   }

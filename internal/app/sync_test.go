@@ -431,6 +431,10 @@ func TestSyncChecks(t *testing.T) {
 	a := newMachine(t)
 	x := a.add(sessions.Session{Name: "s", Host: "h"})
 	a.start(dir, false)
+	// A late pass of the background would read the file first, and the one
+	// below would then have nothing left to tell of.
+	a.Sync.stop()
+	<-a.Sync.done
 	f := a.Sync.folder
 	id := "11111111-1111-4111-8111-111111111111"
 	rec := func(key string, v any) cloud.Record {
@@ -443,7 +447,7 @@ func TestSyncChecks(t *testing.T) {
 		rec("session/22222222-2222-4222-8222-222222222222", good),
 		rec("scripts/z", Script{ID: "z", Name: "bad", Source: "def ("}),
 		rec("proxies/z", map[string]string{"id": "z", "address": "nonsense"}),
-		rec("preferences", map[string]any{"lockMinutes": 1000, "logDir": "/tmp", "scrollback": 5}),
+		rec("preferences", map[string]any{"lockMinutes": 1000, "LockMinutes": 1001, "logDir": "/tmp", "LOGDIR": "/tmp", "Off": []string{"files"}, "ConfirmPaste": false, "scrollback": 5}),
 		rec("future/thing", map[string]int{"n": 1}),
 		{Key: "session/" + id, At: 0, By: "evil", Gone: true},
 		{Key: "commands", Value: json.RawMessage(`{"not":"a list"}`), At: time.Now().UnixMilli(), By: "evil"},
@@ -457,7 +461,7 @@ func TestSyncChecks(t *testing.T) {
 	if a.get(x.ID).Host != "h" {
 		t.Fatal("accepted a bad host")
 	}
-	if p := a.prefs.Load(); p.LockMinutes == 1000 || p.LogDir != "" || p.Scrollback != 5 {
+	if p := a.prefs.Load(); p.LockMinutes >= 1000 || p.LogDir != "" || len(p.Off) != 0 || p.ConfirmPaste != defaults().ConfirmPaste || p.Scrollback != 5 {
 		t.Fatal(p)
 	}
 	if s := a.syn.State().Skipped; len(s) != 5 {
@@ -608,5 +612,30 @@ func TestSyncOffAndOn(t *testing.T) {
 	var n int
 	if b.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sync_records").Scan(&n); n != 0 {
 		t.Error("something is still known")
+	}
+}
+
+func TestSyncSetAside(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	a.start(dir, false)
+	x := a.add(sessions.Session{Name: "of a", Host: "h"})
+	a.sync()
+	if _, err := a.syn.SetAside(ctx, dir); err == nil {
+		t.Fatal("moved while this computer takes part")
+	}
+	y := b.add(sessions.Session{Name: "of b", Host: "h"})
+	must(b.syn.SetAside(ctx, dir))
+	must(0, b.syn.Start(ctx, dir, "another long password", false))
+	if a.syn.Now(ctx) == nil || a.get(x.ID) == nil || b.get(y.ID) == nil {
+		t.Fatal("the other computer did not stop, or something is gone")
+	}
+	// And a comes along again with the new password.
+	must(0, a.syn.Stop(ctx, false))
+	must(0, a.syn.Start(ctx, dir, "another long password", true))
+	b.sync()
+	if a.get(y.ID) == nil || b.get(x.ID) == nil {
+		t.Fatal("not put together")
 	}
 }

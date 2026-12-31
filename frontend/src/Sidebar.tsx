@@ -20,6 +20,10 @@ export interface SidebarActions {
   show(id: string): void;
   say(text: string): void;
   editSession(id: string | null, folderId: string): void;
+  /** Begins a new session with all that is in this one. Nothing is saved before the user does it. */
+  duplicate(id: string): void;
+  /** Asks for a folder, and gives it to land. */
+  moveTo(what: { items: Item[]; folder?: Folder }, land: (folder: string) => Promise<void>): void;
   editFolder(f: Folder | null, parentId: string): void;
   deleteSessions(items: Item[], done: () => void): void;
   deleteFolder(f: Folder, done: () => void): void;
@@ -31,7 +35,7 @@ export interface SidebarActions {
 }
 
 /** Rendered again only when something in it has changed; lang is there for that. */
-export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef, place }: { /** The folder that is in use here, for what is made next. */ place: React.RefObject<string>; lang: string; on: Map<string, Status>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
+export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, searchRef, place }: { /** The folder that is in use here, for what is made next. */ place: React.RefObject<string>; lang: string; on: Map<string, Status>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
   const [starts, setStarts] = useState(new Set<string>()); // open by themselves when GeekTerm starts
   useEffect(() => {
     const load = () => void api.startup().then((l) => setStarts(new Set(l.map((x) => x.id))), () => {});
@@ -75,7 +79,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
 
   const rows: Row[] = useMemo(() => hits
     ? hits.map((h, index) => ({ kind: "session", key: `$hits:${h.id}`, list: "$hits", index, depth: 0 }))
-    : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits]);
+    : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits, lang]);
 
   const counts = useMemo(() => countAll(tree.folders), [tree]);
   const paths = useMemo(() => new Map(folderPaths(tree.folders).map((f) => [f.id, f.path])), [tree]);
@@ -153,6 +157,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
   };
   const remove = (items: Item[]) => act.deleteSessions(items, () => setPicked(new Map()));
   const several = (items: Item[]) => act.editSeveral(items, () => setPicked(new Map()));
+  const moveTo = (d: { items: Item[]; folder?: Folder }) => ({ label: t("Move to folder…"), off: !tree.folders.length, run: () => act.moveTo(d, (to) => move(d, to)) });
   const removeFolder = (f: Folder) => act.deleteFolder(f, () => setPicked(new Map()));
   const menu = (e: { clientX: number; clientY: number }, r: Row, i: number) => {
     setCursor(i);
@@ -160,7 +165,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
       act.menu({ x: e.clientX, y: e.clientY, items: [
         { label: t("Connect to all"), run: () => act.openFolder(r.folder) }, null,
         { label: t("New session here…"), run: () => act.editSession(null, r.id) }, { label: t("New subfolder…"), run: () => act.editFolder(null, r.id) }, null,
-        { label: t("Rename and settings…"), key: "F2", run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Export…"), run: () => act.exportFolder(r.id) }, { label: t("Delete…"), danger: true, key: DEL, run: () => removeFolder(r.folder) }] });
+        { label: t("Rename and settings…"), key: "F2", run: () => act.editFolder(r.folder, r.folder.parentId) }, moveTo({ items: [], folder: r.folder }), { label: t("Export…"), run: () => act.exportFolder(r.id) }, { label: t("Delete…"), danger: true, key: DEL, run: () => removeFolder(r.folder) }] });
     } else if (r.kind === "session") {
       const it = item(r);
       if (!it) return;
@@ -169,16 +174,19 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
       const early = all.every((x) => starts.has(x.id)), start = { label: early ? t("Do not open at start") : t("Open at start"), run: () => void api.setStartup(all.map((x) => x.id), !early).catch(act.error) };
       const flip = async () => { const s = await api.session(it.id); await api.saveSession({ ...s, favorite: !s.favorite }); };
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
-        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), key: "F2", run: () => several(all) }, start, { label: t("Delete…"), danger: true, key: DEL, run: () => remove(all) }]
-        : [...(on.has(it.id) ? [{ label: t("Show the open terminal"), run: () => act.show(it.id) }] : []), { label: t("Connect"), key: ENTER, run: () => act.open([it]) }, { label: t("Open to the right"), run: () => act.beside(it, "right") }, { label: t("Open below"), run: () => act.beside(it, "bottom") }, null, { label: t("Edit…"), key: "F2", run: () => act.editSession(it.id, it.folderId) },
-          { label: t("Duplicate"), run: () => api.cloneSession(it.id).then((s) => act.editSession(s.id, s.folderId)).catch(act.error) }, { label: t("Save as template…"), run: () => act.saveTemplate(it.id) },
+        ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), key: "F2", run: () => several(all) }, moveTo({ items: all }), start, { label: t("Delete…"), danger: true, key: DEL, run: () => remove(all) }]
+        : [...(on.has(it.id) ? [{ label: t("Show the open terminal"), run: () => act.show(it.id) }] : []), { label: t("Connect"), key: ENTER, run: () => act.open([it]) }, { label: t("Open to the right"), run: () => act.beside(it, "right") }, { label: t("Open below"), run: () => act.beside(it, "bottom") }, null, { label: t("Edit…"), key: "F2", run: () => act.editSession(it.id, it.folderId) }, moveTo({ items: [it] }),
+          { label: t("Duplicate…"), run: () => act.duplicate(it.id) }, { label: t("Save as template…"), run: () => act.saveTemplate(it.id) },
           { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, start, null,
           { label: t("Delete…"), danger: true, key: DEL, run: () => remove([it]) }] });
     } else if (r.id === "$all") {
       act.menu({ x: e.clientX, y: e.clientY, items: [{ label: t("New session here…"), run: () => act.editSession(null, "") }, { label: t("New folder"), run: () => act.editFolder(null, "") }] });
     }
   };
+  // For those who do not know the right-click, and for the keyboard. The list has the focus again when the menu closes.
+  const dots = (e: React.MouseEvent, r: Row, i: number) => { e.stopPropagation(); const at = e.currentTarget.getBoundingClientRect(); box.current!.focus(); menu({ clientX: at.left, clientY: at.bottom }, r, i); };
   const key = (e: React.KeyboardEvent) => {
+    if ((e.target as Element).closest(".dots") && (e.key === "Enter" || e.key === " ")) return; // the button's own
     const r = rows[cursor];
     const inSearch = e.target === searchRef.current;
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -230,13 +238,12 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
     if (load.k === "folder") for (let id = to; id; id = tree.folders.find((x) => x.id === id)?.parentId ?? "") if (id === load.folder.id) return null; // not into itself
     return { key: `folder:${to}`, text: t("Move to {folder}", { folder: name }), land: () => void dropOn(load.k === "folder" ? { items: [], folder: load.folder } : { items: load.items }, to) };
   });
-  const dropOn = async (d: { items: Item[]; folder?: Folder }, folder: string) => {
-    try {
-      if (d.folder) { if (d.folder.id !== folder) await api.saveFolder({ ...d.folder, parentId: folder }); } else await api.moveSessions(d.items.map((x) => x.id), folder);
-      const to = tree.folders.find((x) => x.id === folder)?.name ?? t("Sessions"), names = d.folder ? [d.folder.name] : d.items.map((x) => x.name);
-      if (d.folder?.id !== folder) act.say(t("Moved to {folder}: {names}", { folder: to, names: names.slice(0, 5).join(", ") + (names.length > 5 ? ` … (${names.length})` : "") }));
-    } catch (e) { act.error(e); }
+  const move = async (d: { items: Item[]; folder?: Folder }, folder: string) => {
+    if (d.folder) { if (d.folder.id !== folder) await api.saveFolder({ ...d.folder, parentId: folder }); } else await api.moveSessions(d.items.map((x) => x.id), folder);
+    const to = tree.folders.find((x) => x.id === folder)?.name ?? t("Sessions"), names = d.folder ? [d.folder.name] : d.items.map((x) => x.name);
+    if (d.folder?.id !== folder) act.say(t("Moved to {folder}: {names}", { folder: to, names: names.slice(0, 5).join(", ") + (names.length > 5 ? ` … (${names.length})` : "") }));
   };
+  const dropOn = (d: { items: Item[]; folder?: Folder }, folder: string) => move(d, folder).catch(act.error);
 
   const says = statusText();
   const first = Math.max(0, Math.floor(view.top / H) - 6), last = Math.min(rows.length, Math.ceil((view.top + view.height) / H) + 6);
@@ -254,7 +261,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
             const i = first + k, it = item(r), sel = it && picked.has(it.id), to = target(r);
             const position = positions[i];
             return (
-              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
+              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-labelledby={`rowname${i}`} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
                 className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + (position.level - 1) * 14 }}
                 title={it ? `${[it.name, it.host, paths.get(it.folderId)].filter(Boolean).join(" · ")}\n${on.has(it.id) ? `${says[on.get(it.id)!]}\n` : ""}${t("Double-click or press Enter to connect")}` : undefined}
                 data-folder={to ?? undefined} onPointerDown={(e) => { if (r.kind === "folder") carry(e, { k: "folder", folder: r.folder }, r.folder.name); else if (it) { const all = chosen(it); carry(e, { k: "items", items: all }, all.length === 1 ? it.name : t("{n} sessions", { n: all.length })); } }}
@@ -262,13 +269,15 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
                 {r.kind === "folder" && <Icon name="folder" />}
                 {r.kind === "session" && <Icon name={it?.protocol === "local" || it?.protocol === "serial" ? "terminal" : "server"} />}
-                <span className={hits ? "label hit" : "label"}>
+                <span id={`rowname${i}`} className={hits ? "label hit" : "label"}>
                   <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
                   {it && on.has(it.id) && <i key={it.id} className={`dot ${on.get(it.id)}`} role="img" aria-label={says[on.get(it.id)!]} />}
                   {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
                   {hits && it && paths.has(it.folderId) && <span className="host where">{paths.get(it.folderId)}</span>}
                   {r.kind === "folder" && counts.get(r.id)! > 0 && <span className="host">{counts.get(r.id)}</span>}
                 </span>
+                {(it || r.kind === "folder" || (r.kind === "section" && r.id === "$all")) && <button className="dots" tabIndex={i === cursor ? 0 : -1} aria-haspopup="menu" title={t("Menu")} aria-label={t("Menu for {name}", { name: it ? it.name : r.kind === "folder" ? r.folder.name : t("Sessions") })}
+                  onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => dots(e, r, i)}><Icon name="dots" /></button>}
               </div>
             );
           })}

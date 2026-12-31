@@ -176,7 +176,7 @@ func TestRememberedPassword(t *testing.T) {
 			t.Error("asked again", n)
 		}
 		what := "password\x00admin\x00" + srv.Addr
-		d.Memory.Put(what, "old") // changed on the server
+		d.Memory.Put(what, "old", d.Memory.Generation()) // changed on the server
 		if n := login(); n != 1 {
 			t.Error(n)
 		}

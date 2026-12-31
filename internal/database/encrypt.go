@@ -8,8 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -226,6 +230,99 @@ func same(ctx context.Context, old *sql.Conn, path string, key []byte) error {
 		}
 	}
 	return nil
+}
+
+// ErrNotOurs means that a file is no database of GeekTerm.
+var ErrNotOurs = errors.New("this is not a backup from GeekTerm")
+
+// Look checks a file before it is used as the database: that all of it can be
+// read with the key, that it is from GeekTerm, and not from a newer version. It
+// does not change what is in it, but SQLite may write to it and beside it, so it
+// must be a copy.
+func Look(ctx context.Context, path string, key []byte) error {
+	src := &source{path: path}
+	if err := src.use(key); err != nil {
+		return err
+	}
+	defer src.drop()
+	db := &DB{DB: sql.OpenDB(src), Path: path, src: src}
+	defer db.DB.Close()
+	var res string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&res); err != nil {
+		return fmt.Errorf("the backup is damaged, or the key does not fit: %w", err)
+	}
+	if res != "ok" {
+		return fmt.Errorf("the backup is damaged: %s", res)
+	}
+	v, err := db.Version(ctx)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('sessions','folders','app_settings','audit_events')").Scan(&n); err != nil {
+		return err
+	}
+	if v < 1 || n != 4 {
+		return ErrNotOurs
+	}
+	// GeekTerm has none of these. They could change what is done with the data.
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type IN ('trigger','view')").Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrNotOurs
+	}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err == nil && v > len(names) {
+		err = fmt.Errorf("%w (schema %d, supported %d)", ErrNewerSchema, v, len(names))
+	}
+	return err
+}
+
+// Genuine refuses a database whose tables are not made as GeekTerm makes them. A
+// default value or a foreign key can change the data later, behind the back of
+// what was looked at. It must have been brought to this version.
+func (db *DB) Genuine(ctx context.Context) error {
+	dir, err := os.MkdirTemp("", "geekterm-schema-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	fresh, err := OpenWith(ctx, filepath.Join(dir, "x.db"), nil)
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	want, err := fresh.schema(ctx)
+	if err != nil {
+		return err
+	}
+	have, err := db.schema(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(want, have) {
+		return ErrNotOurs
+	}
+	return nil
+}
+
+func (db *DB) schema(ctx context.Context) (l []string, err error) {
+	rows, err := db.QueryContext(ctx, "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_schema")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, name, table, text string
+		if err := rows.Scan(&kind, &name, &table, &text); err != nil {
+			return nil, err
+		}
+		// The ends of lines are those of the computer that GeekTerm was built on.
+		l = append(l, strings.Join([]string{kind, name, table, strings.Join(strings.Fields(text), " ")}, "\x00"))
+	}
+	slices.Sort(l)
+	return l, rows.Err()
 }
 
 func flush(path string) error {
