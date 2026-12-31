@@ -6,6 +6,7 @@ test("errors from the core are translated with their values", () => {
   setLanguage("da");
   expect(terr("connect to [fe80::1%en0]:22: the server did not answer in time")).toBe("Forbindelse til [fe80::1%en0]:22: serveren svarede ikke i tide");
   expect(terr("private key ~/.ssh/a: no such file")).toBe("Privat nøgle ~/.ssh/a: no such file");
+  expect(terr("a jump host here is used by 2 other sessions or folders; choose another one in them first: sw1: a, sw2")).toBe("En jumphost her bruges af 2 andre sessioner eller mapper. Vælg først en anden i dem: sw1: a, sw2");
   expect(terr("the profile is used by 3 sessions or folders")).toBe("Profilen bruges af 3 sessioner eller mapper");
   expect(terr('invalid port forward "x" (use L port:host:port, R port:host:port or D port)')).toContain('Ugyldig portvideresendelse "x"');
   expect(terr("the proxy command contains %z; only %h, %p, %r and %% can be used")).toContain("Proxykommandoen indeholder %z");

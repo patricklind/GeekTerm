@@ -101,6 +101,8 @@ export class Term {
   readonly xterm: Terminal;
   private prefs: Preferences;
   state: State = "closed";
+  /** Why the last connection ended, in the words of the core. */
+  why = "";
   private fitter = new FitAddon();
   private stream: ReturnType<typeof Stream> | null = null;
   private gl: WebglAddon | null = null;
@@ -469,6 +471,7 @@ export class Term {
     if (this.up > 0) this.hooks.lost();
     this.stream = null;
     st?.close();
+    this.why = text;
     this.set("closed", text && terr(text));
     this.hooks.waiting(again);
     this.hooks.log("off");

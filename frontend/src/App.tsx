@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, message, type Command, type Effective, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Settings, type Transfer, type Tree, type LockState, type OwnScheme, type UpdateState } from "./api";
 import { KeysDialog } from "./keys";
-import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
+import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, MoveToDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
 import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
@@ -29,7 +29,7 @@ import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
-import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
+import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, tooOld, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
@@ -47,7 +47,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
-type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number; from?: string; /** The terminal it was asked for in. */ pane?: string } | { k: "move-to"; name: string; not?: string; land: (folder: string) => Promise<void> } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -74,7 +74,7 @@ function Host({ term, visible }: { term: Term; visible: boolean }) {
 }
 
 /** What a session chooses itself, and what it gets from its folders. */
-const ownSettings = async (id: string): Promise<[Settings, Effective]> => { const s = await api.session(id); return [s.settings, await api.inherited(s.folderId)]; };
+const ownSettings = async (id: string, seen?: (s: Session) => void): Promise<[Settings, Effective]> => { const s = await api.session(id); seen?.(s); return [s.settings, await api.inherited(s.folderId)]; };
 
 export function App({ initial, fresh }: { initial: Preferences; /** Somebody who is new. */ fresh?: boolean }) {
   const [saved, setPrefs] = useState(initial), [preview, setPreview] = useState<Partial<Preferences> | null>(null);
@@ -178,7 +178,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         void reload();
         for (const p of Object.values(live.current.panes)) if ("sessionId" in p.term.spec) {
           const id = p.term.spec.sessionId;
-          void p.term.follow(() => ownSettings(id));
+          // One that is connected is still at the old address, and takes the new one when it connects again.
+          void p.term.follow(() => ownSettings(id, (s) => setPanes((all) => { const x = all[p.id]; return x?.state === "closed" && (x.title !== s.name || x.detail !== s.host) ? { ...all, [p.id]: { ...x, title: s.name, detail: s.host } } : all; })));
         }
       }
       if (e.data === "commands") void load();
@@ -222,8 +223,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}${why ? `: ${why}` : ""}`);
         // Also when it connects again: what the connection before asked is void.
         setAsks((a) => a.filter((x) => x.pane !== id));
-        // The protocol may have been changed since the terminal was opened.
-        if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
+        // The protocol, name or address may have been changed since the terminal was opened.
+        if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => { title = s.name; patch({ plain: isPlain(s.protocol), title, detail: s.host }); }, () => {});
         if (state === "connected" && "sessionId" in spec) reloadSoon();
       },
       question: (qid, q) => {
@@ -769,12 +770,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const toggleDock = (d: Dock) => { if (dock === d) { if (live.current.tabs.length) focusTerm(); else document.querySelector<HTMLElement>(".empty .primary")?.focus(); } setDock(dock === d ? "" : d); };
   // The keyboard follows into the panel that was opened.
   useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); }); }, [dock]);
-  const editPane = (p: Pane, page = 0) => {
+  /** After a refusal of old encryption it opens at Advanced, where that can be allowed. */
+  const editPane = (p: Pane, page = p.state === "closed" && tooOld(p.term.why) ? 2 : 0) => {
     const spec = p.term.spec;
-    if ("sessionId" in spec) return void api.session(spec.sessionId).then((v) => setDialog({ k: "session", v, page }), fail);
+    if ("sessionId" in spec) return void api.session(spec.sessionId).then((v) => setDialog({ k: "session", v, page, pane: p.id }), fail);
     if (!("quick" in spec)) return say(t("A local terminal has nothing to edit"), true);
     const { host, port } = spec.quick, user = spec.quick.user || p.term.user;
-    setDialog({ k: "session", v: { ...newSession(""), name: p.title, host, settings: { ...(port ? { port } : {}), ...(user ? { username: user } : {}) } } });
+    setDialog({ k: "session", page, v: { ...newSession(""), name: p.title, host, settings: { ...(port ? { port } : {}), ...(user ? { username: user } : {}) } } });
   };
   const closeMany = (ids: string[]) => {
     const n = ids.filter((id) => panes[id]?.state === "connected").length;
@@ -935,6 +937,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     beside: (i: Item, side: "right" | "bottom") => { setPeek(false); openAtRef.current([i], { at: active().tab?.focus ?? "", side }); },
     say: (text: string) => say(text),
     editSession: (id: string | null, folderId: string) => { if (id) api.session(id).then((v) => setDialog({ k: "session", v }), fail); else setDialog({ k: "session", v: newSession(folderId) }); },
+    duplicate: (id: string) => void api.session(id).then((v) => setDialog({ k: "session", v: { ...v, id: "", favorite: false, name: t("{name} (copy)", { name: v.name }) } }), fail),
+    moveTo: (what: { items: Item[]; folder?: Folder }, land: (folder: string) => Promise<void>) => setDialog({ k: "move-to", name: what.folder?.name ?? (what.items.length === 1 ? what.items[0].name : t("{n} sessions", { n: what.items.length })), not: what.folder?.id, land }),
     saveTemplate: (id: string) => void api.session(id).then((v) => setDialog({ k: "template", v }), fail),
     editFolder: (f: Folder | null, parentId: string) => setDialog({ k: "folder", v: f ?? { id: "", parentId, name: "", settings: {}, sessionCount: 0 } }),
     deleteSessions: (i: Item[], done: () => void) => setConfirm({ title: i.length === 1 ? t("Delete the session “{name}”?", { name: i[0].name }) : t("Delete {n} sessions?", { n: i.length }), submit: t("Delete"), danger: true, body: <p>{t("This cannot be undone.")}</p>, run: () => api.deleteSessions(i.map((x) => x.id)).then(done) }),
@@ -1111,10 +1115,17 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       <Toasts list={toasts} busy={busy || !here} close={unsay} gone={focusTerm} />
       <CarryLayer />
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
-      {dialog?.k === "session" && <SessionDialog initial={dialog.v} from={dialog.from} page={dialog.page} connect={(s) => openItems([s])} folders={tree.folders} onClose={() => setDialog(null)} />}
+      {dialog?.k === "session" && <SessionDialog initial={dialog.v} from={dialog.from} page={dialog.page} connect={(s) => {
+        // One that did not connect is tried again in its place.
+        const p = dialog.pane ? live.current.panes[dialog.pane] : undefined;
+        if (p?.state !== "closed") return openItems([s]);
+        show(p.id);
+        p.term.reconnect();
+      }} folders={tree.folders} onClose={() => setDialog(null)} />}
       {dialog?.k === "place" && <PlaceDialog name={dialog.name} others={tabs.flatMap((x) => leaves(x.layout)).filter((id) => !leaves(dialog.what).includes(id) && panes[id]).map((id) => { const n = tabs.findIndex((x) => leaves(x.layout).includes(id)) + 1; return { id, title: t("{name}, tab {n}", { name: panes[id].title, n }) }; })} onClose={() => setDialog(null)}
         land={(at, side) => { const l = live.current, to = l.tabs.find((x) => leaves(x.layout).includes(at)), ids = leaves(dialog.what); if (to && ids.every((id) => l.panes[id])) putAt(dialog.what, { at, side }, dialog.focus, to.id); }} />}
       {dialog?.k === "folder" && <FolderDialog initial={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} />}
+      {dialog?.k === "move-to" && <MoveToDialog name={dialog.name} not={dialog.not} folders={tree.folders} land={dialog.land} onClose={() => setDialog(null)} />}
       {dialog?.k === "several" && <SeveralDialog items={dialog.v} done={dialog.done} onClose={() => setDialog(null)} />}
       {dialog?.k === "import-from" && <ImportFrom onClose={() => setDialog(null)} read={(v) => setDialog({ k: "import", v })} />}
       {dialog?.k === "import" && <ImportDialog v={dialog.v} folders={tree.folders} onClose={() => setDialog(null)} done={(n) => say(t("{n} sessions were imported", { n }))} />}

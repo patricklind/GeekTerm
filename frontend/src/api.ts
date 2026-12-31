@@ -195,7 +195,6 @@ export const api = {
   saveSession: (x: Session) => s<Session>("Save", x),
   deleteSessions: (ids: string[]) => s<void>("Delete", ids),
   moveSessions: (ids: string[], folder: string) => s<void>("Move", ids, folder),
-  cloneSession: (id: string) => s<Session>("Clone", id),
   editSessions: (x: Change) => s<void>("Edit", x),
   below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),

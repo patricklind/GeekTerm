@@ -260,6 +260,30 @@ export function splitAddress(s: string): Quick | null {
   return q && !q.user.includes(":") && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
 }
 
+/** The sessions that are offered for what was typed, and the one that Enter takes: the one with just that name. When several have it, none is taken by itself. */
+export function quickHits<T extends { name: string }>(found: T[], typed: string, most = 6): { list: T[]; at: number; several: boolean } {
+  const want = typed.trim().toLowerCase(), named = want ? found.filter((x) => x.name.toLowerCase() === want) : [];
+  return { list: [...named, ...found.filter((x) => !named.includes(x))].slice(0, most), at: named.length === 1 ? 0 : -1, several: named.length > 1 };
+}
+
+/** Whether a connection failed because the equipment only knows old encryption. Reads the text of the core as it is in English. */
+export const tooOld = (why: string) => /legacy algorithms|too old for the encryption/i.test(why);
+
+// ---- port forwards ----
+/** One as it is shown in fields. The core stores "L 8080:host:80", "R 8080:host:80" or "D 1080". */
+export interface Forward { kind: "L" | "R" | "D"; port: string; host: string; to: string }
+export function writeForward(f: Forward): string {
+  if (f.kind === "D") return `D ${f.port}`;
+  return `${f.kind} ${f.port}:${f.host.includes(":") ? `[${f.host}]` : f.host}:${f.to}`;
+}
+/** Null for one that the fields cannot show without a loss, such as one with an address to listen on. */
+export function readForward(s: string): Forward | null {
+  const m = /^(?:D (\d*)|([LR]) (\d*):(\[[^\[\]\s]*\]|[^:\[\]\s]*):(\d*))$/.exec(s);
+  if (!m) return null;
+  const f: Forward = m[2] ? { kind: m[2] as "L" | "R", port: m[3], host: m[4].replace(/^\[|\]$/g, ""), to: m[5] } : { kind: "D", port: m[1], host: "", to: "" };
+  return writeForward(f) === s ? f : null;
+}
+
 // ---- find in the terminal ----
 export interface Hits { n: number; at: number; more: boolean }
 /** Counts what is found, and which of them starts at the marked place. Lines are whole, with the row they begin on. Longer ones than longest are not searched, as a pattern can take seconds on one. */
@@ -414,6 +438,12 @@ export function folderPaths(folders: Folder[]): { id: string; path: string }[] {
     return p && n < 64 ? `${path(p, n + 1)} / ${f.name}` : f.name;
   };
   return folders.map((f) => ({ id: f.id, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** The folders that something can be put in: for a folder not itself, nor one inside it. */
+export function foldersFor(folders: Folder[], id = ""): { id: string; path: string }[] {
+  const by = new Map(folders.map((f) => [f.id, f])), inside = (x: string, n = 0): boolean => !!x && n < 64 && (x === id || inside(by.get(x)?.parentId ?? "", n + 1));
+  return folderPaths(folders).filter((f) => !id || !inside(f.id));
 }
 
 /** The host in what a terminal says of itself, or "" for a shell or a serial line. */

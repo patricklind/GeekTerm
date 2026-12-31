@@ -103,7 +103,7 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
       <h2>{t("Where do you want to begin?")}</h2>
       <div className="begin">
         <button type="button" onClick={() => void end("import")}><b>{t("Import sessions…")}</b><small>{t("From another program or a file.")}</small></button>
-        <button type="button" onClick={() => void end("new-session")}><b>{t("New session")}</b><small>{t("A host that you connect to again.")}</small></button>
+        <button type="button" onClick={() => void end("new-session")}><b>{t("New session")}</b><small>{t("A server or a switch that you connect to again.")}</small></button>
         <button type="button" onClick={() => void end("credentials")}><b>{t("Credential profiles…")}</b><small>{t("Logins from 1Password, Bitwarden, KeePassXC or the keychain.")}</small></button>
         <button type="button" onClick={() => void end("lock-setup")}><b>{t("Lock…")}</b><small>{t("Hide the windows when you leave the computer.")}</small></button></div>
     </Step>}

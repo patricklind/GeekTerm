@@ -219,10 +219,11 @@ func (st *Store) DeleteFolder(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 	const below = `WITH RECURSIVE below(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN below ON f.parent_id=below.id) `
-	if err := jumpHostsInUse(tx.QueryRowContext(ctx, below+`SELECT COUNT(*) FROM (
-		SELECT settings FROM sessions WHERE folder_id IS NULL OR folder_id NOT IN below
-		UNION ALL SELECT settings FROM folders WHERE id NOT IN below)
-		WHERE json_extract(settings,'$.jumpHostId') IN (SELECT id FROM sessions WHERE folder_id IN below)`, id)); err != nil {
+	if err := jumpHostsInUse(tx.QueryContext(ctx, below+`SELECT name FROM (
+		SELECT name, settings FROM sessions WHERE folder_id IS NULL OR folder_id NOT IN below
+		UNION ALL SELECT name, settings FROM folders WHERE id NOT IN below)
+		WHERE json_extract(settings,'$.jumpHostId') IN (SELECT id FROM sessions WHERE folder_id IN below)
+		ORDER BY name COLLATE NOCASE`, id)); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM folders WHERE id=?", id)
@@ -684,15 +685,30 @@ func (st *Store) each(ctx context.Context, ids []string, query string, args func
 	return tx.Commit()
 }
 
-func jumpHostsInUse(row *sql.Row) error {
-	var n int
-	if err := row.Scan(&n); err != nil {
+// jumpHostsInUse reads the names of those that would lose their jump host.
+func jumpHostsInUse(rows *sql.Rows, err error) error {
+	if err != nil {
 		return err
 	}
-	if n > 0 {
-		return fmt.Errorf("a jump host here is used by %d other sessions or folders", n)
+	defer rows.Close()
+	var names []string
+	n := 0
+	for ; rows.Next(); n++ {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		if n < 10 {
+			names = append(names, name)
+		}
 	}
-	return nil
+	if err := rows.Err(); err != nil || n == 0 {
+		return err
+	}
+	if n > len(names) {
+		names = append(names, "…")
+	}
+	return fmt.Errorf("a jump host here is used by %d other sessions or folders; choose another one in them first: %s", n, strings.Join(names, ", "))
 }
 
 func (st *Store) Delete(ctx context.Context, ids []string) error {
@@ -703,9 +719,9 @@ func (st *Store) Delete(ctx context.Context, ids []string) error {
 	defer tx.Rollback()
 	list, _ := json.Marshal(ids)
 	const gone = "(SELECT value FROM json_each(?1))"
-	if err := jumpHostsInUse(tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
-		SELECT settings FROM sessions WHERE id NOT IN `+gone+` UNION ALL SELECT settings FROM folders)
-		WHERE json_extract(settings,'$.jumpHostId') IN `+gone, string(list))); err != nil {
+	if err := jumpHostsInUse(tx.QueryContext(ctx, `SELECT name FROM (
+		SELECT name, settings FROM sessions WHERE id NOT IN `+gone+` UNION ALL SELECT name, settings FROM folders)
+		WHERE json_extract(settings,'$.jumpHostId') IN `+gone+` ORDER BY name COLLATE NOCASE`, string(list))); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id IN "+gone, string(list)); err != nil {
@@ -875,16 +891,6 @@ func (st *Store) Named(ctx context.Context, name string) (*Item, error) {
 		return &list[0], nil
 	}
 	return nil, errors.New("several sessions have this name in folders with the same name")
-}
-
-func (st *Store) Clone(ctx context.Context, id string) (*Session, error) {
-	s, err := st.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	s.ID, s.Favorite = "", false
-	s.Name += " (copy)"
-	return s, st.Save(ctx, s)
 }
 
 func (st *Store) Touch(ctx context.Context, id string) error {
