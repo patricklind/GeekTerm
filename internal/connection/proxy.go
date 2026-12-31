@@ -103,9 +103,9 @@ type unaccepted struct{ error }
 
 func (e unaccepted) Unwrap() error { return e.error }
 
-// loginRefused tells whether err may mean that the login is wrong, and not only
-// that the network is gone.
-func loginRefused(err error) bool {
+// loginDoubtful tells whether err may mean that the login is wrong, and not only
+// that the network is gone. Only errProxyRefused says that it is.
+func loginDoubtful(err error) bool {
 	return errors.As(err, new(unaccepted)) && !is(err, noRouteErrs) &&
 		!errors.Is(err, syscall.ETIMEDOUT) && !errors.Is(err, syscall.Errno(10060))
 }
@@ -135,7 +135,8 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	askUser := u.Scheme != "socks4" && (t.ProxyProfile == nil || t.ProxyProfile.Username+t.ProxyProfile.UsernameRef+t.ProxyProfile.PasswordRef == "")
 	who := "user\x00" + a.place
 	loggedIn := false
-	asked := 0 // see Memory.Generation
+	doubted, used := "", "" // the remembered password that did not work, and the last one
+	asked := 0              // see Memory.Generation
 	login := func() (string, string, error) {
 		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
@@ -149,12 +150,14 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 			if a.user, err = d.username(ctx, pt, w); err != nil {
 				return "", "", err
 			}
+			asked = d.Memory.Generation()
 		}
 		pass := ""
 		if u.Scheme != "socks4" { // it has no password
 			if pass, err = a.password(); err != nil {
 				return "", "", err
 			}
+			used = pass
 		}
 		if u.Scheme != "https" {
 			d.UI.Notice("The login to the proxy is not encrypted")
@@ -168,18 +171,28 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	for {
 		nc, err := d.throughProxy(ctx, u, t, login, user, pass, auth)
 		if err == nil {
+			if doubted != "" && used != doubted { // so that one was wrong
+				d.Memory.Drop(a.memoryKey(), doubted)
+			}
 			if a.typed != "" && askUser {
 				d.Memory.Put(who, a.user, asked)
 			}
 			a.keep()
 			return nc, nil
 		}
-		// A password that was remembered may have been changed since. It is
-		// kept when the time is up or the user cancels, which says nothing.
-		old := a.tried != "" && ctx.Err() == nil && loginRefused(err)
+		// A password that was remembered may have been changed since. When the
+		// time is up or the user cancels, that says nothing about it.
+		old := a.tried != "" && ctx.Err() == nil && loginDoubtful(err)
 		if old {
-			a.refused()
-			d.Memory.Drop(who, a.user)
+			if errors.Is(err, errProxyRefused) {
+				a.refused()
+				d.Memory.Drop(who, a.user)
+			} else {
+				// It may be right, and the server not allowed. It is kept
+				// until another one has worked.
+				d.UI.Notice("proxy " + u.Host + ": " + err.Error())
+				doubted, a.tried, a.unsure = a.tried, "", true
+			}
 			if t.proxyLogin != nil {
 				*t.proxyLogin = proxyLogin{}
 			}

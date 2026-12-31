@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -145,14 +146,13 @@ func TestQuittingDoesNotWaitForTheKeychain(t *testing.T) {
 	s.DiscardFromKeychain(ctx, []string{removed})
 	free, again := make(chan bool), make(chan bool, 1)
 	defer close(free)
-	// It is asked right before the keychain is, and stands in for it.
-	c.Profiles.Elsewhere = func(_ context.Context, ref string) bool {
+	c.Profiles.Erase = func(ref string) error {
 		if ref == removed {
 			again <- true
-			return true
+			return nil
 		}
 		<-free
-		return true
+		return nil
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- c.Close() }()
@@ -166,7 +166,102 @@ func TestQuittingDoesNotWaitForTheKeychain(t *testing.T) {
 	}
 	select {
 	case <-again:
-		t.Error("a password that is already removed was looked at again")
+		t.Error("a password that is already removed was removed again")
 	default:
+	}
+}
+
+// The keychain does not answer. That must not hold up other profiles, and a
+// password on its way out cannot be used again.
+func TestStuckKeychain(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewCredentialService(c)
+	store := func() string {
+		ref, err := s.StoreInKeychain("synthetic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	// soon fails the test if f waits.
+	soon := func(what string, limit time.Duration, f func()) {
+		t.Helper()
+		done := make(chan bool)
+		go func() { f(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(limit):
+			t.Fatal(what, "waits for the keychain")
+		}
+	}
+	cancelled, replaced := store(), store()
+	p, err := s.Save(ctx, credentials.Profile{Name: "P", PasswordRef: replaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	erase, free, asked := c.Profiles.Erase, make(chan error), make(chan string, 8)
+	ended := make(chan bool, 8)
+	c.Profiles.Erase = func(ref string) error {
+		defer func() { ended <- true }()
+		asked <- ref
+		if err := <-free; err != nil {
+			return err
+		}
+		return erase(ref)
+	}
+	go s.DiscardFromKeychain(ctx, []string{cancelled})
+	<-asked
+	soon("saving a profile", 2*time.Second, func() {
+		if _, err := s.Save(ctx, credentials.Profile{Name: "X"}); err != nil {
+			t.Error(err)
+		}
+	})
+	soon("the synchronisation", 2*time.Second, func() { c.arrived(ctx, written{changed: []string{"credentials"}, forget: []string{"", "op://a/b/c"}}) })
+	soon("a save with the password that is being removed", 2*time.Second, func() {
+		if _, err := s.Save(ctx, credentials.Profile{Name: "Y", PasswordRef: cancelled}); err == nil {
+			t.Error("a profile was saved with a password that is being removed")
+		}
+	})
+	// The keychain refuses in the end. The password is still there then, and
+	// can be used.
+	free <- errors.New("locked")
+	var y *credentials.Profile
+	for range 100 {
+		if y, err = s.Save(ctx, credentials.Profile{Name: "Y", PasswordRef: cancelled}); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal("a password that was not removed cannot be used:", err)
+	}
+	if v, err := (credentials.Keychain{}).Resolve(ctx, y.PasswordRef); err != nil || v.Reveal() != "synthetic" {
+		t.Error(err)
+	}
+
+	// The last pass of the synchronisation brings P without its password, and
+	// has a limit of its own. Quitting comes right after it.
+	if _, err := c.DB.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	soon("the last pass and quitting", 9*time.Second, func() {
+		short, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		c.arrived(short, written{changed: []string{"credentials"}, forget: []string{replaced}})
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := <-asked; got != replaced {
+		t.Error(got)
+	}
+	close(free)
+	for range 2 { // the next test has a keychain of its own
+		<-ended
 	}
 }

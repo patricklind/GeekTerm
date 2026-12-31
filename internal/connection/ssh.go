@@ -570,9 +570,10 @@ type auth struct {
 	user      string
 	place     string // of a proxy, which has a memory of its own
 	typed     string // to be remembered if it works
-	asked     int    // when that was; see Memory.Generation
+	asked     int    // when it was typed; see Memory.Generation
 	tried     string // remembered, and sent
 	pwUsed    bool
+	unsure    bool // the proxy did not say whether the remembered one is wrong
 	otpUsed   bool
 	line      *watched
 	own, last string // the key file of the profile, and what was shown last
@@ -703,9 +704,9 @@ func (a *auth) prompt(q Question) (Answer, error) {
 	q.Kind, q.Host = "auth", a.t.addr()
 	q.Remember = q.Remember && a.d.Memory != nil
 	defer a.w.pause()()
-	asked := a.d.Memory.Generation()
 	r, err := a.d.UI.Ask(a.ctx, q)
-	r.Remember, r.asked = r.Remember && q.Remember, asked
+	// Not before: GeekTerm may have been locked and opened while it waited.
+	r.Remember, r.asked = r.Remember && q.Remember, a.d.Memory.Generation()
 	return r, err
 }
 
@@ -971,6 +972,9 @@ func (a *auth) password() (string, error) {
 	text := "Password"
 	if a.pwUsed {
 		text = "The password was rejected."
+	}
+	if a.unsure {
+		text = "The proxy did not connect with the remembered password, and does not say whether it is wrong."
 	}
 	a.pwUsed = true
 	return a.typedPassword(text)
