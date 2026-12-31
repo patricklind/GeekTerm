@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Telnet: when the terminal shows what is typed, the answer of a quick server is no longer shown before the line it answers. A script that waited for a question for a password could then miss it and stop. Ctrl+C no longer holds up what is typed after it while the output is paused.
+
 ## 0.13.1
 
 ### Fixes

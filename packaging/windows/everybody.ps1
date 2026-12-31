@@ -27,28 +27,28 @@ if ($LASTEXITCODE) { throw 'GeekTerm does not know how it was installed' }
 
 $file = Join-Path $at "GeekTerm-new$([IO.Path]::GetExtension($New))"
 $helper = Join-Path $at 'GeekTerm-update.exe'
-function Update-It($sum) {
+function Invoke-Update($sum) {
   Copy-Item $New $file
   Copy-Item $exe $helper -Force
   $was = Start-Process $exe -PassThru
-  Wait-Until 'the window' 60 { $was.Refresh(); $was.MainWindowHandle -ne 0 }
+  Wait-Until -What 'the window' -Seconds 60 -Test { $was.Refresh(); $was.MainWindowHandle -ne 0 }
   $p = Start-Process $helper -ArgumentList '--install-update', $was.Id, $Kind, "`"$file`"", $sum, "`"$exe`"" -PassThru
   Start-Sleep -Seconds 3
   if ($p.HasExited) { throw 'the helper did not wait for GeekTerm' }
   $was.Kill()
   if (-not $p.WaitForExit(180000)) { throw 'the helper did not end' }
-  Wait-Until 'GeekTerm to open again' 60 { Get-Running | Where-Object { $_.Id -ne $was.Id -and $_.MainWindowHandle -ne 0 } }
+  Wait-Until -What 'GeekTerm to open again' -Seconds 60 -Test { Get-Running | Where-Object { $_.Id -ne $was.Id -and $_.MainWindowHandle -ne 0 } }
   Get-Running | Stop-Process -Force
-  Wait-Until 'GeekTerm to end' 20 { -not (Get-Running) }
+  Wait-Until -What 'GeekTerm to end' -Seconds 20 -Test { -not (Get-Running) }
 }
 $before = (Get-Listed).DisplayVersion
-Update-It ('0' * 128)
+Invoke-Update ('0' * 128)
 if ((Get-Listed).DisplayVersion -ne $before) { throw 'a file with another sum was installed' }
-Update-It (Get-FileHash $New -Algorithm SHA512).Hash.ToLower()
+Invoke-Update (Get-FileHash $New -Algorithm SHA512).Hash.ToLower()
 $now = @(Get-Listed)
 if ($now.Count -ne 1 -or $now[0].DisplayVersion -ne $Version) { throw "the list of programs says $($now.DisplayVersion), not $Version" }
 
 if ($Kind -eq 'msi') { Invoke-Installer msiexec @('/x', "`"$New`"", '/qn', '/norestart') }
 else { Invoke-Installer (Join-Path (Split-Path $exe) 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES') }
-Wait-Until 'GeekTerm to be removed' 30 { -not (Test-Path $exe) }
-Write-Host "GeekTerm $before, installed with $Kind for everybody, was updated to $Version."
+Wait-Until -What 'GeekTerm to be removed' -Seconds 30 -Test { -not (Test-Path $exe) }
+Write-Output "GeekTerm $before, installed with $Kind for everybody, was updated to $Version."

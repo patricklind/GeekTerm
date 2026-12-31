@@ -22,11 +22,12 @@ import (
 
 // places lets each terminal have a connection of its own to the same server.
 func places(t *testing.T) (*bench, map[string]*ssh.Client) {
-	b := start2(t, testssh.Options{})
+	key := testssh.NewKey(t)
+	b := start2(t, testssh.Options{Key: key})
 	all := map[string]*ssh.Client{"t": b.client}
 	addr := b.client.RemoteAddr().String()
 	for _, n := range []string{"t2", "t3"} {
-		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{User: "u", HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+		c, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{User: "u", HostKeyCallback: ssh.FixedHostKey(key.PublicKey())})
 		if err != nil {
 			t.Fatal(err)
 		}

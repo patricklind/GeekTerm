@@ -130,3 +130,23 @@ Session logs contain whatever the device printed. If a device echoes a password,
 - `~/.ssh/known_hosts` is trusted for reading, and never written.
 - The import of scrambled names in `known_hosts` uses HMAC-SHA-1, as the format of OpenSSH (`HashKnownHosts`) has no other. It only tells which saved session a line is for. The key in the line is compared in full, nothing is trusted before you confirm it, and a new or changed key is shown as such. Three findings of DevSkim (DS126858, code scanning alerts 952, 953 and 954) were dismissed for this reason on 2026-12-31. Tests: `TestImportScrambled`, `TestTooManyScrambled`, `TestScrambledHostKeysOfSavedSessions`.
 - No external security review has been made.
+
+## Findings of the code scanners
+
+CodeQL, DevSkim and Codacy report under Security on GitHub. On 2026-12-31 the 250 open findings were gone through by rule against the code, and a second reviewer judged the groups independently. None was found to be a weakness that can be used. 14 were put right in the code. The other 236 are explained here, so that each can be dismissed with a reason instead of the rule being turned off. A new finding of the same rule must be read again.
+
+| Rule | Findings | Why it is not a fault |
+|---|---|---|
+| DevSkim DS173237, keys in the source | 115 | 109 are `upstream_commit` in `internal/noc/signatures.json`, the public commit the signatures come from. 4 are halves of two SHA-256 sums that the interface shows. 2 are large numbers in a test of subnets |
+| DevSkim DS172411, `setTimeout` | 29 | Every call passes a function, never text that would be run |
+| DevSkim DS137138, `http://` | 26 | Messages that list the kinds of proxy, a field's hint and tests |
+| DevSkim DS126858, SHA-1 and others | 20 | Reading PuTTY keys of version 2, whose format requires SHA-1, with its tests; the code that keeps RSA keys from signing with SHA-1; the list that recognises old algorithms; text of the interface |
+| DevSkim DS112852 and DS440001, TLS versions | 8 + 3 | TLS 1.2 is the lowest. 1.0 and 1.1 only for a session where you allow it. The rest is tests and text of the interface |
+| DevSkim DS187371, weak cipher mode | 8 | "CTS" of the serial signals RTS/CTS, and Go's `cipher.AEAD`, used with AES-GCM |
+| CodeQL and Codacy, certificate check turned off | 1 + 2 | The check is made by GeekTerm itself, so that you can be asked: name, dates and authority or accepted key, before any data is sent (`internal/connection/tls.go`, `internal/inventory/netbox.go`) |
+| CodeQL and Codacy, SHA-1 | 2 + 4 | PuTTY keys of version 2, as above |
+| Codacy, old TLS versions | 2 | As above: the choice for one session, and its test |
+| Codacy, no lowest TLS version | 2 | Servers inside tests. Go's own lowest is TLS 1.2 |
+| Codacy, `math/rand` | 9 | Tests that need the same data each time |
+| Codacy, container as root | 2 | `test/lab`: the servers for SSH and Telnet log users in and need root. Reached from this computer only, and not a part of GeekTerm |
+| Codacy, versions of packages | 3 | Test containers. Debian removes old versions, so a fixed one stops working |
