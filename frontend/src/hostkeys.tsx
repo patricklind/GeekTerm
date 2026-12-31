@@ -34,7 +34,7 @@ const Keys = ({ x }: { x: NewHost }) => <>{x.keys.map((k) => <small className="m
 function ImportKeys({ v, done, onClose }: { v: HostKeyImport; done: (n: number) => Promise<void>; onClose: () => void }) {
   const [replace, setReplace] = useState<string[]>([]);
   const many = v.new.length + v.more, nothing = !many && !replace.length && !v.revoked;
-  const left = [v.same > 0 && t("Trusted already: {n}", { n: v.same }), v.revoked > 0 && t("Keys that will be refused from now on: {n}", { n: v.revoked }), v.hidden > 0 && t("Left out because their names are scrambled: {n}", { n: v.hidden }), v.skipped > 0 && t("Left out because they are patterns, authorities or cannot be read: {n}", { n: v.skipped })].filter(Boolean) as string[];
+  const left = [v.same > 0 && t("Trusted already: {n}", { n: v.same }), v.revoked > 0 && t("Keys that will be refused from now on: {n}", { n: v.revoked }), v.hidden > 0 && t("Left out because their names are scrambled and match no saved session: {n}", { n: v.hidden }), v.untried > 0 && t("Scrambled names that were not looked up, as there are too many: {n}", { n: v.untried }), v.skipped > 0 && t("Left out because they are patterns, authorities or cannot be read: {n}", { n: v.skipped })].filter(Boolean) as string[];
   return (
     <Modal key="import" title={t("Import host keys")} submit={t("Trust and import")} disabled={nothing} wide onClose={onClose} onSubmit={async () => done(await api.importHostKeys(v.id, replace))}>
       <p>{t("GeekTerm will trust the servers in the file without asking. Import only a file you know the origin of.")}</p>

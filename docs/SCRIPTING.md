@@ -2,7 +2,7 @@
 
 Open **Terminal > Scripts** or the Scripts button. Write a script, give it a name, and run it in the current terminal or in all connected ones in the window. The panel shows what each run printed and how it ended.
 
-Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. Recursive functions are not allowed. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network.
+Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. Recursive functions are not allowed. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network. It runs in a process of its own and is stopped if it uses more than 512 MB of memory.
 
 ## Record one
 

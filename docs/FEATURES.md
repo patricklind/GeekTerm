@@ -30,7 +30,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | X.509, PIV/CAC smart cards, PKCS #11, PKCS #12 | No |  | 7 |
 |  | GSSAPI/Kerberos login and key exchange | No |  | 7 |
 |  | Agent login | Partly | The agent of the system, of 1Password or the one in `~/.ssh/config`. Windows agent written, never run | 1–3 |
-|  | Keys as in `~/.ssh/config` | Partly | `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` by host. `Match` other than `all`, and `/etc/ssh/ssh_config`, are not used | 3 |
+|  | Keys as in `~/.ssh/config` | Partly | `IdentityAgent`, `IdentityFile`, `IdentitiesOnly` and `PubkeyAuthentication` by host. `Match` with `host`, `originalhost`, `user`, `localuser` and `all`, and the configuration of the system, are followed; conditions that run a command are not | 3 |
 |  | Agent forwarding | Partly | Checked with OpenSSH on macOS; the Windows agent has not been tried | 1 |
 |  | Preload keys in the agent | Partly | Added from File > SSH Keys, for a limited time if you like; not by itself at start | 3 |
 |  | Generate and convert keys | Done | Ed25519, ECDSA and RSA. Saved in OpenSSH's format | 3 |
@@ -39,7 +39,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 | SSH | Modern ciphers and key exchange | Partly | What Go's SSH library offers; group15 and group17 are not among them | 1, 7 |
 |  | Legacy algorithms per session | Done | Off by default | 1 |
 |  | Host key verification | Done |  | 1 |
-|  | View, remove, import and export host keys | Done | `known_hosts` files. Names that are scrambled, patterns and authorities are not imported | 1 |
+|  | View, remove, import and export host keys | Done | `known_hosts` files. Names that are scrambled are recognised when there is a saved session for the server. Patterns and authorities are not imported | 1 |
 |  | Compression | No |  | 7 |
 |  | Local and dynamic (SOCKS) forwarding | Done |  | 1 |
 |  | Remote forwarding | Done | Tested against the simulated server and tried against OpenSSH | 1 |
@@ -114,7 +114,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
 |  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Cisco IOS / IOS XE PEM certificate import is supported; tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
-| Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Interrupted downloads can resume after a normal quit and restart for the same verified server identity. Uploads resume after a lost connection while GeekTerm runs. No dragging files out | 5 |
+| Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Interrupted downloads can resume after a restart, also after a forced stop, for the same verified server identity. Uploads resume after a lost connection while GeekTerm runs. No dragging files out | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
 |  | TFTP server | Done | Off until it is started; tested with four client programs, not with equipment | 5 |
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for files whose names are known, tested with OpenSSH; the others not started | 5, 7 |

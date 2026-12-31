@@ -116,7 +116,7 @@ export interface ConfigHit { id: string; device: string; name: string; line: num
 export interface HostKey { host: string; type: string; fingerprint: string; /** Servers with it are refused. */ revoked: boolean }
 export interface NewHost { host: string; keys: string[]; old: string[] }
 /** A known_hosts file that has been read; nothing is trusted yet. */
-export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; skipped: number }
+export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; untried: number; skipped: number }
 export interface Proxy { id: string; name: string; address: string; credentialId: string }
 /** When to read which configurations; day 0 is Sunday. */
 export interface Schedule { id: string; name: string; on: boolean; at: string; days: number[]; late: boolean; whole: boolean; folder: string; sessions: string[]; since: number; tries: number; wait: number }

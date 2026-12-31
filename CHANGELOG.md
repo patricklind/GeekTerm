@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+### Fixes
+- SFTP: every byte of a partial download is checked before it goes on, not 32 samples, and a download can go on after GeekTerm was killed. A file is named `.part` until it is whole, so a beginning is never taken for the file.
+- Files through the terminal: a sender that sends much more than the size it gave is stopped, and receiving stops before the disk is full.
+- Scripts run in a process of their own and are stopped at 512 MB of memory, without affecting the terminals.
+- `~/.ssh/config`: `Match` with `host`, `originalhost`, `user` and `localuser` is followed, at login and in the import. The configuration of the system is read at login.
+- The import of `known_hosts` recognises scrambled names of servers that you have a saved session for.
+- A key that runs a script follows when the script gets another name.
+- Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
+- An unused picture is no longer part of the program.
+
 ### Tests
+- Scripts in a real terminal, against OpenSSH in Docker, with one that uses too much memory.
 - Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.
 
 ## 0.12.0
