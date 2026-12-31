@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { message } from "./api";
 import { whenOpen } from "./shut";
+import { useWords } from "./spoken";
 import { t } from "./i18n";
 import { bytes, pace, type Sample, type Status } from "./logic";
 import { Clipboard } from "@wailsio/runtime";
@@ -84,9 +85,11 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
           {onSubmit && <button type="submit" className={danger ? "danger" : "primary"} disabled={disabled} aria-disabled={busy || undefined}>{submit ?? t("Save")}</button>}
         </footer>}
       </form>
+      <Words />
     </dialog>
   );
 }
+const Words = () => <div className="hear" role="status" aria-atomic="false">{useWords().map((w) => <p key={w.id}>{w.text}</p>)}</div>;
 
 /** Gives the fields inside a name, where the label belongs to a tick box. */
 function Named({ label, children }: { label: string; children: ReactNode }) {

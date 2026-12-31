@@ -23,7 +23,8 @@ export interface Question {
   fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
-  state(s: State): void;
+  /** why: the reason a connection ended, when there is one. */
+  state(s: State, why?: string): void;
   question(id: number, q: Question): void;
   /** The question was answered somewhere else. */
   withdrawn(id: number): void;
@@ -445,7 +446,7 @@ export class Term {
     if (this.up > 0) this.hooks.lost();
     this.stream = null;
     st?.close();
-    this.set("closed");
+    this.set("closed", text && terr(text));
     this.hooks.waiting(again);
     this.hooks.log("off");
     this.hooks.term("");
@@ -524,7 +525,7 @@ export class Term {
     }, 60);
   }
 
-  private set(s: State) { this.state = s; this.hooks.state(s); }
+  private set(s: State, why = "") { this.state = s; this.hooks.state(s, why); }
 
   /** Text from the core has already lost its control characters there. */
   private note(text: string, colour = 90) {

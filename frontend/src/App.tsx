@@ -21,6 +21,7 @@ import { Welcome } from "./welcome";
 import { FilesPanel } from "./files";
 import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { nextArea } from "./areas";
+import { announce } from "./spoken";
 import { NetPanel } from "./nettools";
 import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
@@ -125,7 +126,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const hear = useCallback((text: string) => {
     words.current = [...words.current.filter((x) => x !== text), text].slice(-6);
     clearTimeout(soon.current);
-    soon.current = window.setTimeout(() => { const all = words.current.join(". "); setSpoken((old) => (old === all ? `${all}\u00a0` : all)); words.current = []; }, 250);
+    soon.current = window.setTimeout(() => { const all = words.current.join(". "); announce(all); setSpoken((old) => (old === all ? `${all}\u00a0` : all)); words.current = []; }, 250);
   }, []);
   const search = useRef<HTMLInputElement>(null), inFolder = useRef(""); // the folder in use in the session list
   const work = useRef<HTMLDivElement>(null);
@@ -140,6 +141,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const unsay = useCallback((id: number) => setToasts((all) => all.filter((x) => x.id !== id)), []);
   const say = useCallback((text: string, error = false, act?: Said["act"]) => {
     const id = ++serial;
+    announce(text);
     setToasts((all) => {
       const same = all.find((x) => x.text === text && x.error === error);
       const next = [...all.filter((x) => x !== same), { id, text, error, act, n: (same?.n ?? 0) + 1 }];
@@ -212,9 +214,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     let asked = 0; // the last question
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
-      state: (state) => {
+      state: (state, why) => {
         patch({ state });
-        if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}`);
+        if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}${why ? `: ${why}` : ""}`);
         // Also when it connects again: what the connection before asked is void.
         setAsks((a) => a.filter((x) => x.pane !== id));
         // The protocol may have been changed since the terminal was opened.

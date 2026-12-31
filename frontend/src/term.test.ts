@@ -7,10 +7,13 @@ vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
 vi.mock("@xterm/xterm", () => ({ Terminal: class {} }));
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
 vi.stubGlobal("navigator", { platform: "MacIntel" });
+vi.stubGlobal("document", { documentElement: {} });
 
 vi.mock("./schemes", () => ({ themeOf: () => ({}) }));
 
 const { Term } = await import("./term");
+const { setLanguage } = await import("./i18n");
+setLanguage("en");
 const global = { fontSize: 13, reconnect: false } as Preferences;
 const outer = (o: Partial<Effective> = {}, origin = {}) => ({ ...o, origin }) as Effective;
 
@@ -50,4 +53,13 @@ test("only the latest answer about the settings counts, and a missing session ch
   expect(x.preferences.fontSize).toBe(18);
   await x.follow(() => Promise.reject(new Error("not found")));
   expect(x.preferences.fontSize).toBe(18);
+});
+
+test("the reason a connection ended is told along with it", () => {
+  const state = vi.fn(), none = () => {};
+  const x = Object.assign(Object.create(Term.prototype), { prefs: global, up: 1, tries: 0, stream: null, mark: none, xterm: { write: none }, hooks: { state, lost: none, waiting: none, log: none, term: none, files: none } }) as { ended(text: string, error: boolean): void };
+  x.ended("connection lost", true);
+  expect(state).toHaveBeenLastCalledWith("closed", "connection lost");
+  x.ended("", false);
+  expect(state).toHaveBeenLastCalledWith("closed", "");
 });
