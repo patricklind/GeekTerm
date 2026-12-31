@@ -2,11 +2,16 @@ package terminal
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/geekterm/geekterm/internal/connection"
+	"github.com/geekterm/geekterm/internal/sessions"
 )
 
 func (e *Engine) host(id string) (*client, chan struct{}) {
@@ -168,4 +173,111 @@ func TestATerminalWithoutConnectionMoves(t *testing.T) {
 	gone(t, "the old window", aDone)
 	b.cancel()
 	gone(t, "the new window", bDone)
+}
+
+// joins opens a window that takes the terminal with this ticket.
+func joins(t *testing.T, e *Engine, ticket string) *client {
+	t.Helper()
+	c := &client{fakeStream: newStream(), ack: true}
+	go func() { e.Host(c.fakeStream); c.cancel() }()
+	t.Cleanup(c.cancel)
+	c.ctl(moving{Type: "move-join", Ticket: ticket})
+	return c
+}
+
+func asks(ev event) bool { return ev.Question != nil }
+
+func reply(c *client, id int, value string) {
+	c.ctl(map[string]any{"type": "reply", "id": id, "ok": true, "values": []string{value}})
+}
+
+func TestAnOpenQuestionGoesWithTheTerminal(t *testing.T) {
+	login := func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "login: ")
+		line()
+		fmt.Fprint(c, "\r\nPassword: ")
+		line()
+	}
+	port, got := switchd(t, login)
+	e, _ := setup(t, 0)
+	s := session(t, e, port, sessions.LoginStep{Wait: "login:", Send: "username"}, sessions.LoginStep{Wait: "password", Send: "password"})
+	a, aDone := e.host(s.ID)
+	q := a.until(t, "the question", asks)
+	// Another terminal that waits for an answer of its own is not touched.
+	otherPort, otherGot := switchd(t, login)
+	other, _ := e.host(session(t, e, otherPort, sessions.LoginStep{Wait: "login:", Send: "username"}).ID)
+	t.Cleanup(other.cancel)
+	otherQ := other.until(t, "the other question", asks)
+
+	ticket := a.pack(t, "login: ")
+	reply(a, q.ID, "on its way") // the terminal is not here any more
+	b := joins(t, e, ticket)
+	again := b.until(t, "the question in the new window", func(ev event) bool { return asks(ev) || ev.Type == "move-settled" })
+	if again.ID != q.ID || again.Question == nil || again.Question.Fields[0] != q.Question.Fields[0] {
+		t.Fatalf("%+v, not %+v", again, q)
+	}
+	b.wait(t, "move-settled")
+	gone(t, "the old window", aDone)
+	reply(a, q.ID, "too late")
+	reply(b, otherQ.ID, "wrong terminal")
+	reply(b, q.ID, "bo")
+	sent(t, got, "bo\r")
+	pw := b.until(t, "the password", asks)
+	if pw.ID == q.ID {
+		t.Fatal("the same question was asked again")
+	}
+	reply(b, q.ID, "twice")
+
+	// It has been answered, so only the new one goes along.
+	c := joins(t, e, b.pack(t, ""))
+	if ev := c.until(t, "the open question", asks); ev.ID != pw.ID {
+		t.Fatalf("%+v", ev)
+	}
+	c.wait(t, "move-settled")
+	reply(c, pw.ID, "pw")
+	sent(t, got, "pw\r")
+	if len(got) > 0 || len(otherGot) > 0 {
+		t.Fatal("an answer went to more than the one who asked")
+	}
+	reply(other, otherQ.ID, "eve")
+	sent(t, otherGot, "eve\r")
+}
+
+func TestAnOpenQuestionComesBackWithTheTerminal(t *testing.T) {
+	port, got := switchd(t, func(c net.Conn, line func() string) { fmt.Fprint(c, "login: "); line() })
+	e, _ := setup(t, 0)
+	a, _ := e.host(session(t, e, port, sessions.LoginStep{Wait: "login:", Send: "username"}).ID)
+	defer a.cancel()
+	q := a.until(t, "the question", asks)
+	a.pack(t, "")
+	a.ctl(moving{Type: "move-stay"})
+	a.wait(t, "move-back")
+	if again := a.until(t, "the question again", asks); again.ID != q.ID {
+		t.Fatalf("%+v", again)
+	}
+	reply(a, q.ID, "bo")
+	sent(t, got, "bo\r")
+}
+
+func TestAQuestionThatIsWithdrawnDoesNotMove(t *testing.T) {
+	at := newStream()
+	r := &relay{e: &Engine{}, at: at, freed: make(chan struct{})}
+	r.ctx, r.cancel = context.WithCancel(context.Background())
+	defer r.cancel()
+	x := &term{e: r.e, s: r, replies: map[int]chan connection.Answer{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { x.Ask(ctx, connection.Question{Text: "q"}); close(done) }()
+	if b := <-at.out; !bytes.Contains(b, []byte(`"question"`)) {
+		t.Fatalf("%s", b)
+	}
+	r.leave()
+	cancel()
+	<-done
+	r.stay("")
+	for len(at.out) > 0 {
+		if b := <-at.out; bytes.Contains(b, []byte(`"question"`)) {
+			t.Fatal("the question came back")
+		}
+	}
 }

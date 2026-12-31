@@ -126,9 +126,10 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 	c.down = make(chan error, 1)
 	go func() { c.down <- via.Wait() }()
 	t := &hops[len(hops)-1]
-	// A device may accept the login and then never answer.
+	// A device may accept the login and then never answer, and so may a jump
+	// host. Only the first one has a socket whose end does not wait for them.
 	var late atomic.Bool
-	limit := time.AfterFunc(t.timeout(), func() { late.Store(true); via.Close() })
+	limit := time.AfterFunc(t.timeout(), func() { late.Store(true); c.clients[0].Close() })
 	defer limit.Stop()
 	defer func() {
 		if err != nil && ctx.Err() != nil {
@@ -310,8 +311,12 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 	if err != nil {
 		return nil, err
 	}
-	// Closing the socket is the only way to interrupt a handshake.
+	a := &auth{d: d, ctx: ctx, t: t}
+	defer a.close()
+	// Closing the socket is the only way to interrupt a handshake, and the
+	// same goes for an agent that does not answer.
 	abort := func() {
+		a.close()
 		if kill != nil {
 			kill()
 		}
@@ -341,8 +346,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		defer func() { t.shown = nil }()
 	}
 	line := &watched{Conn: nc}
-	a := &auth{d: d, ctx: ctx, t: t, w: w, user: user, line: line}
-	defer a.close()
+	a.w, a.user, a.line = w, user, line
 	// once more makes a new connection. Nothing of this one may live on: its
 	// clock would close the route while the user is asked.
 	onceMore := func(again Target) (*ssh.Client, error) {
@@ -386,6 +390,9 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 			again := *t
 			again.noLocked, again.shown = true, nil
 			return onceMore(again)
+		}
+		if a.err == errAgent {
+			return nil, fmt.Errorf("connect to %s: %w", addr, errAgent)
 		}
 		if a.err != nil {
 			return nil, a.err
@@ -436,6 +443,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 var (
 	errHostKey   = errors.New("host key was not accepted")
 	errTimeout   = errors.New("the server did not answer in time")
+	errAgent     = errors.New("the SSH agent did not answer in time; unlock or restart it")
 	errCancelled = credentials.ErrCancelled
 )
 
@@ -475,6 +483,13 @@ type watchdog struct {
 func (w *watchdog) extend(limit time.Duration) {
 	w.limit = limit
 	w.timer.Reset(limit)
+}
+
+// restart gives the next step the whole time, unless it is up already.
+func (w *watchdog) restart() {
+	if !w.fired.Load() {
+		w.timer.Reset(w.limit)
+	}
 }
 
 // pause stops the clock while the user is asked; call the result to go on.
@@ -553,9 +568,12 @@ type auth struct {
 	w         *watchdog
 	err       error // first provider failure, more useful than "unable to authenticate"
 	user      string
+	place     string // of a proxy, which has a memory of its own
 	typed     string // to be remembered if it works
+	asked     int    // when it was typed; see Memory.Generation
 	tried     string // remembered, and sent
 	pwUsed    bool
+	unsure    bool // the proxy did not say whether the remembered one is wrong
 	otpUsed   bool
 	line      *watched
 	own, last string // the key file of the profile, and what was shown last
@@ -566,10 +584,17 @@ type auth struct {
 	told      bool   // why a password is asked for
 	login     bool   // it came as far as a password
 	cancelled bool   // the user wants no more questions
-	agent     io.ReadWriteCloser
+
+	mu    sync.Mutex // guards what follows
+	agent io.ReadWriteCloser
+	ended bool
 }
 
+// close ends the attempt, also from another goroutine while the agent is asked.
 func (a *auth) close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ended = true
 	if a.agent != nil {
 		a.agent.Close()
 	}
@@ -600,7 +625,7 @@ func (a *auth) fail(err error) error {
 // noKey tells why the key of the session is not used, as the server may now
 // accept a password instead.
 func (a *auth) noKey(err error) error {
-	if a.t.Key != "" && !a.cancelled {
+	if a.t.Key != "" && !a.cancelled && a.over() != errTimeout {
 		a.d.UI.Notice("SSH key: " + err.Error())
 	}
 	return err
@@ -617,7 +642,13 @@ func (a *auth) secret(ref string) (string, error) {
 	return s.Reveal(), nil
 }
 
-func (a *auth) memoryKey() string { return "password\x00" + a.user + "\x00" + a.t.addr() }
+func (a *auth) memoryKey() string {
+	where := a.t.addr()
+	if a.place != "" {
+		where = a.place
+	}
+	return "password\x00" + a.user + "\x00" + where
+}
 
 // remembered returns a password that the user typed earlier. It is used once.
 func (a *auth) remembered() (string, bool) {
@@ -642,7 +673,7 @@ func (a *auth) refused() {
 // keep remembers what was typed, now that the login has worked.
 func (a *auth) keep() {
 	if a.typed != "" {
-		a.d.Memory.Put(a.memoryKey(), a.typed)
+		a.d.Memory.Put(a.memoryKey(), a.typed, a.asked)
 		a.typed = ""
 	}
 }
@@ -674,7 +705,8 @@ func (a *auth) prompt(q Question) (Answer, error) {
 	q.Remember = q.Remember && a.d.Memory != nil
 	defer a.w.pause()()
 	r, err := a.d.UI.Ask(a.ctx, q)
-	r.Remember = r.Remember && q.Remember
+	// Not before: GeekTerm may have been locked and opened while it waited.
+	r.Remember, r.asked = r.Remember && q.Remember, a.d.Memory.Generation()
 	return r, err
 }
 
@@ -774,13 +806,10 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 		sock, chose = credentials.AgentPath(conf.Agent), true
 	}
 	if sock != "" {
-		if c, err := dialAgent(sock); err == nil {
-			a.agent = c
-			if held, err = agent.NewClient(c).Signers(); err != nil {
-				a.d.UI.Notice("SSH agent: " + err.Error())
-			}
-		} else if chose {
-			a.d.UI.Notice("SSH agent: " + err.Error())
+		if held, err = a.held(sock); a.over() == errTimeout {
+			return nil, err
+		} else if err != nil && (chose || !errors.As(err, new(noAgent))) {
+			a.d.UI.Notice(err.Error())
 		}
 	}
 	files, usual := conf.Files, false
@@ -905,13 +934,19 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 		return nil, a.fail(fmt.Errorf("private key %s: %w", p.KeyPath, err))
 	}
 	if r.Remember {
-		a.d.Memory.Put(what, r.Values[0])
+		a.d.Memory.Put(what, r.Values[0], r.asked)
 	}
 	return s, nil
 }
 
 // over tells why nobody should be asked for more on this connection.
 func (a *auth) over() error {
+	a.mu.Lock()
+	ended := a.ended
+	a.mu.Unlock()
+	if ended {
+		return errTimeout
+	}
 	if a.declined && !a.t.noLocked {
 		return errCancelled // the other keys come first, on a new one
 	}
@@ -938,6 +973,9 @@ func (a *auth) password() (string, error) {
 	if a.pwUsed {
 		text = "The password was rejected."
 	}
+	if a.unsure {
+		text = "The proxy did not connect with the remembered password, and does not say whether it is wrong."
+	}
 	a.pwUsed = true
 	return a.typedPassword(text)
 }
@@ -950,7 +988,7 @@ func (a *auth) typedPassword(text string) (string, error) {
 		return "", err
 	}
 	if r.Remember {
-		a.typed = r.Values[0]
+		a.typed, a.asked = r.Values[0], r.asked
 	}
 	return r.Values[0], nil
 }
@@ -1020,7 +1058,7 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 			out[i] = r.Values[j]
 		}
 		if r.Remember {
-			a.typed = r.Values[pw]
+			a.typed, a.asked = r.Values[pw], r.asked
 		}
 	}
 	return out, nil

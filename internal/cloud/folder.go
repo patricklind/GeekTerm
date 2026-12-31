@@ -29,6 +29,10 @@ const (
 	magic   = "GTSYNC1\n"
 	version = 1
 
+	aside     = ext + ".damaged-" // and the time
+	asideTime = "20060102-150405.000"
+	maxAside  = 5 // of each computer
+
 	maxFile = 64 << 20  // as it is stored
 	maxOpen = 512 << 20 // unpacked
 	maxKey  = 64 << 10
@@ -42,6 +46,7 @@ var (
 	ErrFetch   = errors.New("the cloud program has not fetched the files yet")
 	ErrAnother = errors.New("the synchronisation in this folder was started again from another computer; turn it off here and on again with the password from there")
 	ErrNewer   = errors.New("another computer has a newer version of GeekTerm; get the same version here")
+	ErrDamaged = errors.New("damaged, or not fetched completely yet")
 	ErrGone    = errors.New("the folder is not there; is the cloud program running and signed in?")
 )
 
@@ -60,8 +65,17 @@ type Folder struct {
 	ID  string // of this synchronisation
 	Key []byte
 
-	mu   sync.Mutex
-	read map[string]cached // by the name of the file
+	mu     sync.Mutex
+	read   map[string]cached // by the name of the file
+	broken map[string]broken
+	names  map[string]bool // what was in the folder the last time, nil if that is not known
+}
+
+// broken is a file that is damaged, or on its way.
+type broken struct {
+	size int64
+	at   time.Time
+	seen time.Time // like this for the first time
 }
 
 type cached struct {
@@ -206,19 +220,22 @@ func (f *Folder) seal(x *File) ([]byte, error) {
 }
 
 func (f *Folder) open(b []byte) (*File, error) {
+	head := []byte(magic + f.ID + "\n")
+	if bytes.HasPrefix(head, b) { // no more than the beginning, or nothing
+		return nil, ErrDamaged
+	}
 	if !bytes.HasPrefix(b, []byte(magic)) {
 		if bytes.HasPrefix(b, []byte("GTSYNC")) {
 			return nil, ErrNewer
 		}
-		return nil, errors.New("damaged, or not fetched completely yet")
+		return nil, ErrDamaged
 	}
-	head := []byte(magic + f.ID + "\n")
 	if !bytes.HasPrefix(b, head) {
 		return nil, ErrAnother
 	}
 	zipped, err := vault.Unseal(f.Key, b[len(head):], head)
 	if err != nil {
-		return nil, errors.New("damaged, or not fetched completely yet")
+		return nil, ErrDamaged
 	}
 	z, err := gzip.NewReader(bytes.NewReader(zipped))
 	if err != nil {
@@ -260,6 +277,9 @@ func (f *Folder) Write(ctx context.Context, x *File) error {
 // when it cannot decide. One file that cannot be read does not stop the others:
 // the error tells about it. news says whether something is not as the last time.
 func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.names = nil
 	if err := f.Check(ctx); err != nil {
 		return nil, false, err
 	}
@@ -267,12 +287,12 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 	if err != nil {
 		return nil, false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	now := map[string]cached{}
+	f.names = map[string]bool{}
+	now, damaged := map[string]cached{}, map[string]broken{}
 	var bad []error
 	for _, e := range dir {
 		n := e.Name()
+		f.names[n] = true
 		if strings.HasSuffix(n, ext+".icloud") {
 			bad = append(bad, ErrFetch)
 			continue
@@ -291,6 +311,13 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 			if err == nil {
 				x, err = f.open(b)
 			}
+			if errors.Is(err, ErrDamaged) {
+				was, ok := f.broken[n]
+				if !ok || was.size != st.Size() || !was.at.Equal(st.ModTime()) {
+					was = broken{st.Size(), st.ModTime(), time.Now()}
+				}
+				damaged[n] = was
+			}
 			if err != nil {
 				bad = append(bad, fmt.Errorf("%s: %w", n, err))
 				continue // and tried again the next time
@@ -300,8 +327,51 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 		now[n] = c
 		list = append(list, c.file)
 	}
-	f.read = now
+	f.read, f.broken = now, damaged
 	return list, news, errors.Join(bad...)
+}
+
+// Damaged tells whether the file of a computer was damaged when Read looked, and
+// for how long it has been so without a change.
+func (f *Folder) Damaged(device string) (since time.Duration, is bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, is := f.broken[device+ext]
+	return time.Since(b.seen), is
+}
+
+// Absent tells whether Read could look, and a computer had no file there.
+func (f *Folder) Absent(device string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names != nil && !f.names[device+ext]
+}
+
+// SetAside gives the damaged file of a computer another name, so that a new one
+// can be written. Nothing reads it any more, but it can still be looked into.
+func (f *Folder) SetAside(device string) (name string, err error) {
+	from := filepath.Join(f.Dir, device+ext)
+	name = device + aside + time.Now().UTC().Format(asideTime)
+	to := filepath.Join(f.Dir, name)
+	if _, err := os.Lstat(to); err == nil {
+		return "", fs.ErrExist
+	}
+	if err := os.Rename(from, to); err != nil {
+		return "", err
+	}
+	// Only the last ones of this computer stay.
+	dir, _ := os.ReadDir(f.Dir)
+	var old []string
+	for _, e := range dir { // by name, and so by time
+		at, mine := strings.CutPrefix(e.Name(), device+aside)
+		if _, err := time.Parse(asideTime, at); mine && err == nil && e.Type().IsRegular() {
+			old = append(old, e.Name())
+		}
+	}
+	for _, n := range old[:max(0, len(old)-maxAside)] {
+		_ = os.Remove(filepath.Join(f.Dir, n))
+	}
+	return name, nil
 }
 
 // Remove deletes the files of this synchronisation, and nothing else.
@@ -314,7 +384,7 @@ func (f *Folder) Remove(ctx context.Context) error {
 		return err
 	}
 	for _, e := range dir {
-		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ext) {
+		if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ext) || strings.Contains(e.Name(), aside)) {
 			err = errors.Join(err, os.Remove(filepath.Join(f.Dir, e.Name())))
 		}
 	}

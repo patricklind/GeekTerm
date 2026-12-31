@@ -553,3 +553,58 @@ func TestKeyOfASession(t *testing.T) {
 		t.Errorf("%+v", p.Left)
 	}
 }
+
+// A table from a spreadsheet that is not UTF-8 is read as Windows-1252, and says
+// so with the letters to look at. What cannot be that is refused.
+func TestCSVInOtherLetters(t *testing.T) {
+	read := func(s string) (*Plan, error) { return Read(write(t, filepath.Join(t.TempDir(), "x.csv"), s)) }
+	p, err := read("navn;v\xe6rt;gruppe;password;rack\nK\xf8ge \x80;10.0.0.1;\xc5rhus;hemmelig\xe6;\xe6\nplain;10.0.0.2;;;\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find(t, p, "Køge €")
+	if len(p.Folders) != 1 || p.Folders[0].Name != "Århus" || !has(p, HasCharset, "Køge € · Århus") {
+		t.Fatalf("%+v %+v", p.Folders, p.Left)
+	}
+	if b, _ := json.Marshal(p); strings.Contains(string(b), "hemmelig") {
+		t.Error("a password was read")
+	}
+	// A password can stand in a note.
+	if p, err = read("host;notes;user;tags\n10.0.0.1;login hemmelig\xe6;hemmelig\xe6;hemmelig\xe6\n"); err != nil || !has(p, HasCharset, "x") {
+		t.Fatal(err, p)
+	}
+	if b, _ := json.Marshal(p.Left); strings.Contains(string(b), "hemmelig") {
+		t.Error("a note is shown", string(b))
+	}
+	// One bad byte does not make a whole table Windows-1252.
+	if _, err = read("host,name\n10.0.0.1,K\xc3\xb8ge\n10.0.0.2,\xc3\x85rhus\n10.0.0.3,x\xff\n"); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
+		t.Error(err)
+	}
+	if p, err = read("host,name\n10.0.0.1,K\xf8ge \xc3\xb8 \xe6\n"); err != nil || len(p.Sessions) != 1 { // mostly not
+		t.Error(err)
+	}
+	// It is said also when no session has such letters.
+	if p, err = read("host;bem\xe6rkning\n10.0.0.1;\n"); err != nil || !has(p, HasCharset, "x") {
+		t.Fatal(err, p)
+	}
+	for _, s := range []string{"host,name\n10.0.0.1,Køge\n", "\ufeffhost,name\n10.0.0.1,Køge\n"} {
+		if p, err = read(s); err != nil || has(p, HasCharset, "Køge") || len(p.Left) != 0 {
+			t.Error(err, p)
+		}
+		find(t, p, "Køge")
+	}
+	// UTF-16 says what it is.
+	u := "\xff\xfe"
+	for _, r := range "host\tname\n10.0.0.1\tKøge\n" {
+		u += string([]byte{byte(r), byte(r >> 8)})
+	}
+	if p, err = read(u); err != nil || len(p.Left) != 0 {
+		t.Fatal(err, p)
+	}
+	find(t, p, "Køge")
+	for _, s := range []string{u[2:], "host,name\n10.0.0.1,\xe6\x81\n"} {
+		if _, err = read(s); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
+			t.Error(err)
+		}
+	}
+}

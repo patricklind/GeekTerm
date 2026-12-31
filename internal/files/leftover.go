@@ -71,6 +71,19 @@ func (m *Manager) sweep(place string) *sync.RWMutex {
 	return m.sweeps[place]
 }
 
+// enter locks for reading, unless the context ends first. A server that has
+// fallen silent can keep the lock for as long as its connection stays.
+func enter(ctx context.Context, lock *sync.RWMutex) error {
+	for !lock.TryRLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
 // tidy removes the leftovers at the place of a terminal. During an upload to
 // the same place it does nothing; it is called again when that has ended.
 func (m *Manager) tidy(ctx context.Context, term string, c *sftp.Client) {

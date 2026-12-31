@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
+import type { Question } from "./term";
+import { putAsk, around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -289,4 +290,11 @@ test("hits are counted, and the marked one is found", () => {
   expect(countHits(lines, 10, /x*/g).n).toBe(0);
   expect(countHits(lines, 10, /up/gi, undefined, 9, 0).more).toBe(true);
   expect(countHits(lines, 10, /up/gi, undefined, 9, Infinity, 10)).toEqual({ n: 3, at: 0, more: true }); // one line is too long
+});
+
+test("a question that comes again after a move is not shown twice", () => {
+  const q = { kind: "auth" } as Question, one = putAsk([], { pane: "a", id: 7, q });
+  expect(putAsk(one, { pane: "a", id: 7, q })).toBe(one);
+  expect(putAsk(one, { pane: "a", id: 8, q })).toHaveLength(2);
+  expect(putAsk(one, { pane: "b", id: 7, q })).toHaveLength(2);
 });

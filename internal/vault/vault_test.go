@@ -72,7 +72,7 @@ func TestKeeper(t *testing.T) {
 	if got, err := k.Key(ctx); err != nil || !bytes.Equal(got, key) {
 		t.Fatal(err)
 	}
-	if err := k.CopyTo(filepath.Join(k.Dir, "copy.key")); err != nil {
+	if made, err := k.CopyTo(filepath.Join(k.Dir, "copy.key")); err != nil || !made {
 		t.Fatal(err)
 	}
 	if err := k.Forget(); err != nil {

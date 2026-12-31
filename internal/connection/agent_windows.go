@@ -1,6 +1,7 @@
 package connection
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,7 @@ import (
 )
 
 // dialAgent opens the named pipe that Windows OpenSSH and 1Password use.
-func dialAgent(path string) (io.ReadWriteCloser, error) {
+func dialAgent(ctx context.Context, path string) (io.ReadWriteCloser, error) {
 	if !sshconfig.LocalPipe(path) {
 		return nil, fmt.Errorf(`%q is not a local named pipe (\\.\pipe\...)`, path)
 	}
@@ -31,6 +32,10 @@ func dialAgent(path string) (io.ReadWriteCloser, error) {
 		if !errors.Is(err, windows.ERROR_PIPE_BUSY) || try == 40 {
 			return nil, fmt.Errorf("open %s: %w", path, err)
 		}
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }

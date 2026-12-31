@@ -421,7 +421,14 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 	t.mu.Lock()
 	t.replies[id] = ch
 	t.mu.Unlock()
-	t.send(event{Type: "question", ID: id, Question: &q})
+	question := event{Type: "question", ID: id, Question: &q}
+	r, _ := t.s.(*relay)
+	if r != nil {
+		b, _ := json.Marshal(question)
+		r.ask(id, append([]byte{frameControl}, b...))
+	} else {
+		t.send(question)
+	}
 	select {
 	case a := <-ch:
 		return a, nil
@@ -429,6 +436,9 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 		t.mu.Lock()
 		delete(t.replies, id)
 		t.mu.Unlock()
+		if r != nil {
+			r.settle(id)
+		}
 		t.send(event{Type: "withdrawn", ID: id})
 		return connection.Answer{}, ctx.Err()
 	}
@@ -510,7 +520,8 @@ func (t *term) receive() {
 			go t.sendBreak(conn)
 		case "reply":
 			t.mu.Lock()
-			if ch := t.replies[c.ID]; ch != nil {
+			r, _ := t.s.(*relay)
+			if ch := t.replies[c.ID]; ch != nil && (r == nil || r.answered(c.ID)) {
 				delete(t.replies, c.ID)
 				ch <- connection.Answer{OK: c.OK, Values: c.Values, Remember: c.Remember}
 			}

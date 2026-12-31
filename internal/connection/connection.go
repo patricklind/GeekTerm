@@ -55,6 +55,7 @@ type Answer struct {
 	OK       bool
 	Values   []string
 	Remember bool
+	asked    int // when it came; see Memory.Generation
 }
 
 // UI is how a connection attempt talks to the person who started it.

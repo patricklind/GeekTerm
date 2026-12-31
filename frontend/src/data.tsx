@@ -15,6 +15,9 @@ const ago = (at: number) => {
   return new Date(at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 };
 
+/** A file cannot be from the future: one of the two clocks is wrong. */
+export const clockWrong = (at: number, now = Date.now()) => at - now > 600_000;
+
 /** One of several, with room to say what it means. */
 export function Choice({ name, on, pick, icon, title, note, tag, children }: { name: string; on: boolean; pick: () => void; icon: string; title: string; note?: ReactNode; tag?: string; children?: ReactNode }) {
   return <div className={`choice${on ? " on" : ""}`}>
@@ -120,8 +123,10 @@ export function SyncDialog({ onClose }: { onClose: () => void }) {
       <div className={`health${state.error ? " bad" : ""}`} role="status"><Icon name={state.error ? "alert" : "cloud"} /><span><b>{state.error ? t("Something is in the way") : t("The computers are kept alike")}</b>
         <small>{state.error ? message(state.error) : (state.last ? t("Last looked at {when}", { when: ago(state.last) }) : t("It has not looked yet"))}</small></span>
         <button type="button" disabled={busy} onClick={() => { setBusy(true); void api.syncNow().catch(() => {}).then(load).finally(() => setBusy(false)); }}>{busy ? t("Working…") : t("Synchronise now")}</button></div>
+      {state.damaged && <p className="note" role="status">{t("The file of this computer in the folder is damaged, or the cloud program is still fetching it. Wait if it is. Otherwise make it again from the data on this computer; the damaged file is kept. If you have put back an old backup, what only the file had will be missing.")} <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void api.syncRemake().catch(() => {}).then(load).finally(() => setBusy(false)); }}>{t("Make the file again")}</button></p>}
       <dl><dt>{t("Folder")}</dt><dd>{state.kind && `${state.kind} · `}{state.dir}</dd>
         <dt>{t("Other computers")}</dt><dd>{state.others.length ? state.others.map((o, i) => <div key={i}>{o.name || t("No name")} · {t("last change {when}", { when: ago(o.at) })}</div>) : t("None yet. Turn it on at another computer with the same folder and password.")}</dd></dl>
+      {state.others.some((o) => clockWrong(o.at)) && <p className="error" role="alert">{t("The clock of this computer and the one of {name} are not alike. Set them right. Until then an older change can win over a newer one.", { name: state.others.filter((o) => clockWrong(o.at)).map((o) => o.name || t("No name")).join(", ") })}</p>}
       {state.missing.length > 0 && <details className="fold"><summary>{t("{n} things must be given on this computer too", { n: state.missing.length })}</summary><ul>{state.missing.map((m, i) => <li key={i}><b>{m.name}</b>: {lacks(m.what)}</li>)}</ul></details>}
       {state.skipped.length > 0 && <details className="fold"><summary>{t("{n} things could not be used here", { n: state.skipped.length })}</summary><ul>{state.skipped.map((m, i) => <li key={i}>{message(m)}</li>)}</ul></details>}
       <Travels />

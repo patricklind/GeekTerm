@@ -185,7 +185,22 @@ func (c *Core) Close() error {
 	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
+	c.discard(3 * time.Second)
 	return c.DB.Close()
+}
+
+// discard removes passwords of dialogs that went away with their window, and
+// lets removals that are under way end. The keychain may be locked and wait for
+// the user, but quitting does not: then they stay.
+func (c *Core) discard(limit time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { c.Profiles.Discard(ctx); c.Profiles.Wait(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // Lock closes the password managers and forgets passwords that were typed.
@@ -364,7 +379,15 @@ func (s *CredentialService) StoreInKeychain(value string) (string, error) {
 	if value == "" || len(value) > 4096 {
 		return "", errors.New("the secret is empty or too long")
 	}
-	return credentials.Keychain{}.Store(value)
+	return s.c.Profiles.Keep(value)
+}
+
+// DiscardFromKeychain removes what StoreInKeychain has saved for a dialog that
+// was cancelled. What is in use stays.
+func (s *CredentialService) DiscardFromKeychain(ctx context.Context, refs []string) {
+	if len(refs) > 0 {
+		s.c.Profiles.Discard(ctx, refs...)
+	}
 }
 
 func (s *CredentialService) OPInstalled() bool {
@@ -732,11 +755,7 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	if err := s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) }); err != nil || !s.c.DB.Encrypted() {
-		return p, err
-	}
-	// It is encrypted too, and cannot be opened without this.
-	return p, keeper(s.c.Dir).CopyTo(strings.TrimSuffix(p, filepath.Ext(p)) + ".key")
+	return p, s.c.backup(ctx, p)
 }
 
 // replace writes a file the user has chosen in a save dialog, which has
@@ -754,5 +773,9 @@ func (c *Core) replace(path string, write func(tmp string) error) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

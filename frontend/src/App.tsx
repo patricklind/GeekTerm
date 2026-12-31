@@ -19,25 +19,28 @@ import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scra
 import { DataDialog, SyncDialog } from "./data";
 import { Welcome } from "./welcome";
 import { FilesPanel } from "./files";
-import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { nextArea } from "./areas";
+import { announce } from "./spoken";
+import { findAndShow } from "./find";
 import { NetPanel } from "./nettools";
 import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
-import { around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
+import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
 import { useChanges } from "./send";
 import { ScriptsPanel, useRuns } from "./scripts";
-import { Term, type LogState, type Mark, type Question, type Retry, type Spec, type State } from "./term";
+import { Term, type LogState, type Mark, type Retry, type Spec, type State } from "./term";
 import { ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
-import { shortcut, withKey } from "./shortcuts";
+import { chosen, setChosen, shortcut, withKey } from "./shortcuts";
 import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, type MenuAt } from "./ui";
 
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string }
@@ -84,7 +87,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const [current, setCurrent] = useState("");
   const [dialog, setDialog] = useState<Dialog>(fresh ? { k: "welcome" } : null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
+  const [asks, setAsks] = useState<Ask[]>([]);
   const [commands, setCommands] = useState<Command[]>([]);
   const [gear, setGear] = useState<Equipment[]>([]);
   const [owned, setOwned] = useState(0); // counts changes to the user's own colours
@@ -124,7 +127,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const hear = useCallback((text: string) => {
     words.current = [...words.current.filter((x) => x !== text), text].slice(-6);
     clearTimeout(soon.current);
-    soon.current = window.setTimeout(() => { const all = words.current.join(". "); setSpoken((old) => (old === all ? `${all}\u00a0` : all)); words.current = []; }, 250);
+    soon.current = window.setTimeout(() => { const all = words.current.join(". "); announce(all); setSpoken((old) => (old === all ? `${all}\u00a0` : all)); words.current = []; }, 250);
   }, []);
   const search = useRef<HTMLInputElement>(null), inFolder = useRef(""); // the folder in use in the session list
   const work = useRef<HTMLDivElement>(null);
@@ -139,6 +142,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const unsay = useCallback((id: number) => setToasts((all) => all.filter((x) => x.id !== id)), []);
   const say = useCallback((text: string, error = false, act?: Said["act"]) => {
     const id = ++serial;
+    announce(text);
     setToasts((all) => {
       const same = all.find((x) => x.text === text && x.error === error);
       const next = [...all.filter((x) => x !== same), { id, text, error, act, n: (same?.n ?? 0) + 1 }];
@@ -208,18 +212,25 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   // ---- panes and tabs ----
   const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false, ticket = ""): Pane => {
     let mine: KeyMap[] = []; // keys of the session itself
+    let asked = 0; // the last question
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
-      state: (state) => {
+      state: (state, why) => {
         patch({ state });
-        if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}`);
+        if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}${why ? `: ${why}` : ""}`);
         // Also when it connects again: what the connection before asked is void.
         setAsks((a) => a.filter((x) => x.pane !== id));
         // The protocol may have been changed since the terminal was opened.
         if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) reloadSoon();
       },
-      question: (qid, q) => { setAsks((a) => [...a, { pane: id, id: qid, q }]); hear(`${title}: ${t("Waiting for you")}`); away(`${id} ${qid}`); },
+      question: (qid, q) => {
+        // It comes again when the terminal comes back from a move.
+        setAsks((a) => putAsk(a, { pane: id, id: qid, q }));
+        if (qid === asked) return;
+        asked = qid;
+        hear(`${title}: ${t("Waiting for you")}`); away(`${id} ${qid}`);
+      },
       withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
       mark: (mark) => patch({ mark }),
       lost: () => away(`${id} lost`),
@@ -240,7 +251,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       term: (run) => patch({ run, offer: "" }),
       moved: () => { const here = live.current.panes[id]; drop(id); if (here && !ticket) hear(t("{name} is in the other window", { name: title })); },
       stayed: () => say(t("{name} stayed here, as the other window did not take it", { name: title }), true),
-      offer: (offer) => { patch({ offer }); hear(`${title}: ${t("Waiting for you")}`); },
+      offer: (offer) => { patch({ offer }); if (offer) hear(`${title}: ${offerText(offer)} ${reach()}`); },
       look: (scheme, kind, own, charset) => { mine = own; patch({ scheme, kind, keys: own, charset }); },
       waiting: (again, next) => { patch({ again, next }); if (next) hear(`${title}: ${t("Connects again by itself")}`); },
       key: (e) => {
@@ -736,6 +747,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     if (!yes) { patchPane(p.id, { offer: "" }); p.term.focus(); return void api.refuseMove(p.run).catch(fail); }
     (p.offer === "send" ? api.sendMove(p.run, "zmodem") : api.receiveMove(p.run, "zmodem", "")).then((on) => { if (on) { patchPane(p.id, { offer: "" }); p.term.focus(); } }, fail);
   };
+  // When the button that was pressed goes with its strip, the terminal gets the focus.
+  const strip = !!tab && !!(panes[tab.focus]?.offer || moves[panes[tab.focus]?.run]);
+  useEffect(() => { if (!strip && document.activeElement === document.body) focusTerm(); }, [strip]);
   const tftpOn = useTftp();
 
   const toggleDock = (d: Dock) => { if (dock === d) focusTerm(); setDock(dock === d ? "" : d); };
@@ -755,17 +769,19 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   };
   /** All of the tab, also when it is split. */
   const closeTab = (x: Tab) => { const mine = leaves(x.layout); if (mine.length > 1) closeMany(mine); else close(x.focus); };
+  /** The key for an item in the menu of a terminal, which may have keys of its own. */
+  const keyIn = (p: Pane) => { const mine = chosen(keyList, p.keys); return (a: string) => shortcut(a, undefined, mine); };
   const newMenu = (el: Element) => {
     const r = el.getBoundingClientRect(), item = (a: string, label: string) => ({ label, key: shortcut(a), run: () => run(a) });
     setMenu({ x: r.left, y: r.bottom, items: [item("quick", t("Quick connect")), item("new-session", t("New session")), item("local", t("Local terminal")), item("search", t("Search sessions")), ...(tree.recent.length ? [null, ...tree.recent.slice(0, 6).map((i) => ({ label: i.name, run: () => openItems([i]) }))] : [])] });
   };
   const editText = (p: Pane) => ("sessionId" in p.term.spec ? t("Edit session…") : t("Save as session…"));
   const tabMenu = (at: { clientX: number; clientY: number }, x: Tab) => {
-    const p = panes[x.focus], mine = leaves(x.layout), others = tabs.filter((y) => y !== x).flatMap((y) => leaves(y.layout));
+    const p = panes[x.focus], mine = leaves(x.layout), key = (a: string) => (p && x.id === current ? keyIn(p)(a) : ""), others = tabs.filter((y) => y !== x).flatMap((y) => leaves(y.layout));
     if (p) setMenu({ x: at.clientX, y: at.clientY, items: [
-      { label: t("Reconnect"), key: x.id === current ? shortcut("reconnect") : "", run: () => reconnect(p) }, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
-      { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
-      { label: t("Move tab left"), off: tabs.indexOf(x) <= 0, run: () => moveTab(x.id, tabs.indexOf(x) - 1) }, { label: t("Move tab right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => moveTab(x.id, tabs.indexOf(x) + 1) }, { label: t("Join with the tab to the left"), off: tabs.indexOf(x) <= 0, run: () => join(x.id, tabs[tabs.indexOf(x) - 1].id) }, { label: t("Join with the tab to the right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => join(x.id, tabs[tabs.indexOf(x) + 1].id) }, placeItem(x.layout, x.focus, mine.length > 1 ? t("{n} terminals", { n: mine.length }) : p.title), windowItem(at, x.layout, x.focus), null,
+      { label: t("Reconnect"), key: key("reconnect"), run: () => reconnect(p) }, { label: t("Disconnect"), key: key("disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
+      { label: editText(p), key: key("edit-session"), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      { label: t("Move tab left"), key: key("tab-left"), off: tabs.indexOf(x) <= 0, run: () => moveTab(x.id, tabs.indexOf(x) - 1) }, { label: t("Move tab right"), key: key("tab-right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => moveTab(x.id, tabs.indexOf(x) + 1) }, { label: t("Join with the tab to the left"), off: tabs.indexOf(x) <= 0, run: () => join(x.id, tabs[tabs.indexOf(x) - 1].id) }, { label: t("Join with the tab to the right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => join(x.id, tabs[tabs.indexOf(x) + 1].id) }, placeItem(x.layout, x.focus, mine.length > 1 ? t("{n} terminals", { n: mine.length }) : p.title), windowItem(at, x.layout, x.focus), null,
       { label: t("Close tab"), run: () => closeTab(x) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
   };
 
@@ -787,11 +803,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "mark": return pane && (markable(pane) ? mark(pane) : say(t("Select a text in the terminal first"), true));
       case "unmark": return setMarked([]);
       case "next-area": {
-        const areas = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".cmdbar input", ".dock [data-area]", ".toasts button", ".toolbar button"].map((s) => document.querySelector<HTMLElement>(s)).filter((el) => el && el.offsetParent);
-        const box = (el: Element | null) => el?.closest(".sidebar, .panes, .cmdbar, .dock, .toasts, .toolbar"), at = areas.findIndex((el) => box(el) === box(document.activeElement));
+        const next = nextArea((s) => document.querySelector<HTMLElement>(s), document.activeElement);
         // Of several panes, the one that was used last.
-        const next = areas[(at + 1) % areas.length];
-        return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
+        return next?.matches(".xterm-helper-textarea") ? pane?.term.focus() : next?.focus();
       }
       case "new-session": return setDialog({ k: "session", v: newSession(inFolder.current) });
       case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "inventory": case "schedules": case "startup": case "settings": return setDialog({ k: a });
@@ -947,14 +961,15 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
     e.preventDefault();
     if (p.term.preferences.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
+    const key = keyIn(p);
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: t("Copy"), key: shortcut("copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), key: shortcut("paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Find"), key: shortcut("find"), run: () => { p.term.focus(); run("find"); } }, { label: t("Clear"), key: shortcut("clear"), run: () => p.term.xterm.clear() },
-      { label: t("Highlight the selected text"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), run: () => setMarked([]) }] : []), { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
-      { label: p.log === "off" ? t("Start log") : t("Stop log"), key: shortcut("log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
-      ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
-      { label: t("File through the terminal…"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
-      { label: t("Files"), key: shortcut("files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
-      { label: t("Split right"), key: shortcut("split-right"), run: () => splitPane("row") }, { label: t("Split down"), key: shortcut("split-down"), run: () => splitPane("col") }, ...(tab && leaves(tab.layout).length > 1 ? [{ label: t("Move and arrange…"), run: () => placeMenu(e, p) }] : []), null, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), key: shortcut("close"), run: () => close(p.id) }] });
+      { label: t("Copy"), key: key("copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), key: key("copy-coloured"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), key: key("paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Find"), key: key("find"), run: () => { p.term.focus(); run("find"); } }, { label: t("Clear"), key: key("clear"), run: () => p.term.xterm.clear() },
+      { label: t("Highlight the selected text"), key: key("mark"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), key: key("unmark"), run: () => setMarked([]) }] : []), { label: t("Send Break"), key: key("break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
+      { label: p.log === "off" ? t("Start log") : t("Stop log"), key: key("log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
+      ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), key: key("log-pause"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
+      { label: t("File through the terminal…"), key: key("modem"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
+      { label: t("Files"), key: key("files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), key: key("edit-session"), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      { label: t("Split right"), key: key("split-right"), run: () => splitPane("row") }, { label: t("Split down"), key: key("split-down"), run: () => splitPane("col") }, ...(tab && leaves(tab.layout).length > 1 ? [{ label: t("Move and arrange…"), run: () => placeMenu(e, p) }] : []), null, { label: t("Disconnect"), key: key("disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), key: key("close"), run: () => close(p.id) }] });
   };
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -967,7 +982,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const placeItem = (what: Layout, focus: string, name: string) => ({ label: t("Place beside…"), off: Object.keys(panes).length <= leaves(what).length, run: () => setDialog({ k: "place", what, focus, name }) });
   /** What can be done with the place of a terminal. */
   const placeMenu = (at: { clientX: number; clientY: number }, p: Pane) => {
-    const item = (a: string, label: string, off = false) => ({ label, off, run: () => runRef.current(a) });
+    const key = keyIn(p), item = (a: string, label: string, off = false) => ({ label, key: key(a), off, run: () => runRef.current(a) });
     show(p.id);
     setMenu({ x: at.clientX, y: at.clientY, items: [item("pane-alone", tabs.find((x) => leaves(x.layout).includes(p.id))?.max ? t("Show all") : t("Show alone")), item("pane-tab", t("Move to a tab of its own")), placeItem({ pane: p.id }, p.id, p.title), windowItem(at, { pane: p.id }, p.id), null,
       item("pane-left", t("Move left")), item("pane-right", t("Move right")), item("pane-up", t("Move up")), item("pane-down", t("Move down")), null,
@@ -975,6 +990,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       item("arrange-grid", t("Arrange as a grid")), item("arrange-row", t("Arrange side by side")), item("arrange-col", t("Arrange on top of each other")), item("undo-move", t("Undo the move"), !before.current)] });
   };
   const pane = tab && panes[tab.focus];
+  setChosen(pane ? chosen(keyList, pane.keys) : {});
   // The commands that suit the equipment come after the user's own.
   const suits = gear.find((k) => k.id === pane?.kind);
   const offered: Offer[] = suits ? [...commands, ...suits.commands.map((text) => ({ name: text, text, enter: true, confirm: false, folder: suits.name, gear: true }))] : commands;
@@ -1045,7 +1061,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
                   <button tabIndex={-1} title={all ? t("Show all") : t("Show alone")} aria-label={`${all ? t("Show all") : t("Show alone")}: ${p.title}`} onClick={() => enlarge(id)}><Icon name={all ? "less" : "more"} /></button>
                   <button tabIndex={-1} title={t("Close terminal")} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(id)}><Icon name="close" /></button></div>}
                 {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}
-                {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
+                {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} back={() => p.term.focus()} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} back={() => p.term.focus()} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
                 {p.state === "closed" && p.again && <RetryStrip next={p.next} now={() => { p.term.focus(); p.term.connect(); }} stop={() => { p.term.focus(); p.term.disconnect(); }} />}
                 {p.state === "closed" && !p.again && <div className="ended"><button className="primary" onClick={() => { p.term.focus(); p.term.reconnect(); }}>{t("Connect")}</button>{!("local" in p.term.spec) && <button onClick={() => editPane(p)}>{editText(p)}</button>}<button onClick={() => drop(p.id)}>{t("Close")}</button></div>}</div>;
             })}
@@ -1114,17 +1130,18 @@ function FindBar({ term, again, onClose }: { term: Term; again: number; onClose:
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.select(), [again]);
   const [q, setQ] = useState(""), [regex, setRegex] = useState(false), [bad, setBad] = useState(false), [hits, setHits] = useState<Hits | null>(null);
+  const [slow, setSlow] = useState(false);
+  const show = (ok: boolean, found: Hits | null, late = false) => { setBad(!ok); setHits(found); setSlow(late); };
   const go = (back: boolean, text = q, re = regex) => {
-    if (re) { try { new RegExp(text); } catch { setHits(null); return setBad(true); } }
-    const ok = term.find(text, back, re);
-    setBad(!!text && !ok);
-    setHits(ok ? term.hits(text, re) : null);
+    if (!re || !text) { const ok = term.find(text, back); return show(!text || ok, ok ? term.hits(text) : null); }
+    try { new RegExp(text); } catch { term.patterns.stop(); return show(false, null); }
+    void findAndShow(term.patterns, text, back, (r) => show(r.ok, r.hits, r.slow));
   };
-  useEffect(() => () => term.search.clearDecorations(), [term]);
+  useEffect(() => () => { term.patterns.dispose(); term.search.clearDecorations(); }, [term]);
   return (
     <div className="find" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && e.target === input.current) go(!e.shiftKey); }}>
       <input ref={input} value={q} className={bad ? "bad" : ""} aria-invalid={bad} aria-label={t("Find")} placeholder={t("Find")} spellCheck={false} onChange={(e) => { setQ(e.target.value); go(true, e.target.value); }} />
-      <small role="status" className={bad ? "error" : ""}>{bad ? t("No matches") : hits?.n ? t("{i} of {n}", { i: hits.at || "–", n: `${hits.n}${hits.more ? "+" : ""}` }) : ""}</small>
+      <small role="status" className={bad ? "error" : ""}>{slow ? t("The pattern is too slow") : bad ? t("No matches") : hits?.n ? t("{i} of {n}", { i: hits.at || "–", n: `${hits.n}${hits.more ? "+" : ""}` }) : ""}</small>
       <button aria-pressed={regex} title={t("Regular expression")} aria-label={t("Regular expression")} onClick={() => { setRegex(!regex); go(true, q, !regex); }}>.*</button>
       <button onClick={() => go(true)}>{t("Previous")}</button><button onClick={() => go(false)}>{t("Next")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/geekterm/geekterm/internal/cloud"
@@ -15,6 +16,36 @@ import (
 )
 
 func keeper(dir string) vault.Keeper { return vault.Keeper{Dir: dir, Chain: credentials.Keychain{}} }
+
+// backup writes a copy of the database. One that is encrypted cannot be opened
+// without its key, which is put beside it. Nothing is replaced when the key
+// cannot be written there.
+func (c *Core) backup(ctx context.Context, path string) error {
+	copyDB := func(tmp string) error { return c.DB.Backup(ctx, tmp) }
+	if !c.DB.Encrypted() {
+		return c.replace(path, copyDB)
+	}
+	ext := filepath.Ext(path)
+	if strings.EqualFold(ext, ".key") {
+		return errors.New("the name of the backup cannot end with .key, as the file with its key does")
+	}
+	key := strings.TrimSuffix(path, ext) + ".key"
+	if err := keeper(c.Dir).CanCopyTo(key); err != nil {
+		return err
+	}
+	made := false
+	err := c.replace(path, func(tmp string) error {
+		err := copyDB(tmp)
+		if err == nil {
+			made, err = keeper(c.Dir).CopyTo(key)
+		}
+		return err
+	})
+	if err != nil && made {
+		os.Remove(key) // there is no backup that it opens
+	}
+	return err
+}
 
 func pickPlace(ctx context.Context) (*PlaceChoice, error) {
 	p, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true)).PromptForSingleSelection()

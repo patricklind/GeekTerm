@@ -25,16 +25,17 @@ const why = (what: string): string => ({
   route: t("Left out, because their jump host did not come along."),
   proxy: t("Connects through the proxy from the file."),
   log: t("Writes a log of everything shown."),
+  charset: t("The file is not UTF-8, so it was read as Windows-1252. Look at letters such as æ, ø and å below. If they are wrong, save the file as “CSV UTF-8” and choose it again."),
   secret: t("Columns and fields that may hold passwords are not read."),
   firewall: t("Left out, because they go through a proxy or firewall that is not described in the file. They would otherwise connect directly."),
   invalid: t("Not valid, so it is left out."),
 })[what] ?? what;
 
-const comesAlong = new Set(["proxy", "log"]);
+const comesAlong = new Set(["proxy", "log", "charset"]);
 
 function Notes({ list }: { list: Left[] }) {
   return <div className="left">{list.map((l) => (
-    <details key={l.what}>
+    <details key={l.what} open={l.what === "charset"}>
       <summary>{why(l.what)} <b>{l.count}</b></summary>
       <ul>{l.items.map((x, i) => <li key={i}>{x.name}{x.detail && <span className="mono"> {terr(x.detail)}</span>}</li>)}{l.count > l.items.length && <li>{t("and {n} more", { n: l.count - l.items.length })}</li>}</ul>
     </details>))}</div>;

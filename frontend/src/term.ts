@@ -10,6 +10,7 @@ import { Clipboard, Stream } from "@wailsio/runtime";
 import type { Effective, KeyMap, Preferences, Settings } from "./api";
 import { t, terr } from "./i18n";
 import { coloured } from "./colours";
+import { PatternSearch } from "./find";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
 import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
@@ -23,7 +24,8 @@ export interface Question {
   fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
-  state(s: State): void;
+  /** why: the reason a connection ended, when there is one. */
+  state(s: State, why?: string): void;
   question(id: number, q: Question): void;
   /** The question was answered somewhere else. */
   withdrawn(id: number): void;
@@ -89,6 +91,8 @@ let webgl = 0;
 export class Term {
   readonly el = document.createElement("div");
   readonly search = new SearchAddon();
+  /** For regular expressions, which may take too long for the search above. */
+  readonly patterns: PatternSearch;
   readonly xterm: Terminal;
   private prefs: Preferences;
   state: State = "closed";
@@ -144,6 +148,7 @@ export class Term {
     this.marks.refresh(themeOf(prefs, dark));
     this.xterm.loadAddon(this.fitter);
     this.xterm.loadAddon(this.search);
+    this.patterns = new PatternSearch(this.xterm, (col, row, cells) => this.markFound(col, row, cells));
     this.xterm.loadAddon(new Unicode11Addon());
     this.xterm.unicode.activeVersion = "11";
     this.xterm.loadAddon(new WebLinksAddon((e, uri) => { if (this.prefs.linkClick || e.metaKey || e.ctrlKey) hooks.link(uri); }));
@@ -445,7 +450,7 @@ export class Term {
     if (this.up > 0) this.hooks.lost();
     this.stream = null;
     st?.close();
-    this.set("closed");
+    this.set("closed", text && terr(text));
     this.hooks.waiting(again);
     this.hooks.log("off");
     this.hooks.term("");
@@ -483,14 +488,22 @@ export class Term {
   }
 
   /** The search selects what it finds, which must not reach the clipboard. */
-  find(text: string, back: boolean, regex: boolean): boolean {
+  find(text: string, back: boolean): boolean {
+    this.patterns.stop();
     this.cancelSelectionCopy();
     this.finding = true;
-    try { return back ? this.search.findPrevious(text, { regex }) : this.search.findNext(text, { regex }); } finally { this.finding = false; }
+    try { return back ? this.search.findPrevious(text) : this.search.findNext(text); } finally { this.finding = false; }
+  }
+  private markFound(col: number, row: number, cells: number) {
+    this.cancelSelectionCopy();
+    this.finding = true;
+    try { this.xterm.select(col, row, cells); } finally { this.finding = false; }
+    const top = this.xterm.buffer.active.viewportY;
+    if (row < top || row >= top + this.xterm.rows) this.xterm.scrollLines(row - top - Math.floor(this.xterm.rows / 2));
   }
 
   /** How many there are, and which one is marked. Gives up counting before it is felt. */
-  hits(text: string, regex: boolean): Hits {
+  hits(text: string): Hits {
     if (!text) return { n: 0, at: 0, more: false };
     const b = this.xterm.buffer.active;
     function* lines() {
@@ -501,7 +514,7 @@ export class Term {
         yield { row: from, text: s };
       }
     }
-    return countHits(lines(), this.xterm.cols, new RegExp(regex ? text : literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100, regex ? 10000 : Infinity);
+    return countHits(lines(), this.xterm.cols, new RegExp(literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100);
   }
 
   private cancelSelectionCopy() {
@@ -524,7 +537,7 @@ export class Term {
     }, 60);
   }
 
-  private set(s: State) { this.state = s; this.hooks.state(s); }
+  private set(s: State, why = "") { this.state = s; this.hooks.state(s, why); }
 
   /** Text from the core has already lost its control characters there. */
   private note(text: string, colour = 90) {
@@ -665,6 +678,7 @@ export class Term {
     clearTimeout(this.retryTimer);
     this.dropGL();
     this.marks.dispose();
+    this.patterns.dispose();
     this.xterm.dispose();
     this.el.remove();
   }

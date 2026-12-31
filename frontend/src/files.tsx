@@ -6,7 +6,10 @@ import { locale, t, terr } from "./i18n";
 import { bytes, joinPath, parentPath, showHidden } from "./logic";
 import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./ui";
 
-type Ask = { k: "mkdir" } | { k: "rename" | "chmod"; e: Entry } | { k: "delete"; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | { k: "scp" } | null;
+// What a window asks about. It keeps the folder, as another one can come in behind it.
+type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "scp" } | null;
+// Files to send, of which some are on the server already.
+type Offer = { pick: string; names: string[]; dir: string };
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
 // Where each terminal's panel was, for when it is shown again.
 const places = new Map<string, string>();
@@ -16,6 +19,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const [picked, setPicked] = useState<Set<string>>(new Set()), [at, setAt] = useState(0);
   const [busy, setBusy] = useState(true), [err, setErr] = useState(""), [ask, setAsk] = useState<Ask>(null), [menu, setMenu] = useState<MenuAt | null>(null);
   const [jobs, setJobs] = useState<Transfer[]>([]), [hidden, setHidden] = useState(false);
+  const [offers, setOffers] = useState<Offer[]>([]); // asked about one by one, when no other window is open
   const turn = useRef(0), list = useRef<HTMLDivElement>(null), anchor = useRef(0), here = useRef(dir);
   here.current = dir;
   const fail = useCallback((e: unknown) => setErr(message(e)), []);
@@ -53,19 +57,18 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     return () => { off(); turn.current++; };
   }, [term, go, fail]);
 
-  const offer = useCallback(async (pick: string) => {
-    const to = here.current;
+  const offer = useCallback(async (pick: string, to: string) => {
     if (!pick || !to) return;
     setErr("");
     try {
       const c = await api.compareFiles(term, to, pick);
-      if (c.inUse.length) setAsk({ k: "replace", pick, names: c.inUse, dir: to });
+      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, dir: to }]);
       else await api.upload(term, to, pick, false);
     } catch (e) { fail(e); }
   }, [term, fail]);
   useEffect(() => Events.On("dropped", (e) => {
     const d = e.data as { term: string; pick: string };
-    if (d.term === term && !document.querySelector("dialog[open]")) void offer(d.pick);
+    if (d.term === term && !document.querySelector("dialog[open]")) void offer(d.pick, here.current);
   }), [term, offer]);
 
   const shown = useMemo(() => entries.filter((e) => hidden || !e.name.startsWith(".")), [entries, hidden]);
@@ -85,7 +88,9 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const get = (n: string[]) => { if (n.length) { setErr(""); api.download(term, dir, n).catch(fail); } };
   const open = (e?: Entry) => { if (e?.dir) void go(joinPath(dir, e.name)); else if (e) get([e.name]); };
   const up = () => { const p = parentPath(dir); if (p !== dir) void go(p, dir.split("/").pop()); };
-  const choose = (folder: boolean) => api.chooseFiles(folder).then(offer, fail);
+  // Shows what was done, unless the user has gone to another folder.
+  const again = (d: string, select = "") => { if (d === here.current) void go(d, select); };
+  const choose = (folder: boolean) => api.chooseFiles(folder).then((pick) => offer(pick, dir), fail);
   const key = (e: React.KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
     if (step) select(Math.min(shown.length - 1, Math.max(0, at + step)), e.shiftKey ? "range" : "one");
@@ -93,9 +98,9 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     else if (e.key === "Backspace") up();
     else if (e.key === " ") select(at, "add");
     else if (e.key === "a" && (e.metaKey || e.ctrlKey)) setPicked(new Set(shown.map((x) => x.name)));
-    else if (e.key === "F2" && cur) setAsk({ k: "rename", e: cur });
+    else if (e.key === "F2" && cur) setAsk({ k: "rename", dir, e: cur });
     else if (cur && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { const r = list.current?.querySelector(`[data-i="${at}"]`)?.getBoundingClientRect(); if (r) rowMenu({ clientX: r.left + 24, clientY: r.bottom }, at); }
-    else if (e.key === "Delete" && names.length) setAsk({ k: "delete", names });
+    else if (e.key === "Delete" && names.length) setAsk({ k: "delete", dir, names });
     else return;
     e.preventDefault();
   };
@@ -104,9 +109,10 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     if (!picked.has(e.name)) select(i, "one");
     setMenu({ x: ev.clientX, y: ev.clientY, items: [
       ...(e.dir && all.length === 1 ? [{ label: t("Open"), run: () => open(e) }] : []), { label: t("Download…"), run: () => get(all) }, null,
-      { label: t("Rename…"), off: all.length > 1, run: () => setAsk({ k: "rename", e }) }, { label: t("Permissions…"), off: all.length > 1 || e.link, run: () => setAsk({ k: "chmod", e }) }, null,
-      { label: t("Delete…"), danger: true, run: () => setAsk({ k: "delete", names: all }) }] });
+      { label: t("Rename…"), off: all.length > 1, run: () => setAsk({ k: "rename", dir, e }) }, { label: t("Permissions…"), off: all.length > 1 || e.link, run: () => setAsk({ k: "chmod", dir, e }) }, null,
+      { label: t("Delete…"), danger: true, run: () => setAsk({ k: "delete", dir, names: all }) }] });
   };
+  const first = offers[0], answered = () => setOffers((all) => all.filter((x) => x !== first));
   const closeMenu = useCallback(() => setMenu(null), []);
   const running = jobs.some((x) => !ended(x));
   // Shown as waiting at once; what comes after a finished one is ignored otherwise.
@@ -127,12 +133,13 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       <div className="acts">
         <button disabled={!dir} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
-        <button disabled={!dir} onClick={() => setAsk({ k: "mkdir" })}>{t("New folder")}</button>
+        <button disabled={!dir} onClick={() => setAsk({ k: "mkdir", dir })}>{t("New folder")}</button>
         <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
       {err && !dir && <p className="note scp">{t("If the equipment only has SCP, files can be moved by their names.")}</p>}
+      {total > entries.length && <p className="note" role="status">{t("Only {n} of {all} are shown.", { n: entries.length, all: total })}</p>}
       <div className="list" ref={list} data-area="" role="listbox" aria-multiselectable="true" aria-label={dir} aria-busy={busy} tabIndex={0} aria-activedescendant={cur ? `file-${at}` : undefined} onKeyDown={key}>
         {shown.map((e, i) => (
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
@@ -140,7 +147,6 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
             <Icon name={e.dir ? "folder" : "file"} /><span>{showHidden(e.name)}{e.link && " ↗"}</span><small>{e.dir ? "" : bytes(e.size)}</small><small>{e.modified ? new Date(e.modified).toLocaleDateString(locale()) : ""}</small></div>))}
         {!busy && !err && !shown.length && <p className="note">{t("The folder is empty")}</p>}
         {busy && !entries.length && <p className="note">{t("Loading…")}</p>}
-        {total > entries.length && <p className="note">{t("Only {n} of {all} are shown.", { n: entries.length, all: total })}</p>}
       </div>
       {jobs.length > 0 && <div className="jobs" aria-label={t("Transfers")}>
         {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} />)}
@@ -151,18 +157,18 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       {(ask?.k === "mkdir" || ask?.k === "rename" || ask?.k === "chmod") && <NameDialog key={ask.k} title={ask.k === "mkdir" ? t("New folder") : `${ask.k === "rename" ? t("Rename") : t("Permissions")}: ${ask.e.name}`}
         label={ask.k === "chmod" ? t("Permissions, such as 644") : t("Name")} initial={ask.k === "mkdir" ? "" : ask.k === "rename" ? ask.e.name : ask.e.perm} pattern={ask.k === "chmod" ? /^[0-7]{3}$/ : /^(?!\.\.?$)[^/]+$/}
         onClose={() => setAsk(null)} onSubmit={async (v) => {
-          if (ask.k === "mkdir") await api.makeFolder(term, dir, v);
-          else if (ask.k === "rename") { if (v !== ask.e.name) await api.renameFile(term, dir, ask.e.name, v); }
-          else await api.permissions(term, dir, ask.e.name, parseInt(v, 8));
-          setAsk(null); void go(dir, ask.k === "chmod" ? ask.e.name : v);
+          if (ask.k === "mkdir") await api.makeFolder(term, ask.dir, v);
+          else if (ask.k === "rename") { if (v !== ask.e.name) await api.renameFile(term, ask.dir, ask.e.name, v); }
+          else await api.permissions(term, ask.dir, ask.e.name, parseInt(v, 8));
+          setAsk(null); again(ask.dir, ask.k === "chmod" ? ask.e.name : v);
         }} />}
       {ask?.k === "scp" && <ScpDialog title={title} term={term} onClose={() => setAsk(null)} />}
       {ask?.k === "delete" && <Modal title={ask.names.length === 1 ? t("Delete “{name}”?", { name: ask.names[0] }) : t("Delete {n} files and folders?", { n: ask.names.length })} submit={t("Delete")} danger onClose={() => setAsk(null)}
-        onSubmit={async () => { try { await api.deleteFiles(term, dir, ask.names); } finally { void go(dir); } setAsk(null); }}>
-        <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
-      {ask?.k === "replace" && <Modal title={t("Replace {n} on the server?", { n: ask.names.length })} submit={t("Replace")} danger onClose={() => setAsk(null)}
-        onSubmit={async () => { await api.upload(term, ask.dir, ask.pick, true); setAsk(null); }}>
-        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: ask.dir })}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
+        onSubmit={async () => { try { await api.deleteFiles(term, ask.dir, ask.names); } finally { again(ask.dir); } setAsk(null); }}>
+        <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><p className="mono">{showHidden(ask.dir)}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
+      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger onClose={answered}
+        onSubmit={async () => { await api.upload(term, first.dir, first.pick, true); answered(); }}>
+        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
     </aside>
   );
 }
