@@ -54,14 +54,14 @@ func TestWhatIsShownOfTyping(t *testing.T) {
 		}, [][2]string{{"sw1#", "\tcopz\x7f\bpy ftp://token:xy@h/password: running\r"}}, false, []string{"ftp://token:xy@h/password: running\r\n\r\nsw1#"}, nil},
 		{"another question comes instead", func(c net.Conn, line func() string) {
 			fmt.Fprint(c, "Password: ")
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(2 * time.Second)
 			fmt.Fprint(c, "\r\ntimed out\r\nUsername: ")
 			line()
 			fmt.Fprint(c, "\r\nPassword: ")
 		}, [][2]string{{"Password:", "s3"}, {"Username:", "admin\r"}}, false, []string{"Username: admin\r\n\r\nPassword: "}, []string{"s3"}},
 		{"a message in the middle", func(c net.Conn, line func() string) {
 			fmt.Fprint(c, "Password: ")
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(2 * time.Second)
 			fmt.Fprint(c, "\r\n%LINK-3-UPDOWN: Gi0/1, changed state to down\r\n")
 			line()
 			fmt.Fprint(c, "\r\nsw1>")
@@ -168,4 +168,27 @@ func TestTypedInAnotherCharacterSet(t *testing.T) {
 	if x.hides([]byte("x"), false) {
 		t.Error("the rest is hidden")
 	}
+}
+
+// CR LF is one line end. In parts it would be sent as CR NUL and LF.
+func TestLineEndIsNotSplit(t *testing.T) {
+	port, got := switchd(t, func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "sw1#")
+		for line() != "" {
+		}
+	})
+	e, _ := setup(t, 0)
+	s := session(t, e, port)
+	s.Protocol = sessions.ProtocolTelnet
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	c.until(t, "prompt", func(event) bool { return strings.Contains(c.screen.String(), "sw1#") })
+	c.typed("one\r\ntwo\r")
+	if all := <-got + <-got; all != "one\r\ntwo\r" {
+		t.Errorf("%q", all)
+	}
+	c.cancel()
+	<-done
 }

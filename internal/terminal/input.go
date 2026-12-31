@@ -145,6 +145,9 @@ func (t *term) give(conn connection.Conn, b []byte, mute, paste bool) error {
 	}
 	for len(b) > 0 {
 		n := bytes.IndexByte(b, '\r') + 1
+		if n > 0 && n < len(b) && b[n] == '\n' {
+			n++ // one line end, which would become two when it is sent in parts
+		}
 		if n == 0 {
 			n = len(b)
 		}
