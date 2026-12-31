@@ -5,7 +5,9 @@ export type Finding = {
   next: string;
 };
 
-const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
+// A title ends at the end of its line at the latest, so that one without an end
+// takes no other lines with it.
+const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\r\n]*(?:\x07|\x1b\\)?)/g;
 const NUMBER = "([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))";
 export const MAX_DIAGNOSTIC_CHARS = 256 * 1024;
 const MAX_LINE = 4096; // longer than any line that is recognised
@@ -38,8 +40,8 @@ export function groupFindings(findings: Finding[]): FindingGroup[] {
   return [...groups.values()].sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
 
-/** Text without what colours it and moves the cursor. */
-export const plain = (text: string) => text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "");
+/** Text without what colours it and moves the cursor, and without long rows of spaces, which take time to search. */
+export const plain = (text: string) => text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "").replace(/[^\S\n]{40,}/g, " ".repeat(40));
 
 /** Local, deterministic checks over terminal text. It never fetches or runs commands. */
 export function diagnose(text: string): Finding[] {

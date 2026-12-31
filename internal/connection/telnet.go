@@ -192,6 +192,14 @@ func (c *plainConn) Close() error {
 type Secret interface {
 	// WriteSecret sends without showing it.
 	WriteSecret(p []byte) (int, error)
+	// Shows reports whether it shows what is sent now.
+	Shows() bool
+}
+
+func (c *plainConn) Shows() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.telnet && !c.them[optEcho] && !c.raw
 }
 
 func (c *plainConn) Write(p []byte) (int, error) { return c.write(p, false) }
@@ -225,7 +233,7 @@ func (c *plainConn) write(p []byte, secret bool) (int, error) {
 		// taken for a line that is over. What shows nothing, as Ctrl+C, does
 		// not wait for the output to be read.
 		if echo {
-			shown := localEcho(part)
+			shown := LocalEcho(part)
 			if secret {
 				shown = bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'}))
 			}
@@ -319,7 +327,8 @@ func (c *plainConn) transmit() {
 	}
 }
 
-func localEcho(p []byte) []byte {
+// LocalEcho is what the terminal shows of what is sent, when it must.
+func LocalEcho(p []byte) []byte {
 	var out []byte
 	if len(p) > 0 && p[0] == 0x1b {
 		return nil // a function key

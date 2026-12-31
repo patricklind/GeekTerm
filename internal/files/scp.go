@@ -236,7 +236,7 @@ func (m *Manager) getSCP(term, from, to string) error {
 			m.mu.Lock()
 			if err = w.ctx.Err(); err == nil {
 				if local, err = free(root, localName(name)); err == nil {
-					dst, err = root.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+					dst, err = root.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 				}
 			}
 			m.mu.Unlock()

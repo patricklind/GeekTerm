@@ -224,7 +224,7 @@ export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 1
 
 // ---- quick connect ----
 /** user:password@host, as links have it. The password would be shown, and kept as a user name. */
-export const holdsPassword = (s: string) => /:.*@/.test(s.trim().replace(/^ssh(:\/\/|\s)/, ""));
+export const holdsPassword = (s: string) => /(:|%3a).*@/i.test(s.trim().replace(/^ssh(:\/\/|\s)/, ""));
 export interface Quick { user: string; host: string; port: number }
 export function parseQuick(s: string): Quick | null {
   // A command as it is written in a shell, with the two options that say where to.
@@ -238,7 +238,7 @@ export function parseQuick(s: string): Quick | null {
   const at = s.lastIndexOf("@");
   const user = at >= 0 ? s.slice(0, at) : "";
   const rest = s.slice(at + 1);
-  if (user.includes(":")) return null; // holdsPassword; -l takes a name that has one
+  if (/:|%3a/i.test(user)) return null; // holdsPassword; -l takes a name that has one
   let target: URL;
   try {
     const address = rest.startsWith("[") || rest.split(":").length <= 2 ? rest : `[${rest}]`;
@@ -257,7 +257,7 @@ export function parseQuick(s: string): Quick | null {
 /** An address that says more than the host, such as admin@sw1:2222, taken apart for the fields it belongs in. What may be a password after the user is left, as a host with a colon is not saved. */
 export function splitAddress(s: string): Quick | null {
   const q = /[@:]|^ssh\s/.test(s.trim()) ? parseQuick(s) : null;
-  return q && !q.user.includes(":") && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
+  return q && !/:|%3a/i.test(q.user) && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
 }
 
 /** The sessions that are offered for what was typed, and the one that Enter takes: the one with just that name. When several have it, none is taken by itself. */

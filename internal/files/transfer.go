@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -538,7 +539,7 @@ func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
 		x := &r.list[r.at]
 		err := j.ctx.Err()
 		if err == nil && x.dir {
-			if err := root.MkdirAll(x.to, 0o755); err != nil {
+			if err := root.MkdirAll(x.to, 0o700); err != nil {
 				return here(err)
 			}
 			continue
@@ -607,7 +608,7 @@ func (m *Manager) list(j *job, c *sftp.Client, root *os.Root, dir string, names 
 		}
 		// Taken now, so that two selected names cannot become one.
 		if i.IsDir() {
-			err = root.Mkdir(local, 0o755)
+			err = root.Mkdir(local, 0o700)
 		} else {
 			err = touch(root, local)
 		}
@@ -620,7 +621,7 @@ func (m *Manager) list(j *job, c *sftp.Client, root *os.Root, dir string, names 
 }
 
 func touch(root *os.Root, name string) error {
-	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -639,7 +640,7 @@ func (m *Manager) collect(j *job, c *sftp.Client, from, to string, i fs.FileInfo
 		m.update(j, false, func(t *Transfer) { t.Total += i.Size() })
 		return nil
 	}
-	in, err := wait(j.ctx, m.limit(), func() ([]fs.FileInfo, error) { return c.ReadDir(from) })
+	in, err := wait(j.ctx, m.limit(), func() ([]fs.FileInfo, error) { return m.readDir(j.ctx, c, from) })
 	if err != nil {
 		return fmt.Errorf("%s: %w", path.Base(from), plain(err))
 	}
@@ -755,9 +756,12 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 			how |= os.O_CREATE | os.O_EXCL
 		}
 	}
-	dst, err := root.OpenFile(at, how, 0o644)
+	dst, err := root.OpenFile(at, how, 0o600)
 	if err != nil {
 		return here(err)
+	}
+	if runtime.GOOS != "windows" {
+		_ = dst.Chmod(0o600) // a part from an older version; some disks have no such thing
 	}
 	x.held = false
 	m.note(j)

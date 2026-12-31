@@ -54,6 +54,7 @@ func SetOpenFor(d time.Duration) { openFor.Store(int64(d)) }
 type box struct {
 	mu     sync.Mutex
 	key    []byte
+	locks  int // how many times it was locked
 	used   time.Time
 	timer  *time.Timer
 	opened chan struct{} // closed when key is set
@@ -126,6 +127,7 @@ func (b *box) drop() {
 func (b *box) lock() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.locks++ // also for an attempt that is on its way
 	b.drop()
 }
 
@@ -138,13 +140,18 @@ func (b *box) lockIf(key []byte) {
 	}
 }
 
-func (b *box) set(key []byte) {
+// set keeps key, unless the box was locked after locks was read.
+func (b *box) set(key []byte, locks int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.locks != locks {
+		return false
+	}
 	b.drop()
 	b.key = bytes.Clone(key)
 	b.touch()
 	close(b.opened)
+	return true
 }
 
 // open returns the key, and asks the user for the password if there is none.
@@ -171,6 +178,9 @@ func (b *box) open(ctx context.Context, u Unlock, try func(context.Context, *Sec
 		}()
 		pw, err := ask(waiting, u)
 		stop()
+		b.mu.Lock()
+		locks := b.locks
+		b.mu.Unlock()
 		if k := b.get(); k != nil {
 			pw.Wipe()
 			return k, nil
@@ -178,7 +188,7 @@ func (b *box) open(ctx context.Context, u Unlock, try func(context.Context, *Sec
 		if err != nil {
 			return nil, err
 		}
-		k, err := b.attempt(ctx, pw, try)
+		k, err := b.attempt(ctx, pw, locks, try)
 		var refused *exec.ExitError
 		if err == nil || !errors.As(err, &refused) {
 			return k, err
@@ -188,7 +198,7 @@ func (b *box) open(ctx context.Context, u Unlock, try func(context.Context, *Sec
 	return nil, errors.New(u.Detail)
 }
 
-func (b *box) attempt(ctx context.Context, pw *Secret, try func(context.Context, *Secret) ([]byte, error)) ([]byte, error) {
+func (b *box) attempt(ctx context.Context, pw *Secret, locks int, try func(context.Context, *Secret) ([]byte, error)) ([]byte, error) {
 	defer pw.Wipe()
 	select {
 	case b.busy <- struct{}{}:
@@ -206,7 +216,10 @@ func (b *box) attempt(ctx context.Context, pw *Secret, try func(context.Context,
 	if err != nil {
 		return nil, err
 	}
-	b.set(k)
+	if !b.set(k, locks) {
+		clear(k)
+		return nil, ErrLocked
+	}
 	return k, nil
 }
 

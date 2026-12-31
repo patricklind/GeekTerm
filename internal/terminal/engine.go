@@ -264,7 +264,8 @@ type term struct {
 	log       *logger
 	out       watch
 	lastInput time.Time
-	half      bool // a line has been typed but not sent
+	half      bool  // a line has been typed but not sent
+	own       shown // see give
 	pasting   bool
 	stopPaste chan struct{}
 	auto      *auto  // nil without login steps
@@ -667,11 +668,7 @@ func (t *term) write(conn connection.Conn) {
 			if !c.raw {
 				b = t.codec.Encode(b)
 			}
-			write := conn.Write
-			if s, ok := conn.(connection.Secret); ok && c.mute {
-				write = s.WriteSecret
-			}
-			_, err := write(b)
+			err := t.give(conn, b, c.mute, false)
 			if c.wipe {
 				clear(b)
 				clear(c.b)

@@ -834,3 +834,28 @@ func TestCancelledUnlockAsksNoMore(t *testing.T) {
 		t.Error(err, n)
 	}
 }
+
+// Two terminals ask about different keys of one server. The answer in the
+// second must not replace the key of the first without the warning.
+func TestHostKeyRecordedMeanwhile(t *testing.T) {
+	first, second := testssh.NewKey(t).PublicKey(), testssh.NewKey(t).PublicKey()
+	var d *Dialer
+	d, u := dialer(t, func(q Question) Answer {
+		if q.Kind == "hostkey" {
+			if err := d.HostKeys.Trust("sw1:22", first); err != nil {
+				t.Error(err)
+			}
+		}
+		return Answer{OK: true} // and no name typed
+	})
+	w := &watchdog{timer: time.NewTimer(time.Hour), limit: time.Hour}
+	if err := d.verify(ctxT(t), "sw1:22", second, w, nil); !errors.Is(err, errHostKey) {
+		t.Fatal(err)
+	}
+	if len(u.asked) != 2 || u.asked[1].Kind != "hostkey-changed" || len(u.asked[1].Recorded) != 1 {
+		t.Fatalf("%+v", u.asked)
+	}
+	if v, _, err := d.HostKeys.Check("sw1:22", first); v != security.Trusted || err != nil {
+		t.Fatal(v, err)
+	}
+}

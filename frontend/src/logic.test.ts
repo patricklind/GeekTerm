@@ -81,7 +81,7 @@ test("quick connect addresses", () => {
   expect(parseQuick("2001:db8::1")).toEqual({ user: "", host: "2001:db8::1", port: 0 });
   expect(parseQuick("x@[2001:db8::1]:22")).toEqual({ user: "x", host: "2001:db8::1", port: 22 });
   expect(parseQuick("ssh://a@b/")).toEqual({ user: "a", host: "b", port: 0 });
-  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "a:secret@h", "a:secret@b@h", "ssh a:secret@h", "ssh://a:secret@h:22", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
+  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "a:secret@h", "a:secret@b@h", "ssh a:secret@h", "ssh://a:secret@h:22", "a%3Asecret@h", "ssh://a%3asecret@h", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
   expect(parseQuick("ssh -l a:b h")).toEqual({ user: "a:b", host: "h", port: 0 });
   for (const s of ["a:secret@h", " ssh://a:secret@h:22", "ssh a:secret@h"]) expect(holdsPassword(s)).toBe(true);
   for (const s of ["", "a@h:22", "ssh://a@h:22", "2001:db8::1", "x@[2001:db8::1]:22", "ssh -p 22 a@h"]) expect(holdsPassword(s)).toBe(false);
@@ -271,7 +271,7 @@ test("an address with more than the host is taken apart", () => {
   expect(splitAddress("admin@sw1:2222")).toEqual({ user: "admin", host: "sw1", port: 2222 });
   expect(splitAddress(" ssh -p 2022 a@b ")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(splitAddress("ssh sw1")).toEqual({ user: "", host: "sw1", port: 0 });
-  for (const plain of ["", "sw1", "10.0.0.1", "2001:db8::1", "user@", "h:99999", "ssh", "admin:secret@sw1", "ssh admin:secret@sw1", "ssh -l a:b sw1"]) expect(splitAddress(plain)).toBeNull();
+  for (const plain of ["", "sw1", "10.0.0.1", "2001:db8::1", "user@", "h:99999", "ssh", "admin:secret@sw1", "ssh admin:secret@sw1", "ssh -l a:b sw1", "ssh -l a%3Ab sw1"]) expect(splitAddress(plain)).toBeNull();
   expect(splitAddress("admin@blåbær.example:22")).toEqual({ user: "admin", host: "blåbær.example", port: 22 });
 });
 

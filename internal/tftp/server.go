@@ -620,7 +620,7 @@ func (x *session) receive(name, mode string, options map[string]string) (err err
 		return err
 	}
 	// Nothing is replaced. The name is held until the whole file is here.
-	hold, err := x.s.root.OpenFile(n, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	hold, err := x.s.root.OpenFile(n, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return fail{codeExists, "the file exists already"}
 	} else if err != nil {
@@ -634,7 +634,7 @@ func (x *session) receive(name, mode string, options map[string]string) (err err
 			x.s.root.Remove(n)
 		}
 	}()
-	f, err := x.s.root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := x.s.root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

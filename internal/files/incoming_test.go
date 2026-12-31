@@ -42,6 +42,7 @@ func TestIncoming(t *testing.T) {
 		if w, ok := want[e.Name()]; !ok || w != string(b) {
 			t.Errorf("%s: %q", e.Name(), b)
 		}
+		private(t, dir, e.Name())
 		delete(want, e.Name())
 	}
 	if len(want) > 0 || len(x.Saved) != 6 {
