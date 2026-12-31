@@ -1,6 +1,6 @@
 # Security policy
 
-GeekTerm is at 0.6.0 and has had no independent security review. Only the latest version gets fixes.
+Only the [latest release](https://github.com/patricklind/GeekTerm/releases/latest) receives security fixes. GeekTerm has had no independent security review.
 
 Report vulnerabilities privately through the repository's **Security > Report a vulnerability** page on GitHub (the maintainer must have private reporting turned on). Do not open a public issue. Leave out real passwords, keys and device configurations.
 

@@ -10,6 +10,9 @@
 - Public Key Assistant now checks that the session id supplied by the interface belongs to the active terminal before installing a key, and reports when server installation succeeded but saving the session choice failed.
 - Session saves retain unrecognized settings fields, and synchronization carries terminal overrides forward when an older client saves the same session.
 
+### Tests
+- Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.
+
 ## 0.12.0
 
 ### New features

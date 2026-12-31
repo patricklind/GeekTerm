@@ -23,6 +23,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 ## What works
 
 - SSH2 with password, key (OpenSSH and PuTTY files), OpenSSH certificate, keyboard-interactive and agent login, jump hosts, and local, remote and dynamic (SOCKS5) forwarding
+- Public Key Assistant for installing a local or agent public key through an existing, host-verified SSH session
 - Telnet over TLS; Telnet and raw TCP without encryption are off until you allow them for a session
 - SOCKS and HTTP proxies, also saved with a name, or a proxy command
 - Serial console (not tried with real hardware yet)
@@ -31,7 +32,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Tabs and terminals that you drag and snap in place, or move to another window without losing the connection, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH, PuTTY, CSV and terminal programs that keep sessions as XML or in a folder of `.ini` files, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
-- Files over SFTP in a panel next to the terminal, which go on after a lost connection, and SCP for equipment without it
+- SFTP beside the terminal and SCP for equipment without SFTP. Interrupted SFTP downloads can also resume after a normal quit and restart on the same verified server.
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
 - Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal, from this computer or from the server you are logged in to
 - Automatic login for equipment that asks in the terminal
@@ -74,7 +75,7 @@ On Windows it is `GeekTerm.exe` in the folder where it is installed. A saved ses
 
 ## Build
 
-You need Go 1.27+, Node 26+ and, on macOS, the Xcode command line tools.
+You need Go 1.27.5 or later, Node 26 and, on macOS, the Xcode command line tools.
 
 ```bash
 make deps
@@ -88,11 +89,11 @@ make scan     # known vulnerabilities
 make sbom     # lists of components (CycloneDX)
 ```
 
-The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. The Windows installer is made on Windows with Inno Setup: `iscc /DAppVersion=0.1.0 packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. To build the Windows installer with Inno Setup, substitute the source version for X.Y.Z in `iscc /DAppVersion=X.Y.Z packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
 
 ## Release
 
-Set `Version` in `internal/app/services.go` and give the version a section in `CHANGELOG.md`. When that comes to `main` and all tests pass, GitHub Actions makes the tag and the release. See [RELEASING.md](docs/RELEASING.md).
+Follow the [versioning rules](VERSION.md) and [release guide](docs/RELEASING.md). For an authorized release, GitHub Actions publishes artifacts from the successful build on `main`.
 
 ## 1Password
 
