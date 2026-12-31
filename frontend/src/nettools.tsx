@@ -290,7 +290,7 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
           <button type="button" className="primary" disabled={!net || !v.hostCounts.trim()} onClick={() => void planSubnets()}>{t("Plan subnets")}</button>
           {!net && !!v.hostCounts.trim() && <p className="note">{t("Write the network above first.")}</p>}
         </> : v.at === WHO ? <label><span>{t("Address")}</span><input data-area="" className="mono" value={v.who} placeholder={t("IP, name, AS or MAC")} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ who: e.target.value })} /></label> : <>
-          <label><span>{v.at === DNS ? t("Name or address") : t("Host")}</span><input data-area="" className="mono" value={v.host} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
+          <label><span>{v.at === DNS ? t("Name or address") : t("Address")}</span><input data-area="" className="mono" value={v.host} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
           {terminal && terminal !== v.host && !live && <button type="button" className="link" onClick={() => set({ host: terminal })}>{t("Use {host} from the terminal", { host: terminal })}</button>}
           {v.at === DNS ? <>
             <label><span>{t("Type")}</span><select value={v.kind} onChange={(e) => set({ kind: e.target.value })}><option value="">{t("The usual ones")}</option>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></label>
@@ -313,10 +313,10 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
       <p className="hear" role="status">{!here ? "" : live ? (v.at === PING && answer ? (silent ? t("No answer") : answer.ms ? t("Answers") : "") : "") : means.length ? means.join(" ") : lines.length || records || owner ? t("Finished") : ""}</p>
       <div className="found" aria-busy={!!live}>
         {here && from && (lines.length > 0 || records) && <p className="note">{t("From {name}", { name: from })}</p>}
+        {means.map((x) => <p key={x}>{x}</p>)}
         {here && v.at === PING && live && answer && (answer.ms || silent) && <p className={`answer${silent ? " bad" : ""}`}><i className={`dot ${silent ? "closed" : "connected"}`} /><b>{silent ? t("No answer") : t("Answers")}</b> {!silent ? `${answer.ms} ms` : answer.ms && t("last {n} s ago", { n: quiet })}</p>}
         {here && (v.at === PING || v.at === TRACE) && lines.length > 0 && <pre ref={pre} tabIndex={0} aria-label={t("Result")} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 30; }}>{lines.join("\n")}</pre>}
         {here && v.at === PORTS && lines.length > 0 && <><p className="note mono">{lines[0]}</p><table><tbody>{ports.filter((p) => few || p.state !== "closed").map((p) => <tr key={p.port}><td className="mono">{p.port}</td><td>{p.name}</td><td className={p.state}>{states[p.state]}</td><td>{p.state === "open" ? `${p.ms} ms` : ""}</td></tr>)}</tbody></table>{!few && <p className="note">{t("{n} ports are closed.", { n: closed.length })}</p>}</>}
-        {means.map((x) => <p className="note" key={x}>{x}</p>)}
         {here && v.at === DNS && records && <table><tbody>{records.map((r, i) => <tr key={i}><td>{r.type}</td>{r.error ? <td className="blocked">{terr(r.error)}</td> : <td className="mono">{r.value}</td>}</tr>)}</tbody></table>}
         {v.at === NET && !net && !err && <p className="note">{t("Write an address with a length or a mask, such as {a} or {b}. Then you see the network, the addresses in it and how it can be divided.", { a: "10.1.2.0/24", b: "10.1.2.0 255.255.255.0" })}</p>}
         {v.at === NET && net && <><table><tbody>{facts.filter(([, x]) => x).map(([k, x]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{x}</td></tr>)}</tbody></table>

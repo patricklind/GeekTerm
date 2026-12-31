@@ -29,7 +29,7 @@ const first = () => draw().filter((e) => e.props["data-area"] === "");
 const page = (n: number) => draw().find((e) => e.type === "pages")!.props.set(n);
 const submit = () => draw().find((e) => e.type === "form")!.props.onSubmit({ preventDefault() {} });
 const button = () => draw().find((e) => e.props.type === "submit")!;
-const says = (s: string) => draw().some((e) => e.type === "p" && e.props.className === "note" && text(e.props.children).includes(s));
+const says = (s: string) => draw().some((e) => e.type === "p" && e.props.className !== "hear" && text(e.props.children).includes(s));
 beforeEach(() => { hooks.kept = []; vi.clearAllMocks(); });
 
 test("a pasted address is cleaned, the field keeps the focus, and the end is told in words", async () => {
@@ -46,6 +46,8 @@ test("a pasted address is cleaned, the field keeps the focus, and the end is tol
   expect(says("works")).toBe(false);
   events.net({ data: { id, end: true } });
   expect(says("sw1.lan answers. The connection to it works.")).toBe(true);
+  const order = draw().filter((e) => e.type === "pre" || (e.type === "p" && e.props.className === undefined)).map((e) => e.type);
+  expect(order).toEqual(["p", "pre"]); // what it means is above what the program wrote
 });
 
 test("a tool that runs is named on the other pages, and Enter does not stop it", async () => {

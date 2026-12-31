@@ -769,7 +769,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
 
   const toggleDock = (d: Dock) => { if (dock === d) { if (live.current.tabs.length) focusTerm(); else document.querySelector<HTMLElement>(".empty .primary")?.focus(); } setDock(dock === d ? "" : d); };
   // The keyboard follows into the panel that was opened.
-  useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); }); }, [dock]);
+  useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) { const at = box.querySelector<HTMLElement>("[data-area]"); at?.focus(); if (at instanceof HTMLInputElement) at.select(); } }); }, [dock]);
   /** After a refusal of old encryption it opens at Advanced, where that can be allowed. */
   const editPane = (p: Pane, page = p.state === "closed" && tooOld(p.term.why) ? 2 : 0) => {
     const spec = p.term.spec;
