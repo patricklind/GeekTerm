@@ -33,12 +33,18 @@ func (c *Core) backup(ctx context.Context, path string) error {
 	if err := keeper(c.Dir).CanCopyTo(key); err != nil {
 		return err
 	}
-	return c.replace(path, func(tmp string) error {
-		if err := copyDB(tmp); err != nil {
-			return err
+	made := false
+	err := c.replace(path, func(tmp string) error {
+		err := copyDB(tmp)
+		if err == nil {
+			made, err = keeper(c.Dir).CopyTo(key)
 		}
-		return keeper(c.Dir).CopyTo(key)
+		return err
 	})
+	if err != nil && made {
+		os.Remove(key) // there is no backup that it opens
+	}
+	return err
 }
 
 func pickPlace(ctx context.Context) (*PlaceChoice, error) {

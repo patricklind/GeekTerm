@@ -68,6 +68,7 @@ type Folder struct {
 	mu     sync.Mutex
 	read   map[string]cached // by the name of the file
 	broken map[string]broken
+	names  map[string]bool // what was in the folder the last time, nil if that is not known
 }
 
 // broken is a file that is damaged, or on its way.
@@ -276,6 +277,9 @@ func (f *Folder) Write(ctx context.Context, x *File) error {
 // when it cannot decide. One file that cannot be read does not stop the others:
 // the error tells about it. news says whether something is not as the last time.
 func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.names = nil
 	if err := f.Check(ctx); err != nil {
 		return nil, false, err
 	}
@@ -283,12 +287,12 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 	if err != nil {
 		return nil, false, err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.names = map[string]bool{}
 	now, damaged := map[string]cached{}, map[string]broken{}
 	var bad []error
 	for _, e := range dir {
 		n := e.Name()
+		f.names[n] = true
 		if strings.HasSuffix(n, ext+".icloud") {
 			bad = append(bad, ErrFetch)
 			continue
@@ -334,6 +338,13 @@ func (f *Folder) Damaged(device string) (since time.Duration, is bool) {
 	defer f.mu.Unlock()
 	b, is := f.broken[device+ext]
 	return time.Since(b.seen), is
+}
+
+// Absent tells whether Read could look, and a computer had no file there.
+func (f *Folder) Absent(device string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names != nil && !f.names[device+ext]
 }
 
 // SetAside gives the damaged file of a computer another name, so that a new one

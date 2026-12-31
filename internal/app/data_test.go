@@ -239,6 +239,21 @@ func TestBackupKeepsOtherKeys(t *testing.T) {
 	if l, _ := os.ReadDir(to); len(l) != 4 {
 		t.Error("left something", l)
 	}
+	// When the backup cannot take its place, nothing is left, and a key that was
+	// there stays.
+	must(0, os.MkdirAll(at("dir.db/full"), 0o700))
+	must(0, os.MkdirAll(at("new.x/full"), 0o700))
+	for _, n := range []string{"dir.db", "new.x"} {
+		if c.backup(ctx, at(n)) == nil {
+			t.Error(n, "was replaced")
+		}
+		if _, err := os.Stat(at(n + ".partial")); err == nil {
+			t.Error("a partial copy is left", n)
+		}
+	}
+	if _, err := os.Stat(at("dir.key")); err == nil || read("new.key") != mine {
+		t.Error("a key is left, or one that was there is gone")
+	}
 	// A link that goes nowhere is no key, and the key in use is no copy: a new
 	// password or decrypting would change it.
 	if err := os.Symlink(at("gone"), at("link.key")); err == nil {
