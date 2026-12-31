@@ -32,9 +32,10 @@ func TestLocalShell(t *testing.T) {
 }
 
 // Those that the computer has all start. WSL needs a Linux of its own.
+// For cmd it is one number, as Windows can put a new title between two outputs.
 func TestShells(t *testing.T) {
-	line := map[string]string{"pwsh": "echo \"a$(40+2)b\"\r", "powershell": "echo \"a$(40+2)b\"\r", "cmd": "set /a 40+2 & echo b\r", "gitbash": "echo a$((40+2))b\r"}
-	want := map[string]string{"pwsh": "a42b", "powershell": "a42b", "cmd": "42b", "gitbash": "a42b"}
+	line := map[string]string{"pwsh": "echo \"a$(40+2)b\"\r", "powershell": "echo \"a$(40+2)b\"\r", "cmd": "set /a 400000+2\r", "gitbash": "echo a$((40+2))b\r"}
+	want := map[string]string{"pwsh": "a42b", "powershell": "a42b", "cmd": "400002", "gitbash": "a42b"}
 	for _, s := range Shells() {
 		t.Log(s.ID, s.path)
 		if line[s.ID] == "" {
