@@ -237,3 +237,53 @@ func TestMergeWithAClockThatIsWrong(t *testing.T) {
 		}
 	}
 }
+
+// The password is lost. A new one can begin, and the old one can come back.
+func TestSetAside(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	const pw = "a long test password"
+	f, err := Create(ctx, dir, pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Write(ctx, &File{Device: "a", Name: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	mine := filepath.Join(f.Dir, "holiday.jpg")
+	os.WriteFile(mine, []byte("x"), 0o600)
+	damaged := "a" + aside + "20260102-150405.000"
+	os.WriteFile(filepath.Join(f.Dir, damaged), []byte("x"), 0o600)
+	to, err := SetAside(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{KeyFile, "a" + ext, damaged} {
+		if _, err := os.Stat(filepath.Join(to, n)); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(mine); err != nil {
+		t.Error("something else was moved")
+	}
+	if err := f.Write(ctx, &File{Device: "a"}); !errors.Is(err, ErrNone) {
+		t.Error(err)
+	}
+	if _, err := SetAside(ctx, dir); !errors.Is(err, ErrNone) {
+		t.Error(err)
+	}
+	g, err := Create(ctx, dir, "another long password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, _, err := g.Read(ctx); err != nil || len(l) != 0 {
+		t.Error(l, err)
+	}
+	if err := f.Check(ctx); !errors.Is(err, ErrAnother) {
+		t.Error(err)
+	}
+	if old, err := Join(ctx, to, pw); err != nil {
+		t.Error("the old one cannot be opened", err)
+	} else if l, _, err := old.Read(ctx); err != nil || len(l) != 1 {
+		t.Error(l, err)
+	}
+}

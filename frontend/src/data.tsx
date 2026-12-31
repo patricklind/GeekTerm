@@ -54,20 +54,28 @@ export function SyncForm({ tell, same, off }: { tell: (c: SyncChoice) => void; /
   const [join, setJoin] = useState<boolean | null>(null), [err, setErr] = useState(""), [pw, setPw] = useState(""), [pair, setPair] = useState<NewPassword>({ a: "", b: "" }), [reuse, setReuse] = useState(!!same);
   const name = useId(), turn = useRef(0);
   useEffect(() => { api.syncPlaces().then((l) => setPlaces(l ?? []), () => setPlaces([])); }, []);
+  const [agree, setAgree] = useState(false), [moved, setMoved] = useState("");
   const look = useCallback((d: string) => {
     const n = ++turn.current;
-    setDir(d); setJoin(null); setErr("");
+    setDir(d); setJoin(null); setErr(""); setAgree(false); setMoved("");
     if (d) api.syncLook(d).then((j) => { if (n === turn.current) setJoin(j); }, (e) => { if (n === turn.current) setErr(message(e)); });
   }, []);
   const password = join ? pw : reuse && same ? same : pair.a;
   const ready = !!dir && join !== null && (join ? pw !== "" : reuse && same ? true : good(pair));
   useEffect(() => tell({ dir, join, password, ready }), [dir, join, password, ready]);
+  const aside = () => api.syncSetAside(dir).then((to) => { look(dir); setPw(""); setMoved(to); }, (e) => setErr(message(e)));
   const browse = () => api.syncPick().then((d) => { if (d) { setOwn(d); look(d); } }, (e) => setErr(message(e)));
   const below = <>
     {err && <p className="error" role="alert">{err} <button type="button" className="link" onClick={() => look(dir)}>{t("Try again")}</button></p>}
     {join === true && <><p role="status">{t("Another computer is synchronised here already. Type the password that was chosen there.")}</p>
       <Row label={t("Password for the synchronisation")}><input type="password" autoComplete="off" maxLength={256} value={pw} onChange={(e) => setPw(e.target.value)} /></Row>
-      <p className="note">{t("What this computer has is kept, and put together with what is there.")}</p></>}
+      <p className="note">{t("What this computer has is kept, and put together with what is there.")}</p>
+      <details className="fold"><summary>{t("Forgotten the password?")}</summary>
+        <p className="note">{t("Go to a computer that takes part already. Choose a new password there under File > Synchronise with Other Computers > Change password. The old one is not needed for that.")}</p>
+        <p className="note">{t("Is there no such computer left? Then nobody can open the files. They can be moved to a folder of their own, so that you can start again with what is on this computer. Computers that still take part will stop, and must join again.")}</p>
+        <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />{t("No computer that takes part is left")}</label>
+        <p><button type="button" className="danger" disabled={!agree} onClick={() => void aside()}>{t("Move the old files and start again")}</button></p></details></>}
+    {moved && <p className="note" role="status">{t("The old files are kept in {dir}.", { dir: moved })}</p>}
     {join === false && <><p role="status">{t("This is the first computer in this folder. Choose a password; the other computers will ask for it.")}</p>
       {same && <label className="agree"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} />{t("Use the same password as for the data on this computer")}</label>}
       {!(reuse && same) && <PasswordPair label={t("Password for the synchronisation")} v={pair} set={setPair} />}
