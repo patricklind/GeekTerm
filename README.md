@@ -46,7 +46,8 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Consoles of GNS3, EVE-NG and Cisco Modeling Labs as sessions
 - Profiles for 13 kinds of network equipment: ready commands, colours, and output without pauses
 - Credentials by reference: 1Password, Bitwarden, KeePassXC and HashiCorp Vault (through their own command line programs), the system keychain, SSH agents, key files, and a key of its own for a session or folder
-- Danish and English, dark and light, and your own colours, also per session or folder
+- In 14 languages: Danish, English, Swedish, Norwegian (Bokmål), Finnish, Icelandic, Faroese, German, French, Spanish, Italian, Dutch, Polish and Portuguese (Brazil). All but Danish and English are translated by a machine ([what that means](docs/KNOWN-ISSUES.md#languages))
+- Dark and light, and your own colours, also per session or folder
 - Updates itself, if you turn it on, with signed versions only
 - The same sessions on several computers through your own iCloud Drive, OneDrive or Google Drive, encrypted, and encryption of the data on the computer ([guide](docs/YOUR-DATA.md)); not tried with the real cloud programs yet
 - A lock that hides everything until your password is typed

@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api, message, type Info, type Preferences, type Settings } from "./api";
 import { isOff, mergeOff, NAMES, NEEDS, type Fn } from "./features";
-import { t, terr } from "./i18n";
+import { LANGUAGES, languageName, t, terr } from "./i18n";
 import { matches, systemOf, type System } from "./logic";
 import { allSchemes, schemeName } from "./schemes";
 import { searchWords } from "./networds";
@@ -103,7 +103,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         pick("restore", t("At start"), [["tabs", t("Bring back tabs, connect with Enter")], ["connect", t("Bring back tabs and connect")], ["off", t("Start empty")]]),
         button(t("Sessions that open at start"), t("Sessions at start…"), "startup", t("They open and connect each time GeekTerm starts.")) ] },
       { name: t("Windows and tabs"), rows: [
-        pick("language", t("Language"), [["system", info ? t("Follow the system ({name})", { name: info.language === "da" ? "Dansk" : "English" }) : t("Follow the system")], ["da", "Dansk"], ["en", "English"]], p.language === "system" ? t("Danish or English, whichever comes first in the languages of this computer.") : undefined),
+        pick("language", t("Language"), [["system", info ? t("Follow the system ({name})", { name: languageName(info.language) }) : t("Follow the system")], ...LANGUAGES], p.language === "system" ? t("The first of the languages of this computer that GeekTerm has, and otherwise English.") : undefined),
         pick("reuse", t("When a session is already open"), [[false, t("Open another terminal")], [true, t("Show the one that is open")]]),
         yes("confirmClose", t("Ask before closing a connected terminal"), t("GeekTerm always asks before closing several.")),
         yes("commandBar", t("Show the command line"), t("Sends one command to one or more terminals.")),

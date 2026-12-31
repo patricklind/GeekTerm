@@ -30,7 +30,7 @@ import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
-import { setLanguage, t, terr } from "./i18n";
+import { language, loadLanguage, setLanguage, t, terr } from "./i18n";
 import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, tooOld, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
@@ -140,7 +140,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const work = useRef<HTMLDivElement>(null);
 
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && osDark);
-  setLanguage(prefs.language);
+  // The old language is shown until the texts of the new one have been read.
+  const [, heard] = useState("");
+  if (!setLanguage(prefs.language)) void loadLanguage(prefs.language).then(() => heard(prefs.language), () => {});
   const [renewal, setRenewal] = useState<UpdateState | null>(null); // a new version of GeekTerm
   const live = useRef({ panes, tabs, current, prefs, isDark, tree, files, tight });
   live.current = { panes, tabs, current, prefs, isDark, tree, files, tight };
@@ -1088,7 +1090,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       </header>
       <main ref={whole}>
         <div className={`side${tight ? " over" : ""}`} hidden={!sideShown} style={{ width: side.width }} onKeyDown={(e) => { if (tight && e.key === "Escape" && !e.defaultPrevented && !(e.target as HTMLInputElement).value) setPeek(false); }}
-          onBlur={(e) => { if (tight && (e.relatedTarget as Element | null)?.closest(".work, .dock")) setPeek(false); }}><Sidebar lang={prefs.language} tree={tree} version={version} act={act} on={openIds} searchRef={search} place={inFolder} /></div>{sideShown && !tight && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} min={180} max={sideMax} step={20} unit={t("pixels")} onPointerDown={resizeSide} set={(width) => setSide((s) => ({ ...s, width }))} />}
+          onBlur={(e) => { if (tight && (e.relatedTarget as Element | null)?.closest(".work, .dock")) setPeek(false); }}><Sidebar lang={language()} tree={tree} version={version} act={act} on={openIds} searchRef={search} place={inFolder} /></div>{sideShown && !tight && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} min={180} max={sideMax} step={20} unit={t("pixels")} onPointerDown={resizeSide} set={(width) => setSide((s) => ({ ...s, width }))} />}
         <section className="work" onPointerDown={() => { if (peek) setPeek(false); }}>
           {tabs.length > 0 && <div className="tabrow"><div className="tabbar" role="tablist" aria-label={t("Open terminals")} data-scroll="x" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>{tabs.map((x) => {
             const p = panes[x.focus], all = leaves(x.layout), on = x.id === current, how = worst(all.flatMap((id) => (panes[id] ? [status(panes[id])] : []))), news = marks(all);

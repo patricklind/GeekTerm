@@ -1,6 +1,6 @@
 # GeekTerm agent instructions
 
-Use English for project documentation, code comments, tests, release notes and agent reports. Preserve existing translations and provide both English and Danish for new user-facing strings. Read [VERSION.md](VERSION.md) before any change involving versions, packaging or releases.
+Use English for project documentation, code comments, tests, release notes and agent reports. Preserve existing translations and provide English, Danish and the languages in `frontend/src/lang` for new user-facing strings; menu texts also go in `cmd/desktop/lang`. Read [VERSION.md](VERSION.md) before any change involving versions, packaging or releases.
 
 ## Before editing
 

@@ -13,13 +13,14 @@ import (
 func TestSpoken(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "en", "da-DK": "da", "DA": "da", "da_DK.UTF-8": "da", "da@euro": "da", "en-GB": "en",
-		"de-DE da-DK en-US": "da", "nb-NO en-US da-DK": "en", "dav-KE": "en", "sv-SE": "en", " da": "da",
+		"cs-CZ da-DK en-US": "da", "kl-GL en-US da-DK": "en", "dav-KE": "en", "sv-SE": "sv", " da": "da",
+		"nb-NO": "nb", "nn-NO nb-NO": "nb", "no": "nb", "pt-PT": "pt", "pt_BR.UTF-8": "pt", "de-AT en": "de", "kl-GL da-GL": "da", "se-NO nb-NO": "nb", "fil-PH": "en", "system": "en",
 	} {
 		if got := spoken(strings.Split(in, " ")); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}
-	if l := SystemLanguage(); l != "da" && l != "en" {
+	if l := SystemLanguage(); !slices.Contains(Languages, l) {
 		t.Error(l)
 	}
 	if (Preferences{Language: "da"}).Spoken() != "da" || (Preferences{Language: "system"}).Spoken() != SystemLanguage() {
@@ -38,6 +39,21 @@ func TestLanguageThatWasChosenIsKept(t *testing.T) {
 	}
 	if p, _ := s.Preferences(ctx); p.Language != "da" || p.FontSize != 15 {
 		t.Error(p.Language)
+	}
+}
+
+func TestEveryLanguageCanBeChosen(t *testing.T) {
+	for _, l := range append([]string{"system"}, Languages...) {
+		p := defaults()
+		if p.Language = l; p.validate() != nil {
+			t.Errorf("%s: %v", l, p.validate())
+		}
+	}
+	for _, l := range []string{"", "no", "SV", "xx"} {
+		p := defaults()
+		if p.Language = l; p.validate() == nil {
+			t.Errorf("%q was accepted", l)
+		}
 	}
 }
 

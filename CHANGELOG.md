@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- GeekTerm is also in Swedish, Norwegian, Finnish, Icelandic, Faroese, German, French, Spanish, Italian, Dutch, Polish and Portuguese (Brazil), with the menus, and all of it is in the program, so nothing is fetched. It follows the language of the computer; choose another under Settings > General. The new languages are translated by a machine, and corrections are welcome.
+
+### Improvements
+- A table for a spreadsheet has semicolons between the columns when the computer uses one of the new languages, as spreadsheets expect there.
+
 ## 0.14.0
 
 ### New features

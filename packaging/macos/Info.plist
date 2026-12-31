@@ -5,7 +5,7 @@
   <key>CFBundleName</key><string>GeekTerm</string>
   <key>CFBundleDisplayName</key><string>GeekTerm</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleLocalizations</key><array><string>en</string><string>da</string></array>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>da</string><string>sv</string><string>nb</string><string>fi</string><string>de</string><string>fr</string><string>es</string><string>it</string><string>nl</string><string>pl</string><string>pt</string></array>
   <key>CFBundleIdentifier</key><string>io.github.geekterm.desktop</string>
   <key>CFBundleExecutable</key><string>GeekTerm</string>
   <key>CFBundleIconFile</key><string>GeekTerm</string>

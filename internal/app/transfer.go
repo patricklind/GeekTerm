@@ -90,7 +90,7 @@ func (s *SessionService) Import(ctx context.Context, id string, c transfer.Choic
 func (s *SessionService) Export(ctx context.Context, folderID string, table bool) (string, error) {
 	if table {
 		comma := ','
-		if SystemLanguage() == "da" { // what a spreadsheet opens in columns there
+		if SystemLanguage() != "en" { // what a spreadsheet opens in columns where 1,5 is a number
 			comma = ';'
 		}
 		b, _, err := transfer.Table(ctx, s.c.Sessions, folderID, comma)

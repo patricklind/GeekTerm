@@ -11,6 +11,7 @@ func TestSystemItemsInTheChosenLanguage(t *testing.T) {
 	d := &desktop{app: application.New(application.Options{Name: "GeekTerm"})}
 	for lang, want := range map[string][3]string{
 		"da": {"Om GeekTerm", "Vindue", "Anbring alle forrest"},
+		"de": {"Über GeekTerm", "Fenster", "Alle nach vorne bringen"},
 		"en": {"About GeekTerm", "Window", "Bring All to Front"},
 	} {
 		d.lang.Store(lang)

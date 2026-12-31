@@ -1,5 +1,8 @@
-// English text is the key. A new language is one more dictionary.
-const da: Record<string, string> = {
+// English text is the key. Danish is here; each of the other languages is a file
+// in lang, which is read when it is chosen. A text that a language lacks is
+// shown in English. A new language is also added to NAMES, to Languages in
+// internal/app/language.go and to cmd/desktop/lang; the tests tell what is missing.
+export const danish: Record<string, string> = {
   "Terminal settings": "Terminalindstillinger",
   // ---- use/access
   "More…": "Mere…", "Menu for {name}": "Menu til {name}", "Rename, permissions and delete, for what is selected": "Omdøb, rettigheder og slet, for det valgte",
@@ -977,7 +980,7 @@ const da: Record<string, string> = {
   "the proxy was changed in another window; close it and open it again": "Proxyen blev ændret i et andet vindue. Luk den, og åbn den igen",
   "the session runs a command instead of a shell, and cannot be read by the clock": "Sessionen kører en kommando i stedet for en shell og kan ikke hentes efter en plan",
   "Follow the system ({name})": "Følg systemet ({name})",
-  "Danish or English, whichever comes first in the languages of this computer.": "Dansk eller engelsk, alt efter hvad der står først i denne computers sprog.",
+  "The first of the languages of this computer that GeekTerm has, and otherwise English.": "Det første af computerens sprog, som GeekTerm har, og ellers engelsk.",
   "Sessions that open at start": "Sessioner, der åbner ved start",
   "Sessions at start…": "Sessioner ved start…",
   "They open and connect each time GeekTerm starts.": "De åbner og forbinder, hver gang GeekTerm starter.",
@@ -1893,6 +1896,7 @@ const da: Record<string, string> = {
   "seconds": "sekunder",
   "{from}, {n} lines, at {time}": "{from}, {n} linjer, kl. {time}",
   "{n} found": "{n} fundet",
+  "Start": "Start", "1 terminal": "1 terminal",
   "{n} more lines": "{n} linjer mere",
   "The two ends of a link have different native VLANs": "De to ender af et link har forskelligt native VLAN",
   "Compare the native VLAN of the trunk at both ends.": "Sammenlign trunkens native VLAN i begge ender.",
@@ -1927,24 +1931,51 @@ const da: Record<string, string> = {
   "refused: {0}": "Udstyret afviste kommandoen: {0}",
   "did not come: {0}": "Terminalen viste ikke: {0}",
 };
+/** What each language calls itself, in the order they are shown. */
+const NAMES = {
+  da: "Dansk", de: "Deutsch", en: "English", es: "Español", fo: "Føroyskt", fr: "Français", is: "Íslenska", it: "Italiano",
+  nl: "Nederlands", nb: "Norsk bokmål", pl: "Polski", pt: "Português (Brasil)", fi: "Suomi", sv: "Svenska",
+};
+export type Lang = keyof typeof NAMES;
+export const LANGUAGES = Object.entries(NAMES) as [Lang, string][];
+export const languageName = (l: string) => NAMES[l as Lang] ?? NAMES.en;
+// How dates and numbers are written. Not every system knows Faroese.
+const LOCALES: Partial<Record<string, string | string[]>> = { en: "en-GB", fo: ["fo-FO", "da-DK"], pt: "pt-BR" };
+
+const files = import.meta.glob<Record<string, string>>("./lang/*.json", { import: "default" });
+const known: Record<string, Record<string, string>> = { da: danish, en: {} };
 let lang = "da", system = "en";
+const real = (l: string) => (l === "system" ? system : l);
 /** What to use for "system", as the core has found it. */
 export const setSystemLanguage = (l: string) => { system = l; };
-export const locale = () => (lang === "da" ? "da-DK" : "en-GB");
-export const setLanguage = (l: string) => { lang = l === "system" ? system : l; document.documentElement.lang = lang; };
+export const locale = () => LOCALES[lang] ?? lang;
+/** The language that is shown now. */
+export const language = () => lang;
+/** Reads the texts of a language, so that setLanguage can change to it. */
+export async function loadLanguage(l: string) {
+  const file = files[`./lang/${real(l)}.json`];
+  if (file) known[real(l)] ??= await file();
+}
+/** One that has not been read yet changes nothing, and false is returned. */
+export function setLanguage(l: string): boolean {
+  if (!known[real(l)]) return false;
+  lang = real(l);
+  document.documentElement.lang = lang;
+  return true;
+}
 export function t(key: string, args: Record<string, string | number> = {}): string {
-  let v = (lang === "da" && da[key]) || key;
+  let v = known[lang][key] || key;
   for (const k in args) v = v.replaceAll(`{${k}}`, () => String(args[k]));
   return v;
 }
 
 // Messages from the core with values in them, matched against the {0} keys above.
-const patterns = Object.keys(da).filter((k) => /\{\d\}/.test(k)).map((k) => ({
+const patterns = Object.keys(danish).filter((k) => /\{\d\}/.test(k)).map((k) => ({
   k, re: new RegExp(`^${k.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{0\}(?=.)/, "(.+?)").replace(/\{\d\}/g, "(.+)")}$`, "s"),
 }));
 /** Translates a message from the core, including the message it wraps. */
 export function terr(text: string): string {
-  if (lang !== "da" || da[text]) return t(text);
+  if (lang === "en" || danish[text]) return t(text);
   for (const { k, re } of patterns) {
     const m = re.exec(text);
     if (m) return t(k, Object.fromEntries(m.slice(1).map((v, i) => [i, terr(v)])));

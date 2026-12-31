@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, message, type BackupInfo, type PlaceChoice, type Preferences, type SetupResult, type SetupState } from "./api";
 import { Choice, Covers, Forget, good, PasswordPair, SyncForm, Travels, type NewPassword, type SyncChoice } from "./data";
-import { setLanguage, t } from "./i18n";
+import { LANGUAGES, t } from "./i18n";
 import { BackupFields, missing } from "./restore";
 import { Logo } from "./ui";
 
@@ -89,7 +89,6 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
   useEffect(() => { api.data().then((s) => { if (s.encrypted) setSealed(true); }, () => {}); api.sync().then((s) => { if (s.on) setSynced(s.dir); }, () => {}); }, []);
   const end = async (action?: string) => { await api.welcomeSeen(); if (action) run(action); else done(); };
   const skip = { text: t("Skip the rest"), go: () => void end().catch(() => done()) };
-  const look = (p: Partial<Preferences>) => { if (p.language) setLanguage(p.language); return save(p); };
   return <dialog ref={ref} className="welcome" aria-label={t("Welcome to GeekTerm")} onCancel={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key !== "Escape") return; e.preventDefault(); if (!fresh) done(); }}>
     {at === 1 && <Step key="1" at={1} title={t("Protect the data")} lead={<p>{t("Passwords are never in the data; they are in the keychain or your password manager. But it does hold the names and addresses of your equipment.")}</p>} next={t("Continue")} skip={skip} busyText={t("Encrypting…")} disabled={!sealed && enc && !good(pair)}
       onNext={async () => { if (enc && !sealed) { await api.encryptData(pair.a); setSealed(true); } setAt(2); }}>
@@ -114,10 +113,10 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
     {at === 3 && <Step key="3" at={3} title={t("GeekTerm is ready")} lead={<p>{t("Everything can be changed in the settings.")}</p>} next={t("Start")} back={() => setAt(2)} onNext={() => end()}>
       {trouble && <p className="error" role="alert">{t("The synchronisation is on, but something is in the way:")} {message(trouble)}</p>}
       <div className="looks">
-        <label>{t("Language")}<select value={prefs.language} onChange={(e) => void look({ language: e.target.value as Preferences["language"] })}><option value="system">{t("Follow the system")}</option><option value="da">Dansk</option><option value="en">English</option></select></label>
-        <label>{t("Theme")}<select value={prefs.theme} onChange={(e) => void look({ theme: e.target.value as Preferences["theme"] })}><option value="system">{t("Follow the system")}</option><option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option></select></label>
-        <label>{t("New versions of GeekTerm")}<select value={prefs.updates} onChange={(e) => void look({ updates: e.target.value as Preferences["updates"] })}>{prefs.updates === "ask" && <option value="ask">{t("Not chosen: only when I ask")}</option>}<option value="tell">{t("Look once a day and tell me")}</option><option value="fetch">{t("Fetch them too, and ask before restarting")}</option><option value="off">{t("Only when I ask")}</option></select></label></div>
-      <label className="agree"><input type="checkbox" checked={prefs.screenReader} onChange={(e) => void look({ screenReader: e.target.checked })} /><span>{t("I use a screen reader")}<small>{t("Lets it read the terminals. Can be changed under Settings, Terminal.")}</small></span></label>
+        <label>{t("Language")}<select value={prefs.language} onChange={(e) => void save({ language: e.target.value as Preferences["language"] })}><option value="system">{t("Follow the system")}</option>{LANGUAGES.map(([v, n]) => <option key={v} value={v} lang={v}>{n}</option>)}</select></label>
+        <label>{t("Theme")}<select value={prefs.theme} onChange={(e) => void save({ theme: e.target.value as Preferences["theme"] })}><option value="system">{t("Follow the system")}</option><option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option></select></label>
+        <label>{t("New versions of GeekTerm")}<select value={prefs.updates} onChange={(e) => void save({ updates: e.target.value as Preferences["updates"] })}>{prefs.updates === "ask" && <option value="ask">{t("Not chosen: only when I ask")}</option>}<option value="tell">{t("Look once a day and tell me")}</option><option value="fetch">{t("Fetch them too, and ask before restarting")}</option><option value="off">{t("Only when I ask")}</option></select></label></div>
+      <label className="agree"><input type="checkbox" checked={prefs.screenReader} onChange={(e) => void save({ screenReader: e.target.checked })} /><span>{t("I use a screen reader")}<small>{t("Lets it read the terminals. Can be changed under Settings, Terminal.")}</small></span></label>
       <h2>{t("Where do you want to begin?")}</h2>
       <div className="begin">
         <button type="button" onClick={() => void end("import")}><b>{t("Import sessions…")}</b><small>{t("From another program or a file.")}</small></button>

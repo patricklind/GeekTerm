@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, type CLIAnalysisEvent, type CLIAnalysisFinding } from "./api";
 import { diagnose, groupFindings, plain, MAX_DIAGNOSTIC_CHARS, type FindingGroup } from "./diagnostics";
 import { rankFaults, type RankedFault } from "./playbook";
-import { locale, t } from "./i18n";
+import { language, locale, t } from "./i18n";
 import { showHidden } from "./logic";
 import { CopyButton } from "./ui";
 
@@ -91,7 +91,7 @@ export function DiagnosePanel({ term, title, deviceKind, read }: { term: string;
     {result && <div className="result" ref={top} tabIndex={-1} role="group" aria-labelledby="diagnosis">
       <h3 id="diagnosis">{bad === 0 ? t("No known fault was found") : bad === 1 ? t("1 thing to look at") : t("{n} things to look at", { n: bad })}</h3>
       <p className="note">{t("{from}, {n} lines, at {time}", { from: result.from, n: result.lines, time: new Date(result.at).toLocaleTimeString(locale(), { timeStyle: "short" }) })} <button type="button" className="link" onClick={() => { kept = null; setResult(null); first.current?.focus(); }}>{t("Clear")}</button></p>
-      {result.messages.length > 0 && locale().startsWith("da") && <p className="note">{t("The explanations of log messages are in English.")}</p>}
+      {result.messages.length > 0 && language() !== "en" && <p className="note">{t("The explanations of log messages are in English.")}</p>}
       <ul className="findings" aria-label={t("Findings")}>{result.groups.map((g) => <Group key={`${g.severity}${g.title}${g.next}`} group={g} />)}{result.messages.map((m) => <Known key={m.id} item={m} />)}</ul>
     </div>}
     <details className="part" open={!title || undefined}><summary>{t("Check other text")}</summary>
