@@ -38,7 +38,7 @@ export function TemplatesDialog({ use, onClose }: { use: (x: Template) => void; 
       {list?.length === 0 && <p className="note">{t("No templates yet.")}</p>}
       <ul className="list">{list?.map((x) => <li key={x.id}><span><b>{x.name}</b><small>{[x.session.protocol.toUpperCase(), x.session.settings.username, x.session.tags.join(", ")].filter(Boolean).join(" · ")}</small></span>
         <button type="button" aria-label={`${t("New session…")}: ${x.name}`} onClick={() => use(x)}>{t("New session…")}</button><button type="button" aria-label={`${t("Rename…")}: ${x.name}`} onClick={() => setEdit(x)}>{t("Rename…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(x)}>{t("Delete")}</button></li>)}</ul>
-      <p className="note">{t("Right-click a session and choose Save as template. Then choose the template when you make a new session. Save one with the same name to change it.")}</p>
+      <p className="note">{t("Point at a session, press the button with three dots and choose Save as template. Then choose the template when you make a new session. Save one with the same name to change it.")}</p>
     </Modal>
   );
 }

@@ -10,6 +10,8 @@ import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./u
 type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "scp" } | null;
 // Files to send, of which some are on the server already.
 type Offer = { pick: string; names: string[]; dir: string };
+// A press of a key on a button has no place of its own, so a menu goes below the button.
+const under = (b: Element) => { const r = b.getBoundingClientRect(); return { clientX: r.left, clientY: r.bottom }; };
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
 // Where each terminal's panel was, for when it is shown again.
 const places = new Map<string, string>();
@@ -109,9 +111,11 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     if (!picked.has(e.name)) select(i, "one");
     setMenu({ x: ev.clientX, y: ev.clientY, items: [
       ...(e.dir && all.length === 1 ? [{ label: t("Open"), run: () => open(e) }] : []), { label: t("Download…"), run: () => get(all) }, null,
-      { label: t("Rename…"), off: all.length > 1, run: () => setAsk({ k: "rename", dir, e }) }, { label: t("Permissions…"), off: all.length > 1 || e.link, run: () => setAsk({ k: "chmod", dir, e }) }, null,
+      { label: t("Rename…"), key: "F2", off: all.length > 1, run: () => setAsk({ k: "rename", dir, e }) }, { label: t("Permissions…"), off: all.length > 1 || e.link, run: () => setAsk({ k: "chmod", dir, e }) }, null,
       { label: t("Delete…"), danger: true, run: () => setAsk({ k: "delete", dir, names: all }) }] });
   };
+  // From a button, for those who do not know the right-click or have no such button. It is about all that is chosen.
+  const moreMenu = (b: Element) => { const i = cur && picked.has(cur.name) ? at : shown.findIndex((e) => picked.has(e.name)); if (i >= 0) rowMenu(under(b), i); };
   const first = offers[0], answered = () => setOffers((all) => all.filter((x) => x !== first));
   const closeMenu = useCallback(() => setMenu(null), []);
   const running = jobs.some((x) => !ended(x));
@@ -131,9 +135,10 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button type="button" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void go(dir)}><Icon name="refresh" /></button>
       </form>
       <div className="acts">
-        <button disabled={!dir} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
+        <button disabled={!dir} aria-haspopup="menu" onClick={(e) => setMenu({ x: under(e.currentTarget).clientX, y: under(e.currentTarget).clientY, items: [{ label: t("Files…"), run: () => choose(false) }, { label: t("Folder…"), run: () => choose(true) }] })}>{t("Upload")}</button>
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
         <button disabled={!dir} onClick={() => setAsk({ k: "mkdir", dir })}>{t("New folder")}</button>
+        <button disabled={!names.length} aria-haspopup="menu" title={t("Rename, permissions and delete, for what is selected")} onClick={(e) => moreMenu(e.currentTarget)}>{t("More…")}</button>
         <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>

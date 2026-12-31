@@ -1,6 +1,12 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
   "Terminal settings": "Terminalindstillinger",
+  // ---- use/access
+  "More…": "Mere…", "Menu for {name}": "Menu til {name}", "Rename, permissions and delete, for what is selected": "Omdøb, rettigheder og slet, for det valgte",
+  "Point at a session, press the button with three dots and choose Save as template. Then choose the template when you make a new session. Save one with the same name to change it.": "Peg på en session, tryk på knappen med tre prikker, og vælg Gem som skabelon. Vælg derefter skabelonen, når du laver en ny session. Gem en med samme navn for at ændre den.",
+  "I use a screen reader": "Jeg bruger en skærmlæser", "Lets it read the terminals. Can be changed under Settings, Terminal.": "Så kan den læse terminalerne. Kan ændres under Indstillinger, Terminal.",
+  "Turn support for screen readers on or off": "Slå hjælp til skærmlæsere til eller fra", "Screen readers can now read the terminals": "Skærmlæsere kan nu læse terminalerne", "Support for screen readers is off": "Hjælp til skærmlæsere er slået fra",
+  "Type in the terminal": "Skriv i terminalen", "Too much output to read aloud. Go to the lines to read them.": "For meget tekst til at læse op. Gå til linjerne for at læse dem.",
   "The key was not chosen for this session: {error}": "Nøglen blev ikke valgt for denne session: {error}",
   "the key may have been added, but this could not be checked; try again": "nøglen kan være lagt på, men det kunne ikke kontrolleres; prøv igen",
   "the selected session does not match this terminal": "den valgte session passer ikke til denne terminal",
@@ -1203,7 +1209,6 @@ const da: Record<string, string> = {
   "Rename template": "Omdøb skabelon",
   "No templates yet.": "Ingen skabeloner endnu.",
   "New session…": "Ny session…",
-  "Right-click a session and choose Save as template. Then choose the template when you make a new session. Save one with the same name to change it.": "Højreklik på en session, og vælg Gem som skabelon. Vælg derefter skabelonen, når du laver en ny session. Gem en med samme navn for at ændre den.",
   "PuTTY has no saved sessions for you on this computer": "PuTTY har ingen gemte sessioner for dig på denne computer",
   "the folder is gone; choose another one": "Mappen findes ikke længere. Vælg en anden.",
   "a template needs a name of at most 128 characters": "En skabelon skal have et navn på højst 128 tegn",
