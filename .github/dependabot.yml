@@ -1,19 +1,24 @@
 version: 2
 # One pull request a week for each kind, instead of one for each library. What
-# fixes a vulnerability comes by itself at once.
+# fixes a vulnerability comes by itself at once. Other new versions wait a week,
+# so that a hijacked one is likely to be found before it gets here.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { npm: { patterns: ["*"] } }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups: { actions: { patterns: ["*"] } }
   - package-ecosystem: docker
     directory: /test/lab
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

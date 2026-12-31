@@ -4,6 +4,7 @@ package connection
 
 import (
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,11 @@ func TestSerialLine(t *testing.T) {
 }
 
 func TestClosingSerialStopsAPaste(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		// Emptying a pseudo-terminal does not wake the one that writes to it
+		// there. A real line has not been tried on Linux; see KNOWN-ISSUES.md.
+		t.Skip("needs a real serial line on Linux")
+	}
 	far, near, err := pty.Open()
 	if err != nil {
 		t.Skip(err)

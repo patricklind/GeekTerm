@@ -1,0 +1,5 @@
+# Looked at one by one. The first is the public half of the key for updates, and
+# the others are names of keys on the keyboard.
+59c019dcf4d043098c76daa8c51145dfc47d4f9c:internal/update/key.go:generic-api-key:6
+23ad5ad167c35003415de6a50df6fdb8cc7c38c0:internal/app/desk_test.go:generic-api-key:49
+23ad5ad167c35003415de6a50df6fdb8cc7c38c0:internal/app/desk_test.go:generic-api-key:56
