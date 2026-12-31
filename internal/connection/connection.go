@@ -20,6 +20,9 @@ type Conn interface {
 // Lost is what Wait reports when the network, not the remote side, ended it.
 const Lost = "connection lost"
 
+// LoggedOut is what Wait reports when a shell ended without an error.
+const LoggedOut = "you logged out"
+
 // early marks a failure from before anything was used to log in.
 type early struct{ error }
 
@@ -49,6 +52,8 @@ type Question struct {
 type Field struct {
 	Label string `json:"label"`
 	Echo  bool   `json:"echo"`
+	// Required is set when the answer cannot be empty. A password can.
+	Required bool `json:"required,omitempty"`
 }
 
 type Answer struct {

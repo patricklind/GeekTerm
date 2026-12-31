@@ -76,8 +76,7 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 		}
 		return nil, ctx.Err()
 	}
-	var why reason // names the address itself
-	if errors.As(err, &why) {
+	if explained(err) { // names the address itself
 		return nil, err
 	}
 	if err != nil {
@@ -219,6 +218,9 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 				err = early{err}
 			}
 		}
+		if explained(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("proxy %s: %w", u.Host, err)
 	}
 }
@@ -226,7 +228,7 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 func (d *Dialer) throughProxy(ctx context.Context, u *url.URL, t *Target, login func() (string, string, error), user, pass string, auth bool) (_ net.Conn, err error) {
 	nc, err := (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
 	if err != nil {
-		return nil, early{err}
+		return nil, early{explain("the proxy at "+u.Host, err)}
 	}
 	raw := nc
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
