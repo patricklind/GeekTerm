@@ -46,7 +46,8 @@
 - A tab is moved to another window as a tab of its own. Place it beside another terminal afterwards.
 - A window dragged out near the bottom of the screen is moved up by macOS, so that it fits.
 - Dragging to snap in place has been tried in WebKit and Chromium on macOS, not on Windows or macOS 13.
-- If a file on this computer becomes shorter or changes while it is uploaded over SFTP, the upload fails and must be started again. Where the file on the server has to be written directly, that file is then incomplete. SCP notices only a file that becomes shorter.
+- If a file on this computer becomes shorter or changes while it is uploaded over SFTP, the upload fails and must be started again. Where the file on the server has to be written directly, that file is then incomplete. A change is not noticed if the file keeps its size and time, as can happen when a program writes through a memory map or sets the time back. SCP notices only a file that becomes shorter.
+- When an SFTP upload goes on after a lost connection, the part that is on the server already is compared with the file here in 32 samples, not in full. Compare a checksum after moving firmware.
 - The file panel shows at most 5,000 entries of a folder, and says so above the list. It has no dragging out to the desktop.
 - SCP moves up to 50 files at a time, whose names you must know: it cannot list a folder or move one. It replaces files on the server without a question, because it cannot tell whether there is one. The dialog says so. It has not been tried on a real switch.
 - Files through the terminal have been tried with `sz`, `rz`, C-Kermit and G-Kermit in containers, but not with equipment or a serial line.

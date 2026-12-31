@@ -4,6 +4,7 @@
 
 ### Fixes
 - Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.
+- Files: an upload goes to the folder that was shown when Upload was chosen, and one that waits for a silent server can be cancelled.
 - SFTP: an upload of a file that becomes shorter or changes while it is sent is reported as failed, and no longer replaces the file on the server.
 - SFTP: a download goes on with the other files when one is shorter than the server said, and names those that failed.
 - GeekTerm quits in a few seconds when the network has gone silent and the file panel was used, and a partial download is kept if the connection is lost just as it goes on.
