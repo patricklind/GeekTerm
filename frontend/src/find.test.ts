@@ -1,0 +1,96 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { findIn, PatternSearch } from "./find";
+import { countHits } from "./logic";
+
+// A real terminal that is not drawn, and a worker that answers when it is told to.
+vi.stubGlobal("window", globalThis);
+vi.stubGlobal("self", globalThis);
+vi.stubGlobal("document", { createElement: () => ({ style: {}, getContext: () => null }), documentElement: { style: {} }, addEventListener() {} });
+const { Terminal } = await import("@xterm/xterm");
+let stuck = false, ended = 0, asked = 0;
+vi.stubGlobal("Worker", class {
+  onmessage: ((e: unknown) => void) | null = null;
+  private over = false;
+  postMessage(m: { lines: string[]; pattern: string }) { asked++; if (!stuck) queueMicrotask(() => { if (!this.over) this.onmessage?.({ data: findIn(m.lines, m.pattern) }); }); }
+  terminate() { this.over = true; ended++; }
+});
+afterEach(() => { stuck = false; ended = asked = 0; vi.useRealTimers(); });
+
+const screen = async (text: string, cols = 20) => {
+  const x = new Terminal({ cols, rows: 5, scrollback: 5000, allowProposedApi: true });
+  const write = (s: string) => new Promise<void>((done) => x.write(s, done));
+  await write(text.replaceAll("\n", "\r\n"));
+  // Selecting needs a terminal that is drawn, so it is kept here instead.
+  let mark: { from: number; to: number } | null = null;
+  const spot = (n: number) => ({ x: n % cols, y: Math.floor(n / cols) });
+  Object.assign(x, {
+    select: (c: number, r: number, n: number) => { mark = { from: r * cols + c, to: r * cols + c + n }; },
+    clearSelection: () => { mark = null; }, hasSelection: () => !!mark,
+    getSelectionPosition: () => mark ? { start: spot(mark.from), end: spot(mark.to) } : undefined,
+    getSelection: () => { let out = ""; for (let i = mark?.from ?? 0; i < (mark?.to ?? 0); i++) { const c = x.buffer.active.getLine(spot(i).y)!.getCell(spot(i).x)!; if (c.getWidth()) out += c.getChars() || " "; } return out; },
+  });
+  return { x, write, search: new PatternSearch(x, (c, r, n) => x.select(c, r, n)) };
+};
+
+test("goes through what a pattern finds in both directions, and around", async () => {
+  const { x, search } = await screen("port1 up\nport22 down\nport3 up");
+  const step = async (back: boolean, pattern = "port\\d+") => { const r = await search.find(pattern, back); return [x.getSelection(), r?.hits?.at, r?.hits?.n]; };
+  expect(await step(true)).toEqual(["port3", 3, 3]);
+  expect(await step(true)).toEqual(["port22", 2, 3]);
+  expect(await step(true)).toEqual(["port1", 1, 3]);
+  expect(await step(true)).toEqual(["port3", 3, 3]);
+  expect(await step(false)).toEqual(["port1", 1, 3]);
+  expect(await step(false)).toEqual(["port22", 2, 3]);
+  // More is typed: what is marked grows.
+  expect(await step(true, "port\\d+ d")).toEqual(["port22 d", 1, 1]);
+  expect(await search.find("nothing", true)).toEqual({ ok: false, slow: false, hits: null });
+  expect(x.hasSelection()).toBe(false);
+});
+
+test("several on one line, a line over several rows, and wide characters", async () => {
+  const { x, search } = await screen(`a1 a2 a3\n${"x".repeat(18)}b12345\n日本 c7 日`);
+  const all = async (pattern: string, n: number) => { const out: string[] = []; for (let i = 0; i < n; i++) { await search.find(pattern, false); out.push(x.getSelection()); } return out; };
+  expect(await all("a\\d", 4)).toEqual(["a1", "a2", "a3", "a1"]);
+  expect(await all("b\\d+", 1)).toEqual(["b12345"]);
+  expect(await all("c\\d", 1)).toEqual(["c7"]);
+  expect(await all("本", 1)).toEqual(["本"]);
+});
+
+test("finds the right place when there is much, and while output comes", async () => {
+  const { x, write, search } = await screen(Array.from({ length: 4000 }, (_, i) => `line ${i}`).join("\n"));
+  const r = search.find("line 17$", false);
+  await write("\r\nmore");
+  expect((await r)?.ok).toBe(true);
+  expect(x.getSelection()).toBe("line 17");
+  expect((await search.find("line \\d+", true))?.hits).toMatchObject({ n: 1000, more: true });
+});
+
+test("a pattern that takes too long is stopped and the window goes on", async () => {
+  const { search } = await screen("a".repeat(60));
+  stuck = true;
+  vi.useFakeTimers();
+  const r = search.find("(a+)+$x", true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await r).toEqual({ ok: false, slow: true, hits: null });
+  expect(ended).toBe(1);
+});
+
+test("a new search takes the place of the one that runs, and a held key does not", async () => {
+  const { x, search } = await screen("one two");
+  stuck = true;
+  const slow = search.find("(o+)+$x", true);
+  expect(await search.find("(o+)+$x", true)).toBeNull();
+  expect([asked, ended]).toEqual([1, 0]);
+  stuck = false;
+  const quick = search.find("tw.", true);
+  expect(await slow).toBeNull();
+  expect((await quick)?.ok).toBe(true);
+  expect(x.getSelection()).toBe("two");
+  expect(ended).toBe(1);
+});
+
+test("nothing is counted without end", () => {
+  expect(findIn(["aaaa", "b", ""], "a*", 2)).toEqual([[[0, 4]], [], []]);
+  expect(findIn(["aaaa"], "a", 2)[0]).toHaveLength(2);
+  expect(countHits([{ row: 0, text: "aaaa" }], 10, /a/g, undefined, 2).more).toBe(true);
+});

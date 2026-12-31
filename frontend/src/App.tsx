@@ -1129,17 +1129,18 @@ function FindBar({ term, again, onClose }: { term: Term; again: number; onClose:
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.select(), [again]);
   const [q, setQ] = useState(""), [regex, setRegex] = useState(false), [bad, setBad] = useState(false), [hits, setHits] = useState<Hits | null>(null);
+  const [slow, setSlow] = useState(false);
+  const show = (ok: boolean, found: Hits | null, late = false) => { setBad(!ok); setHits(found); setSlow(late); };
   const go = (back: boolean, text = q, re = regex) => {
-    if (re) { try { new RegExp(text); } catch { setHits(null); return setBad(true); } }
-    const ok = term.find(text, back, re);
-    setBad(!!text && !ok);
-    setHits(ok ? term.hits(text, re) : null);
+    if (!re || !text) { const ok = term.find(text, back); return show(!text || ok, ok ? term.hits(text) : null); }
+    try { new RegExp(text); } catch { term.patterns.stop(); return show(false, null); }
+    void term.patterns.find(text, back).then((r) => { if (r) show(r.ok, r.hits, r.slow); });
   };
-  useEffect(() => () => term.search.clearDecorations(), [term]);
+  useEffect(() => () => { term.patterns.dispose(); term.search.clearDecorations(); }, [term]);
   return (
     <div className="find" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && e.target === input.current) go(!e.shiftKey); }}>
       <input ref={input} value={q} className={bad ? "bad" : ""} aria-invalid={bad} aria-label={t("Find")} placeholder={t("Find")} spellCheck={false} onChange={(e) => { setQ(e.target.value); go(true, e.target.value); }} />
-      <small role="status" className={bad ? "error" : ""}>{bad ? t("No matches") : hits?.n ? t("{i} of {n}", { i: hits.at || "–", n: `${hits.n}${hits.more ? "+" : ""}` }) : ""}</small>
+      <small role="status" className={bad ? "error" : ""}>{slow ? t("The pattern is too slow") : bad ? t("No matches") : hits?.n ? t("{i} of {n}", { i: hits.at || "–", n: `${hits.n}${hits.more ? "+" : ""}` }) : ""}</small>
       <button aria-pressed={regex} title={t("Regular expression")} aria-label={t("Regular expression")} onClick={() => { setRegex(!regex); go(true, q, !regex); }}>.*</button>
       <button onClick={() => go(true)}>{t("Previous")}</button><button onClick={() => go(false)}>{t("Next")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>

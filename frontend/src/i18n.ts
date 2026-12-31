@@ -1343,6 +1343,7 @@ const da: Record<string, string> = {
   "Check the device log and the cause of the err-disable.": "Kontrollér udstyrsloggen og årsagen til err-disable.",
   "Interface is down": "Interfacet er nede",
   "{key} goes to the buttons under the terminal": "{key} går til knapperne under terminalen",
+  "The pattern is too slow": "Mønstret er for langsomt",
   "The log says that an interface went down": "Loggen siger, at et interface gik ned",
   "The log says that an interface was error-disabled": "Loggen siger, at et interface blev lukket på grund af en fejl",
   "Check whether it came up again, and then the peer, cable or optic, and the interface configuration.": "Se, om det kom op igen, og kontrollér derefter den anden ende, kablet eller optikken og interfacets opsætning.",
