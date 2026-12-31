@@ -128,7 +128,7 @@ var checkpointEvery = 15 * time.Second
 const checkpointItems = 5000
 
 func (x item) kept() ResumeItem {
-	return ResumeItem{From: x.from, To: x.to, Size: x.size, ModTime: x.time, Dir: x.dir, Held: x.held}
+	return ResumeItem{From: x.from, To: x.to, Size: x.size, ModTime: x.time, Dir: x.dir, Held: x.held, Short: x.short}
 }
 
 // note keeps what a checkpoint needs to know of the files, as only the

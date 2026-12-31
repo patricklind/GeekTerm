@@ -60,7 +60,8 @@ type ResumeItem struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 	Dir     bool      `json:"dir"`
-	Held    bool      `json:"held,omitempty"` // something empty holds its local name
+	Held    bool      `json:"held,omitempty"`  // something empty holds its local name
+	Short   bool      `json:"short,omitempty"` // it ended too early, and is not here
 }
 
 const resumeRecordVersion = 1
@@ -449,6 +450,7 @@ type item struct {
 	dir      bool
 	time     time.Time
 	held     bool // the name was taken on this computer, by something empty
+	short    bool // it ended too early, and is not here; its size is then 0
 }
 
 // Download copies to a folder on this computer. Nothing there is replaced; a
@@ -501,8 +503,20 @@ func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
 			}
 			continue
 		}
+		var before int64
 		if err == nil {
+			m.mu.Lock()
+			before = j.t.Done - r.got
+			m.mu.Unlock()
 			err = m.get(j, c, root, x)
+		}
+		if errors.Is(err, errShort) && j.ctx.Err() == nil && len(r.list) > 1 {
+			// It says nothing of the others. In the count it is left out.
+			size := x.size
+			x.size, x.short = 0, true
+			m.update(j, false, func(t *Transfer) { t.Total -= size; t.Done = before })
+			m.note(j)
+			continue
 		}
 		if err != nil {
 			// The names stay taken as long as it can go on: see forget.
@@ -510,7 +524,26 @@ func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
 		}
 		m.update(j, false, func(t *Transfer) { t.Files++ })
 	}
-	return nil
+	return tooShort(r.list)
+}
+
+// tooShort tells which files ended too early. It is nil when none did.
+func tooShort(list []item) error {
+	var all []string
+	for _, x := range list {
+		if x.short {
+			all = append(all, x.from)
+		}
+	}
+	const most = 10
+	more := ""
+	if n := len(all) - most; n > 0 {
+		all, more = all[:most], fmt.Sprintf(" + %d", n)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the rest was fetched, but these files ended before the size that the server gave: %s%s", strings.Join(all, ", "), more)
 }
 
 // list finds what to fetch, and takes the names on this computer.
@@ -681,7 +714,8 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	}
 	x.held = false
 	m.note(j)
-	_, err = m.copy(j, func(w *meter) (int64, error) { return pull(w, src.f, r.got, src.i.Size()) }, &meter{m: m, j: j, w: &tail{f: dst, at: r.got, left: more}, sum: sum, at: at, index: r.at})
+	from := r.got // one that is given up may look at it late
+	_, err = m.copy(j, func(w *meter) (int64, error) { return pull(w, src.f, from, src.i.Size()) }, &meter{m: m, j: j, w: &tail{f: dst, at: from, left: more}, sum: sum, at: at, index: r.at})
 	if err2 := dst.Close(); err == nil {
 		err = here(err2)
 	}

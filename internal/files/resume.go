@@ -64,7 +64,7 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		if check(source.From) != nil || !localRelative(source.To) || source.Size < 0 {
 			return nil, false
 		}
-		items[at] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir}
+		items[at] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir, short: source.Short}
 	}
 	current := items[record.At]
 	if current.dir || record.Got > current.size {

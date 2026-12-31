@@ -644,7 +644,7 @@ const da: Record<string, string> = {
   "the file or folder does not exist": "Filen eller mappen findes ikke",
   "the server refuses access": "Serveren nægter adgang",
   "the name is in use": "Navnet er i brug",
-  "the connection was lost": "Forbindelsen gik tabt", "the file ended before the size that the server gave; it may have been changed meanwhile": "Filen sluttede før den størrelse, serveren oplyste; den kan være ændret undervejs",
+  "the connection was lost": "Forbindelsen gik tabt", "the file ended before the size that the server gave; it may have been changed meanwhile": "Filen sluttede før den størrelse, serveren oplyste; den kan være ændret undervejs", "the rest was fetched, but these files ended before the size that the server gave: {0}": "Resten blev hentet, men disse filer sluttede før den størrelse, serveren oplyste: {0}",
   "the path is not valid": "Stien er ikke gyldig",
   "the name is not valid": "Navnet er ikke gyldigt",
   "the permissions must be three digits from 0 to 7": "Rettigheder skal være tre cifre fra 0 til 7",
