@@ -324,3 +324,96 @@ func TestPasswordOnlyForBasicProxies(t *testing.T) {
 		near.Close()
 	}
 }
+
+// What the user asked to have remembered opens the proxy the next time, but
+// only that proxy, and not after its password has changed.
+func TestProxyLoginIsRemembered(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		for _, profile := range []*credentials.Profile{nil, {Username: "bob"}} {
+			d, u, tg, _ := proxied(t, kind, "bob")
+			d.Memory = &credentials.Memory{}
+			tg.ProxyProfile = profile
+			password, remember := "s3cret", false
+			u.reply = func(q Question) Answer {
+				switch {
+				case strings.HasPrefix(q.Kind, "hostkey"):
+					return Answer{OK: true}
+				case q.Fields[0].Echo:
+					return Answer{OK: true, Values: []string{"bob"}}
+				case !q.Remember:
+					t.Error(kind, "no offer to remember")
+				}
+				return Answer{OK: true, Values: []string{password}, Remember: remember}
+			}
+			// login connects and returns how many questions about a login there were.
+			login := func(tg Target, works bool) (n int) {
+				t.Helper()
+				u.asked = nil
+				c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+				if err == nil {
+					c.Close()
+				}
+				if (err == nil) != works {
+					t.Fatal(kind, err)
+				}
+				for _, q := range u.asked {
+					if q.Kind == "auth" {
+						n++
+					}
+				}
+				return n
+			}
+			all := 2 // user name and password
+			if profile != nil {
+				all = 1
+			}
+			if n := login(tg, true); n != all {
+				t.Error(kind, n)
+			}
+			if n := login(tg, true); n != all {
+				t.Error(kind, "remembered without being told to", n)
+			}
+			remember, password = true, "wrong"
+			login(tg, false)
+			password = "s3cret"
+			if n := login(tg, true); n != all {
+				t.Error(kind, "a password that did not work was remembered", n)
+			}
+			if n := login(tg, true); n != 0 {
+				t.Error(kind, "asked again", n)
+			}
+			// Another proxy, and another kind at the same address, get nothing.
+			_, _, other, _ := proxied(t, kind, "bob")
+			for _, p := range []string{other.Proxy, "https" + strings.TrimPrefix(tg.Proxy, kind)} {
+				for _, at := range []string{p, tg.Proxy} {
+					u, _ := ParseProxy(at)
+					_, ok := d.Memory.Get("password\x00bob\x00" + u.Scheme + "://" + u.Host)
+					if ok != (at == tg.Proxy) {
+						t.Error(kind, at, ok)
+					}
+				}
+			}
+			other.Host, other.ProxyProfile = "other.invalid", profile
+			remember = false
+			if n := login(other, true); n != all {
+				t.Error(kind, "another proxy got the login", n)
+			}
+			// The password has been changed: one question, with the reason.
+			d.Memory.Put("password\x00bob\x00"+tg.Proxy, "old")
+			if n := login(tg, true); n != 1 {
+				t.Error(kind, n)
+			}
+			for _, q := range u.asked {
+				if q.Kind == "auth" && q.Text != "The password was rejected." {
+					t.Error(kind, q.Text)
+				}
+			}
+			if n := login(tg, true); n != all {
+				t.Error(kind, "the old password was kept", n)
+			}
+			if said := strings.Join(u.notices, "\n"); strings.Contains(said, "s3cret") || strings.Contains(said, "SSH keys") {
+				t.Error(kind, said)
+			}
+		}
+	}
+}

@@ -91,7 +91,10 @@ type proxyLogin struct {
 	user, pass string
 }
 
-var errProxyLogin = errors.New("the proxy asks for a login")
+var (
+	errProxyLogin   = errors.New("the proxy asks for a login")
+	errProxyRefused = errors.New("the proxy rejected the login")
+)
 
 // proxy asks a proxy for a connection to t. The proxy looks up the name, so
 // the local name server never sees it.
@@ -111,16 +114,25 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 
 	port, _ := strconv.Atoi(u.Port())
 	pt := &Target{Host: u.Hostname(), Port: port, Profile: t.ProxyProfile}
+	// What is remembered is for this proxy only, also not for another kind at
+	// the same address, which may not encrypt it.
+	a := &auth{d: d, ctx: ctx, t: pt, w: w, place: u.Scheme + "://" + u.Host, told: true}
+	// Without a name in a profile it is asked for too, and remembered with it.
+	askUser := u.Scheme != "socks4" && (t.ProxyProfile == nil || t.ProxyProfile.Username+t.ProxyProfile.UsernameRef+t.ProxyProfile.PasswordRef == "")
+	who := "user\x00" + a.place
 	loggedIn := false
 	login := func() (string, string, error) {
 		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
 			return l.user, l.pass, nil
 		}
-		a := &auth{d: d, ctx: ctx, t: pt, w: w}
-		user, err := d.username(ctx, pt, w)
-		if err != nil {
-			return "", "", err
+		var err error
+		if name, ok := d.Memory.Get(who); ok && askUser && a.user == "" {
+			a.user = name
+		} else if a.user == "" { // or else only the password was wrong
+			if a.user, err = d.username(ctx, pt, w); err != nil {
+				return "", "", err
+			}
 		}
 		pass := ""
 		if u.Scheme != "socks4" { // it has no password
@@ -132,17 +144,34 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 			d.UI.Notice("The login to the proxy is not encrypted")
 		}
 		if t.proxyLogin != nil {
-			*t.proxyLogin = proxyLogin{known: true, user: user, pass: pass}
+			*t.proxyLogin = proxyLogin{known: true, user: a.user, pass: pass}
 		}
-		return user, pass, nil
+		return a.user, pass, nil
 	}
-	user, pass := "", ""
-	for try := 0; ; try++ {
-		nc, err := d.throughProxy(ctx, u, t, login, user, pass, try > 0)
+	user, pass, auth := "", "", false
+	for {
+		nc, err := d.throughProxy(ctx, u, t, login, user, pass, auth)
 		if err == nil {
+			if a.typed != "" && askUser {
+				d.Memory.Put(who, a.user)
+			}
+			a.keep()
 			return nc, nil
 		}
-		if errors.Is(err, errProxyLogin) && try == 0 {
+		// A password that was remembered may have been changed since.
+		old := errors.Is(err, errProxyRefused) && a.tried != ""
+		if old {
+			a.refused()
+			d.Memory.Drop(who, a.user)
+			if t.proxyLogin != nil {
+				*t.proxyLogin = proxyLogin{}
+			}
+		}
+		if old && !auth { // SOCKS asks for the login on the way
+			continue
+		}
+		if old || errors.Is(err, errProxyLogin) && !auth {
+			auth = true
 			// A proxy usually hangs up after refusing, so start again.
 			if user, pass, err = login(); err == nil {
 				continue
@@ -241,7 +270,7 @@ func viaSOCKS5(c io.ReadWriter, host string, port int, login func() (string, str
 			return err
 		}
 		if b[1] != 0 {
-			return errors.New("the proxy rejected the login")
+			return errProxyRefused
 		}
 	default:
 		return errors.New("the proxy wants a kind of login that is not supported")
@@ -358,7 +387,7 @@ func viaHTTP(c io.ReadWriter, addr, auth string) error {
 	case r.StatusCode/100 == 2:
 		return nil
 	case r.StatusCode == http.StatusProxyAuthRequired && auth != "":
-		return errors.New("the proxy rejected the login")
+		return errProxyRefused
 	case r.StatusCode == http.StatusProxyAuthRequired:
 		for _, v := range r.Header.Values("Proxy-Authenticate") {
 			if basicAuth.MatchString(quoted.ReplaceAllString(v, "")) {

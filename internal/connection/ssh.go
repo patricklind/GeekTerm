@@ -568,6 +568,7 @@ type auth struct {
 	w         *watchdog
 	err       error // first provider failure, more useful than "unable to authenticate"
 	user      string
+	place     string // of a proxy, which has a memory of its own
 	typed     string // to be remembered if it works
 	tried     string // remembered, and sent
 	pwUsed    bool
@@ -639,7 +640,13 @@ func (a *auth) secret(ref string) (string, error) {
 	return s.Reveal(), nil
 }
 
-func (a *auth) memoryKey() string { return "password\x00" + a.user + "\x00" + a.t.addr() }
+func (a *auth) memoryKey() string {
+	where := a.t.addr()
+	if a.place != "" {
+		where = a.place
+	}
+	return "password\x00" + a.user + "\x00" + where
+}
 
 // remembered returns a password that the user typed earlier. It is used once.
 func (a *auth) remembered() (string, bool) {
