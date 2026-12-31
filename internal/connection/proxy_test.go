@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -415,6 +416,126 @@ func TestProxyLoginIsRemembered(t *testing.T) {
 				t.Error(kind, said)
 			}
 		}
+	}
+}
+
+// A login that was remembered is forgotten when the proxy does not take it, in
+// whatever way it says so, and kept when something else is wrong.
+func TestRememberedProxyLoginThatFails(t *testing.T) {
+	srv := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	for _, x := range []struct {
+		name, kind, bad string
+		forget          bool
+	}{
+		{"hangs up", "socks5", "hang up", true},
+		{"hangs up", "http", "hang up", true},
+		{"forbidden", "http", "HTTP/1.1 403 Forbidden\r\n\r\n", true},
+		{"the server is down", "socks5", "refused", false},
+		{"the server is down", "http", "HTTP/1.1 502 Bad Gateway\r\n\r\n", false},
+		{"no answer", "socks5", "silent", false},
+		{"no answer", "http", "silent", false},
+	} {
+		t.Run(x.kind+" "+x.name, func(t *testing.T) {
+			bad := atomic.Bool{}
+			want := "s3cret"
+			px := listen(t, func(c net.Conn) {
+				r := bufio.NewReader(c)
+				take := func(n int) []byte { b := make([]byte, n); io.ReadFull(r, b); return b }
+				pass, ok := "", "HTTP/1.1 200 OK\r\n\r\n"
+				if x.kind == "http" {
+					req, err := http.ReadRequest(r)
+					if err != nil {
+						return
+					}
+					var sent bool
+					if _, pass, sent = (&http.Request{Header: http.Header{"Authorization": req.Header["Proxy-Authorization"]}}).BasicAuth(); !sent {
+						io.WriteString(c, "HTTP/1.1 407 Login\r\nProxy-Authenticate: Basic\r\n\r\n")
+						return
+					}
+				} else {
+					take(int(take(2)[1]))
+					c.Write([]byte{5, 2})
+					take(int(take(2)[1]))
+					pass, ok = string(take(int(take(1)[0]))), "\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+				}
+				if bad.Load() && (!x.forget || pass != "new") {
+					switch {
+					case x.bad == "silent":
+						io.Copy(io.Discard, c)
+					case x.bad == "refused":
+						c.Write([]byte{1, 0})
+						take(4)
+						take(int(take(1)[0]) + 2)
+						c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
+					case x.kind == "http" && x.bad != "hang up":
+						io.WriteString(c, x.bad)
+					}
+					return
+				}
+				if x.kind == "socks5" {
+					c.Write([]byte{1, 0})
+					take(4)
+					take(int(take(1)[0]) + 2)
+				}
+				o, err := net.Dial("tcp", srv.Addr)
+				if err != nil {
+					return
+				}
+				io.WriteString(c, ok)
+				relay(c, o)
+			})
+			d, u := dialer(t, nil)
+			d.Memory = &credentials.Memory{}
+			u.reply = func(q Question) Answer {
+				switch {
+				case strings.HasPrefix(q.Kind, "hostkey"):
+					return Answer{OK: true}
+				case q.Fields[0].Echo:
+					return Answer{OK: true, Values: []string{"bob"}}
+				}
+				return Answer{OK: true, Values: []string{want}, Remember: true}
+			}
+			tg := Target{Host: "switch.invalid", Port: 22, Username: "admin", TimeoutSec: 1, Profile: &credentials.Profile{PasswordRef: "op://a/b/pw"},
+				Proxy: x.kind + "://" + net.JoinHostPort(px.Host, strconv.Itoa(px.Port))}
+			login := func() (questions int, err error) {
+				u.asked = nil
+				c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+				if err == nil {
+					c.Close()
+				}
+				return len(u.asked), err
+			}
+			if _, err := login(); err != nil {
+				t.Fatal(err)
+			}
+			bad.Store(true)
+			want = "new"
+			n, err := login()
+			if x.forget && (n != 1 || err != nil) {
+				t.Error("not asked once for the new password", n, err)
+			} else if !x.forget && (n != 0 || err == nil) {
+				t.Error("asked for a password that was right", n, err)
+			}
+			bad.Store(x.forget) // with the new password it works from now on
+			if n, err := login(); n != 0 || err != nil {
+				t.Error("nothing is remembered", n, err)
+			}
+			// The proxy cannot be reached at all.
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tg.Proxy = x.kind + "://" + l.Addr().String()
+			l.Close()
+			d.Memory.Put("password\x00bob\x00"+tg.Proxy, "kept", d.Memory.Generation())
+			d.Memory.Put("user\x00"+tg.Proxy, "bob", d.Memory.Generation())
+			if n, err := login(); n != 0 || err == nil {
+				t.Error(n, err)
+			}
+			if v, _ := d.Memory.Get("password\x00bob\x00" + tg.Proxy); v != "kept" {
+				t.Error("a proxy that is out of reach cost the password")
+			}
+		})
 	}
 }
 
