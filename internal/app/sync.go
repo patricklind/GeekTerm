@@ -29,7 +29,6 @@ const (
 	syncLook   = 30 * time.Second // how often the folder is looked at
 	syncWhole  = 10 * time.Minute // how often everything is, also without a reason
 	syncSoon   = 2 * time.Second  // after a change here
-	syncOwn    = "sync-own"       // what this computer had for itself when it began
 	syncMend   = 2 * time.Minute  // how long its file must be damaged before it is made anew
 )
 
@@ -346,20 +345,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	begins := s.conf.Join || len(known) == 0 && len(others) > 0
 	now := time.Now().UnixMilli()
-	own, err := readOwn(ctx, tx, s.conf.ID)
-	if err != nil {
-		return nil, w, nil, err
-	}
-	had := len(own)
-	if begins {
-		own = ownAtBegin(own, known, local, now)
-	}
 	todo := cloud.Merge(known, local, others, me, now, begins, joined)
-	if own = cloud.PutBack(known, todo, own, me, joined); begins || len(own) != had {
-		if err := writeSetting(ctx, tx, syncOwn, string(pack(ownList{s.conf.ID, own}))); err != nil {
-			return nil, w, nil, err
-		}
-	}
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -401,7 +387,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	// A client that predates terminal settings may have replaced a session or
 	// folder without those fields. Publish what was preserved here as a new
 	// record, so every other computer receives the same values,
-	// also when they were cleared. A login profile that is kept is sent again too.
+	// also when they were cleared.
 	for _, key := range w.preserved {
 		e, ok := known[key]
 		if !ok || local[key] == nil {
@@ -741,5 +727,5 @@ func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record,
 
 func clearKnown(ctx context.Context, c *Core) error {
 	_, err := c.DB.ExecContext(ctx, "DELETE FROM sync_records")
-	return errors.Join(err, c.DB.SetSetting(ctx, syncOwn, ""))
+	return err
 }

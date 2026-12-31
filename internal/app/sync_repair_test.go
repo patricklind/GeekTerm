@@ -100,66 +100,6 @@ func TestSyncMendsItsOwnFile(t *testing.T) {
 	}
 }
 
-// Commands, keys and notes that only b had stay when a newer list, made before
-// b joined, comes after it.
-func joinsEarly(t *testing.T, again bool) {
-	keyring.MockInit()
-	ctx, dir := context.Background(), t.TempDir()
-	a, b, c := newMachine(t), newMachine(t), newMachine(t)
-	cmds(a, "v1", "dropped")
-	must(0, a.sys.SaveScratchpad(ctx, "one"))
-	a.start(dir, false)
-	c.start(dir, true)
-	a.sync()
-	if again {
-		b.start(dir, true)
-		a.sync()
-		c.sync()
-		must(0, b.syn.Stop(ctx, false))
-		cmds(b, "v1", "dropped", "b")
-	} else {
-		cmds(b, "b")
-	}
-	time.Sleep(3 * time.Millisecond)
-	cmds(a, "v2")
-	must(0, a.sys.SaveScratchpad(ctx, "two"))
-	a.sync() // c is off since
-	must(0, b.sys.SaveScratchpad(ctx, "notes of b"))
-	at := fileOf(dir, a)
-	must(0, os.Rename(at, at+"-late"))
-	time.Sleep(3 * time.Millisecond)
-	b.start(dir, true)
-	b.sync()
-	b.sync()
-	must(0, os.Rename(at+"-late", at))
-	for range 3 {
-		b.sync()
-		a.sync()
-		c.sync()
-	}
-	for n, m := range map[string]*machine{"a": a, "b": b, "c": c} {
-		if names(m) != "v2,b," {
-			t.Error(n, names(m))
-		}
-		if p := must(m.sys.Scratchpad(ctx)); p != "two\n\nnotes of b" {
-			t.Errorf("%s %q", n, p)
-		}
-	}
-	// What is removed afterwards does not come back.
-	time.Sleep(3 * time.Millisecond)
-	cmds(a, "v2")
-	for range 2 {
-		a.sync()
-		b.sync()
-		c.sync()
-	}
-	if names(a) != "v2," || names(b) != "v2," || names(c) != "v2," {
-		t.Error("it came back", names(a), names(b), names(c))
-	}
-}
-func TestSyncJoinsEarlyKeepsItsOwn(t *testing.T)     { joinsEarly(t, false) }
-func TestSyncComesBackEarlyKeepsItsOwn(t *testing.T) { joinsEarly(t, true) }
-
 // a deletes a profile while b, which a does not know yet, has begun to use it.
 func TestSyncKeepsAProfileThatIsUsed(t *testing.T) {
 	keyring.MockInit()
