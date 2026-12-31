@@ -216,7 +216,8 @@ func TestAcceptedCertificateForAnotherName(t *testing.T) {
 	} {
 		h, seen := netbox(t, 1, "")
 		s := httptest.NewUnstartedServer(h)
-		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{x.cert}}
+		s.TLS = new(tls.Config) // the versions that Go allows by default
+		s.TLS.Certificates = []tls.Certificate{x.cert}
 		s.StartTLS()
 		_, err := Fetch(t.Context(), Source{URL: s.URL + "/nb", Pin: x.pin}, "secret")
 		var c *Certificate

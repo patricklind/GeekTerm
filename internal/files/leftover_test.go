@@ -121,8 +121,19 @@ func TestOnlyOurPartIsRemoved(t *testing.T) {
 			os.Chtimes(near, later, later)
 		},
 		"our file is gone": func(b *bench, far, near string) { os.Remove(near) },
-		"a folder":         func(b *bench, far, near string) { os.Remove(far); os.Mkdir(far, 0o755) },
-		"a link":           func(b *bench, far, near string) { os.Rename(far, far+"2"); os.Symlink(far+"2", far) },
+		"a folder": func(b *bench, far, near string) {
+			// Windows refuses while the server still has the file open.
+			var err error
+			for range 100 {
+				os.Remove(far)
+				if err = os.Mkdir(far, 0o755); err == nil {
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			t.Fatal(err)
+		},
+		"a link": func(b *bench, far, near string) { os.Rename(far, far+"2"); os.Symlink(far+"2", far) },
 	} {
 		b, _ := givenUp(t, false)
 		change(b, filepath.Join(b.far, "f"), filepath.Join(b.near, "f"))
