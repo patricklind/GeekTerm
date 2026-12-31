@@ -300,8 +300,8 @@ function Forwards({ list, set }: { list: string[]; set: (l: string[] | undefined
     <small>{t("Lets a program reach something through the server, such as a web page that only the server can see.")}</small>
     {list.length > 0 && <ol className="steps">{list.map((x, i) => {
       const f = hand.has(i) ? null : readForward(x), up = (p: Partial<Forward>) => at(i, writeForward({ ...f!, ...p }));
-      return <li key={i} style={{ gridTemplateColumns: "1fr 1.5fr 1fr" }}>
-        <label style={{ gridColumn: "1 / 3" }}>{t("What it does")}<select value={f?.kind ?? ""} onChange={(e) => kind(i, e.target.value, readForward(x))}><option value="L">{t("Opens something at the server from this computer")}</option><option value="R">{t("Opens something at this computer from the server")}</option><option value="D">{t("Sends a browser through the server (SOCKS)")}</option><option value="">{t("Written by hand")}</option></select></label>
+      return <li key={i} style={{ gridTemplateColumns: "1fr 1.3fr 90px" }}>
+        <label style={{ gridColumn: "1 / 3" }}>{t("What it does")}<select value={f?.kind ?? ""} onChange={(e) => kind(i, e.target.value, readForward(x))}><option value="L">{t("From this computer to the server's side")}</option><option value="R">{t("From the server to this computer's side")}</option><option value="D">{t("A browser through the server (SOCKS)")}</option><option value="">{t("Written by hand")}</option></select></label>
         <span style={{ justifySelf: "end" }}><button type="button" title={t("Remove")} aria-label={`${t("Remove")}: ${i + 1}`} onClick={() => drop(i)}><Icon name="close" /></button></span>
         {!f ? <label style={{ gridColumn: "1 / 4" }}>{t("Written by hand")}<input className="mono" required value={x} onChange={(e) => at(i, e.target.value)} spellCheck={false} autoCapitalize="off" /><small>{t("L port:host:port, R port:host:port or D port. An address before the first port is the one to listen on.")}</small></label>
           : <>{port(f.kind === "R" ? t("Port on the server") : t("Port on this computer"), f.port, (v) => up({ port: v }))}
