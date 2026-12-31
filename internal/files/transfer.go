@@ -65,7 +65,8 @@ type ResumeItem struct {
 }
 
 // Version 1 knows nothing of short files, and would end as if they had come.
-// So a list with one has version 2, which older programs leave alone.
+// So a list with one has version 2, which older programs do not offer, and
+// leave out when they save the lists again.
 const (
 	resumeRecordVersion = 1
 	resumeShortVersion  = 2
