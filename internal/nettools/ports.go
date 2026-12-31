@@ -69,17 +69,19 @@ func ParsePorts(text string) ([]int, error) {
 // CheckPorts connects to each port and hangs up at once. each is called from
 // one goroutine at a time.
 func CheckPorts(ctx context.Context, a netip.Addr, ports []int, each func(Port)) error {
-	for _, p := range ports {
+	all := make([]netip.AddrPort, len(ports))
+	for i, p := range ports {
 		if p < 1 || p > 65535 {
 			return errors.New(errPorts)
 		}
+		all[i] = netip.AddrPortFrom(a, uint16(p))
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	slots := make(chan struct{}, atOnce)
-	for _, p := range ports {
+	for i, p := range ports {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -90,7 +92,7 @@ func CheckPorts(ctx context.Context, a netip.Addr, ports []int, each func(Port))
 		wg.Go(func() {
 			defer func() { <-slots }()
 			from := time.Now()
-			n, err := (&net.Dialer{Timeout: portWait}).DialContext(ctx, "tcp", netip.AddrPortFrom(a, uint16(p)).String())
+			n, err := (&net.Dialer{Timeout: portWait}).DialContext(ctx, "tcp", all[i].String())
 			x := Port{Port: p, Name: names[p], State: "open", Ms: time.Since(from).Milliseconds()}
 			var late net.Error
 			switch {

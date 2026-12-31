@@ -25,6 +25,7 @@
 - The buttons for a file through the terminal can be reached with Cmd+F6 or Ctrl+F6.
 - Messages are passed to screen readers while a dialog is open, with the reason a connection was lost, and explanations below fields are read as descriptions.
 - A costly pattern in Find no longer makes the window wait.
+- Telnet: when the terminal shows what is typed, the answer of a quick server is no longer shown before the line it answers. A script that waited for a question for a password could then miss it and stop. Ctrl+C no longer holds up what is typed after it while the output is paused.
 
 ## 0.13.1
 

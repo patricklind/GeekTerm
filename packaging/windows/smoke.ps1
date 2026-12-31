@@ -15,7 +15,7 @@ try {
   if ($p.HasExited) { throw "GeekTerm ended with code $($p.ExitCode)" }
   if (-not (Test-Path (Join-Path $env:GEEKTERM_DATA_DIR 'geekterm.db'))) { throw 'no database was created' }
   if (-not (Test-Path (Join-Path $env:GEEKTERM_DATA_DIR 'WebView2'))) { throw 'the web view did not start' }
-  Write-Host 'The window opened and the program is running.'
+  Write-Output 'The window opened and the program is running.'
 } finally {
   Get-Content (Join-Path $env:GEEKTERM_DATA_DIR 'geekterm.log') -ErrorAction SilentlyContinue
   if (-not $p.HasExited) { $p.Kill($true) }
