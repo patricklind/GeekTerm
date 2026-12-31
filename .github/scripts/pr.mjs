@@ -90,7 +90,8 @@ function describe(n) {
   const labels = [`risk: ${risk}`, ...(title ? [`type: ${title.type}`] : []), ...(title?.breaking ? ['breaking'] : []), ...areasOf(files).map(a => `area: ${a}`)]
   const ours = /^(risk|type|area): |^breaking$/
   const keep = pr.labels.map(l => l.name).filter(l => !ours.test(l))
-  gh('api', '-X', 'PUT', `repos/${repo}/issues/${n}/labels`, ...[...keep, ...labels].flatMap(l => ['-f', `labels[]=${l}`]), '--silent')
+  // One from outside may only read here.
+  if (pr.head.repo?.full_name === repo) gh('api', '-X', 'PUT', `repos/${repo}/issues/${n}/labels`, ...[...keep, ...labels].flatMap(l => ['-f', `labels[]=${l}`]), '--silent')
   const names = files.map(f => f.filename)
   const program = names.some(f => /^(cmd|internal|frontend\/src)\//.test(f) && !/_test\.go$|\.test\.tsx?$/.test(f))
   const tests = names.some(f => /_test\.go$|\.test\.(tsx?|mjs)$/.test(f))
