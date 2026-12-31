@@ -220,6 +220,8 @@ func (s trying) SignWithAlgorithm(r io.Reader, data []byte, algorithm string) (*
 		s.a.fail(errAgent)
 	} else if err != nil && !s.a.declined {
 		s.a.d.UI.Notice("The server accepts the SSH key, but it could not be used: " + err.Error())
+	} else if err == nil {
+		s.a.w.restart() // now it is up to the server again
 	}
 	return sig, err
 }

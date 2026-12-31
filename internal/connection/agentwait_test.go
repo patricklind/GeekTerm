@@ -178,3 +178,26 @@ func TestAgentThatTakesItsTime(t *testing.T) {
 	}
 	c.Close()
 }
+
+// The approval takes most of the time, and the server then needs a moment.
+func TestServerIsSlowAfterTheApproval(t *testing.T) {
+	old := authLimit
+	defer func() { authLimit = old }()
+	authLimit = 2 * time.Second
+	sock, key, _, _ := serveSlowly(t, 0, 1500*time.Millisecond)
+	s := testssh.Start(t, testssh.Options{Authorized: key, Config: func(c *ssh.ServerConfig) {
+		c.AuthLogCallback = func(_ ssh.ConnMetadata, method string, err error) {
+			if method == "publickey" && err == nil {
+				time.Sleep(time.Second)
+			}
+		}
+	}})
+	d, _ := dialer(t, yes)
+	tg := target(s, &credentials.Profile{AgentSocket: sock})
+	tg.TimeoutSec = 1
+	c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
