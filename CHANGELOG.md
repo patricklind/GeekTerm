@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 ### New features
 - GeekTerm is also in Swedish, Norwegian, Finnish, Icelandic, Faroese, German, French, Spanish, Italian, Dutch, Polish and Portuguese (Brazil), with the menus, and all of it is in the program, so nothing is fetched. It follows the language of the computer; choose another under Settings > General. The new languages are translated by a machine, and corrections are welcome.
