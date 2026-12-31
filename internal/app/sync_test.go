@@ -379,6 +379,52 @@ func TestSyncTrouble(t *testing.T) {
 }
 
 // What comes in is checked like what is typed.
+func TestSyncKeepsTerminalSettingsWhenAnOlderClientSavesSession(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	var source sessions.Session
+	if err := json.Unmarshal([]byte(`{"name":"router","protocol":"ssh","host":"router.example","settings":{"fontSize":19,"confirmPaste":false}}`), &source); err != nil {
+		t.Fatal(err)
+	}
+	session := a.add(source)
+	a.start(dir, false)
+
+	older := sentSession{Session: sessions.Session{ID: session.ID, Name: session.Name, Protocol: session.Protocol, Host: session.Host}}
+	record := cloud.Record{Key: "session/" + session.ID, Value: pack(older), At: time.Now().Add(time.Second).UnixMilli(), By: "older-client"}
+	if err := a.Sync.folder.Write(ctx, &cloud.File{Device: "older-client", Name: "Older GeekTerm", Records: []cloud.Record{record}}); err != nil {
+		t.Fatal(err)
+	}
+	a.sync()
+
+	got := a.get(session.ID)
+	if got == nil || got.Settings.FontSize == nil || *got.Settings.FontSize != 19 || got.Settings.ConfirmPaste == nil || *got.Settings.ConfirmPaste {
+		t.Fatalf("older client erased terminal settings: %+v", got)
+	}
+	files, _, err := a.Sync.folder.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range files {
+		if file.Device == a.Sync.conf.Device {
+			for _, current := range file.Records {
+				if current.Key != record.Key || current.Gone {
+					continue
+				}
+				var sent sentSession
+				if err := json.Unmarshal(current.Value, &sent); err != nil {
+					t.Fatal(err)
+				}
+				found = sent.TerminalSettingsVersion == terminalSettingsSyncVersion && sent.Settings.FontSize != nil && *sent.Settings.FontSize == 19
+			}
+		}
+	}
+	if !found {
+		t.Fatal("preserved settings were not written back to the shared sync records")
+	}
+}
+
 func TestSyncChecks(t *testing.T) {
 	keyring.MockInit()
 	ctx, dir := context.Background(), t.TempDir()

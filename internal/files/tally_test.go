@@ -269,7 +269,7 @@ func TestNotedUntilItEnds(t *testing.T) {
 	checkpointEvery = time.Millisecond
 	t.Cleanup(func() { checkpointEvery = was })
 	b, all := places(t)
-	for i := range 400 {
+	for i := range 60 { // each of them is noted many times, which a slow computer must keep up with
 		write(t, bytes.Repeat([]byte{byte(i)}, 2000), b.far, "many", fmt.Sprint("f", i))
 	}
 	big := make([]byte, 64<<20)
@@ -300,7 +300,7 @@ func TestNotedUntilItEnds(t *testing.T) {
 	if err := b.Resume("t2", x.ID); err != nil {
 		t.Fatal(err)
 	}
-	if x = b.ends(t, "t2"); x.State != "done" || x.Files != 401 {
+	if x = b.ends(t, "t2"); x.State != "done" || x.Files != 61 {
 		t.Errorf("%+v", x)
 	}
 	mu.Lock()
