@@ -110,6 +110,10 @@ bench:
 
 # Tests against OpenSSH, Dropbear, lrzsz, telnetd and TFTP clients in local
 # containers. The password is new each time and is never written down.
+#
+# On Linux the proxy of Docker stands still at the first urgent byte, which a
+# Telnet server sends when it throws output away. The address of the container
+# can be reached there, so Telnet goes straight to it.
 LAB := docker compose -f test/lab/compose.yaml
 lab:
 	@export LAB_PASSWORD=$$(openssl rand -hex 16) && \
@@ -118,6 +122,7 @@ lab:
 	CGO_ENABLED=0 GOOS=linux go test -c -o build/lab/tftp.test ./internal/tftp && \
 	$(LAB) cp build/lab/tftp.test server:/tmp/tftp.test && \
 	$(LAB) exec -T -e LAB_TFTP=1 -w /tmp server ./tftp.test -test.run 'Lab|AddressAsked' && \
+	if [ "$$(uname)" = Linux ]; then export LAB_TELNET=$$(docker inspect -f '{{(index .NetworkSettings.Networks "geekterm-lab_outside").IPAddress}}' $$($(LAB) ps -q small)); fi && \
 	SSH_AUTH_SOCK= go test -count=1 -parallel 8 -run $${RUN:-Lab} ./internal/app
 
 lab-down:
