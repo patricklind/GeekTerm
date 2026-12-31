@@ -79,6 +79,8 @@ node .github/scripts/settings.mjs --apply
 
 It covers: only squash merges, with the title of the pull request; branches deleted after merging; a rule for `main` (pull request, `passed`, no open conversations, no force push); a rule that a version tag is never moved or deleted; releases whose files cannot be changed; the website made by the workflow; the labels. The rule for `main` needs no approval, as one person cannot approve their own pull request.
 
+They were applied on 31 December 2026. A rule can be paused under Settings > Rules when something has to be put right by hand; the first command then shows it until it is active again.
+
 `--approve-releases` also makes each release wait for a yes from the owner. Without it, whoever can merge to `main` can publish.
 
 Not covered, and why:
@@ -105,6 +107,7 @@ Not covered, and why:
 | "Approve workflows to run" | A program changed the branch. Look at the change, then allow it |
 | A pull request with low risk is not merged | The last run of `Merge` says why, for each one |
 | The issue "The build of main fails" | Read the run it links to. It closes by itself after a good build |
+| `git fetch` says `bad object refs/heads/… 2` on a Mac | The folder is kept in iCloud, which made a second copy of a file inside `.git`. Look at the files whose names end in ` 2` there, and keep the project outside iCloud |
 | Something about a release | [RELEASING.md](RELEASING.md#when-something-goes-wrong) |
 
 A failure of the network or a runner is worth one new try with "Re-run failed jobs". If it fails again, it is not an accident.
