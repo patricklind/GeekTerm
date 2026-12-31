@@ -45,11 +45,22 @@ export function count(lines: string[], pattern: string, most: number, mark: { li
 }
 export const answer = (a: Ask): Answer => ("most" in a ? count(a.lines, a.pattern, a.most, a.mark) : seek(a.lines, a.pattern, a.back, a.min, a.max));
 
+/**
+ * The text of one of the rows of a line. A wide character that does not fit at
+ * the end goes to the next row and leaves an empty cell, which nobody wrote.
+ * Empty cells after the last row are left out too, so that $ is the end of the text.
+ */
+function rowText(rows: IBufferLine[], y: number, cols: number): string {
+  const next = rows[y + 1];
+  if (!next) return rows[y].translateToString(true);
+  const last = rows[y].getCell(cols - 1), gap = last?.getCode() === 0 && last.getWidth() === 1 && next.getCell(0)?.getWidth() === 2;
+  return rows[y].translateToString(false, 0, gap ? cols - 1 : cols);
+}
 /** The row that holds a place, and how much text is in the rows before it. The last row takes what is after it. */
-function rowAt(rows: IBufferLine[], place: number): [number, number] {
+function rowAt(rows: IBufferLine[], cols: number, place: number): [number, number] {
   let y = 0, before = 0;
   for (; y < rows.length - 1; y++) {
-    const n = rows[y].translateToString(false).length;
+    const n = rowText(rows, y, cols).length;
     if (before + n > place) break;
     before += n;
   }
@@ -57,7 +68,7 @@ function rowAt(rows: IBufferLine[], place: number): [number, number] {
 }
 /** The cell that shows a place in the text, and the one after it. Only the row it is in is read cell by cell. */
 function cellAt(rows: IBufferLine[], cols: number, place: number): [number, number] {
-  let [y, at] = rowAt(rows, place), cell: [number, number] = [y * cols, y * cols + 1];
+  let [y, at] = rowAt(rows, cols, place), cell: [number, number] = [y * cols, y * cols + 1];
   for (let x = 0; x < cols && at <= place; x++) {
     const c = rows[y].getCell(x), w = c?.getWidth();
     if (!c || !w) continue; // the second half of a wide character
@@ -70,7 +81,7 @@ function cellAt(rows: IBufferLine[], cols: number, place: number): [number, numb
 function placeAt(rows: IBufferLine[], cols: number, cell: number): number {
   const y = Math.min(Math.floor(cell / cols), rows.length - 1);
   let at = 0;
-  for (let i = 0; i < y; i++) at += rows[i].translateToString(false).length;
+  for (let i = 0; i < y; i++) at += rowText(rows, i, cols).length;
   for (let x = 0; x < cols && y * cols + x < cell; x++) {
     const c = rows[y].getCell(x);
     if (c?.getWidth()) at += c.getChars().length || 1;
@@ -85,6 +96,7 @@ export class PatternSearch {
   private turn = 0;
   private running = "";
   private before = ""; // the pattern that was searched for last
+  private marked = false; // this search has marked what it found
   private give: (() => void) | null = null; // ends the wait for the worker
 
   /** select marks what was found: column, row and number of cells. */
@@ -122,10 +134,11 @@ export class PatternSearch {
     const turn = this.turn, again = this.before === pattern;
     this.running = what;
     this.before = pattern;
+    this.marked = false;
     try {
       // Once more when the terminal got another size meanwhile, as the lines are then in other rows.
       for (let i = 0; i < TRIES; i++) {
-        const r = await this.once(turn, pattern, back, again && !i);
+        const r = await this.once(turn, pattern, back, again && !this.marked);
         if (turn !== this.turn) return null;
         if (r) return r;
       }
@@ -145,8 +158,7 @@ export class PatternSearch {
     const row = (y: number) => b.getLine(y + moved());
     const first = (y: number) => { while (y > 0 && row(y)?.isWrapped) y--; return y; };
     const rowsOf = (y: number) => { const all: IBufferLine[] = []; for (let l = row(y); l && (!all.length || l.isWrapped); l = row(++y)) all.push(l); return all; };
-    // Without the empty cells after the text, so that $ is the end of it.
-    const text = (rows: IBufferLine[]) => rows.map((l, i) => l.translateToString(i === rows.length - 1)).join("");
+    const text = (rows: IBufferLine[]) => rows.map((_, i) => rowText(rows, i, cols)).join("");
     /** The text between two lines, a part at a time. */
     function* parts(from: number, to: number) {
       const step = from <= to ? 1 : -1;
@@ -193,6 +205,7 @@ export class PatternSearch {
       const h = hit as { y: number; from: number; start: number; size: number } | null;
       if (!h) { x.clearSelection(); return { ok: false, slow, hits: null }; }
       this.select(h.start % cols, h.y + Math.floor(h.start / cols) + moved(), h.size);
+      this.marked = true;
       // How many there are, and which one is marked.
       const hits: Hits = { n: 0, at: 0, more: false }, end = Date.now() + COUNT;
       for (const part of parts(0, last)) {
