@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +35,8 @@ const (
 	aside     = ext + ".damaged-" // and the time
 	asideTime = "20060102-150405.000"
 	maxAside  = 5 // of each computer
+
+	askAgain = 10 * time.Minute // for a file that does not come
 
 	maxFile = 64 << 20  // as it is stored
 	maxOpen = 512 << 20 // unpacked
@@ -68,7 +73,10 @@ type Folder struct {
 	mu     sync.Mutex
 	read   map[string]cached // by the name of the file
 	broken map[string]broken
-	names  map[string]bool // what was in the folder the last time, nil if that is not known
+	names  map[string]bool      // what was in the folder the last time, nil if that is not known
+	late   map[string]time.Time // since when a file is there and cannot be read
+	gone   map[string]bool      // those of late that were not there the last time
+	asked  map[string]time.Time // when the cloud program was asked for it
 }
 
 // broken is a file that is damaged, or on its way.
@@ -295,6 +303,7 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 		f.names[n] = true
 		if strings.HasSuffix(n, ext+".icloud") {
 			bad = append(bad, ErrFetch)
+			f.ask(strings.TrimSuffix(strings.TrimPrefix(n, "."), ".icloud"))
 			continue
 		}
 		if !strings.HasSuffix(n, ext) || strings.HasPrefix(n, ".") {
@@ -328,7 +337,45 @@ func (f *Folder) Read(ctx context.Context) (list []*File, news bool, err error) 
 		list = append(list, c.file)
 	}
 	f.read, f.broken = now, damaged
+	late := map[string]time.Time{}
+	for n := range f.names {
+		if strings.HasSuffix(n, ext+".icloud") {
+			n = strings.TrimSuffix(strings.TrimPrefix(n, "."), ".icloud")
+		}
+		if _, ok := now[n]; ok || !strings.HasSuffix(n, ext) {
+			continue
+		}
+		if late[n] = f.late[n]; late[n].IsZero() {
+			late[n] = time.Now()
+		}
+	}
+	// The cloud program puts the file in the place of the other in two steps. What
+	// is gone now may be here the next time.
+	gone := map[string]bool{}
+	for n, at := range f.late {
+		if _, ok := now[n]; !ok && late[n].IsZero() && !f.gone[n] {
+			late[n], gone[n] = at, true
+		}
+	}
+	f.late, f.gone = late, gone
 	return list, news, errors.Join(bad...)
+}
+
+// Looked tells whether the last Read could look into the folder.
+func (f *Folder) Looked() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names != nil
+}
+
+// Unread tells whether a computer has a file there that Read could not read, for
+// any reason, or that is still only in the cloud, and for how long. One that
+// disappears counts until Read has looked once more.
+func (f *Folder) Unread(device string) (since time.Duration, is bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	at, is := f.late[device+ext]
+	return time.Since(at), is
 }
 
 // Damaged tells whether the file of a computer was damaged when Read looked, and
@@ -344,11 +391,12 @@ func (f *Folder) Damaged(device string) (since time.Duration, is bool) {
 func (f *Folder) Absent(device string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.names != nil && !f.names[device+ext]
+	return f.names != nil && !f.names[device+ext] && !f.names["."+device+ext+".icloud"]
 }
 
-// SetAside gives the damaged file of a computer another name, so that a new one
-// can be written. Nothing reads it any more, but it can still be looked into.
+// SetAside gives the file of a computer that cannot be read another name, so that
+// a new one can be written. Nothing reads it any more, but it can still be looked
+// into. When it is only in the cloud, what stands for it gets the name.
 func (f *Folder) SetAside(device string) (name string, err error) {
 	from := filepath.Join(f.Dir, device+ext)
 	name = device + aside + time.Now().UTC().Format(asideTime)
@@ -356,9 +404,17 @@ func (f *Folder) SetAside(device string) (name string, err error) {
 	if _, err := os.Lstat(to); err == nil {
 		return "", fs.ErrExist
 	}
-	if err := os.Rename(from, to); err != nil {
+	err = os.Rename(from, to)
+	if errors.Is(err, fs.ErrNotExist) {
+		name = "." + name + ".icloud"
+		err = os.Rename(filepath.Join(f.Dir, "."+device+ext+".icloud"), filepath.Join(f.Dir, name))
+	}
+	if err != nil {
 		return "", err
 	}
+	f.mu.Lock()
+	delete(f.late, device+ext)
+	f.mu.Unlock()
 	// Only the last ones of this computer stay.
 	dir, _ := os.ReadDir(f.Dir)
 	var old []string
@@ -398,12 +454,42 @@ func (f *Folder) Remove(ctx context.Context) error {
 	return err
 }
 
-// Forget removes the file of one computer.
+// Forget removes the file of one computer, if it is still what Read has read.
 func (f *Folder) Forget(device string) error {
 	if device == "" || filepath.Base(device) != device {
 		return errors.New("damaged")
 	}
-	return os.Remove(filepath.Join(f.Dir, device+ext))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Join(f.Dir, device+ext)
+	st, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	if c, ok := f.read[device+ext]; !ok || c.size != st.Size() || !c.at.Equal(st.ModTime()) {
+		return errors.New("not read yet")
+	}
+	return os.Remove(p)
+}
+
+// ask wants a file from iCloud Drive that is only in the cloud. Up to macOS 13
+// another file stands for it, and reading does not fetch it. Later versions show
+// the file itself, and reading is enough.
+func (f *Folder) ask(name string) {
+	if runtime.GOOS != "darwin" || time.Since(f.asked[name]) < askAgain || In(f.Dir) != "iCloud Drive" {
+		return
+	}
+	if f.asked == nil {
+		f.asked = map[string]time.Time{}
+	}
+	f.asked[name] = time.Now()
+	go func() {
+		ctx, stop := context.WithTimeout(context.Background(), patience)
+		defer stop()
+		if err := exec.CommandContext(ctx, "/usr/bin/brctl", "download", filepath.Join(f.Dir, name)).Run(); err != nil {
+			slog.Warn("synchronisation: iCloud Drive could not be asked for a file", "error", err)
+		}
+	}()
 }
 
 // slurp reads a file, which may have to come from the cloud first.

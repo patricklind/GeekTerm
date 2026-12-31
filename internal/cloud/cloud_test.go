@@ -237,3 +237,34 @@ func TestMergeWithAClockThatIsWrong(t *testing.T) {
 		}
 	}
 }
+
+// Only what has been read, and is still that, is removed.
+func TestForgetOnlyWhatWasRead(t *testing.T) {
+	ctx := context.Background()
+	f, err := Create(ctx, t.TempDir(), "a long test password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(f.Dir, "d.gtsync")
+	write := func(name string) {
+		if err := f.Write(ctx, &File{Device: "d", Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one")
+	if f.Forget("d") == nil {
+		t.Error("removed without having been read")
+	}
+	f.Read(ctx)
+	write("another")
+	if f.Forget("d") == nil {
+		t.Error("removed what came after")
+	}
+	f.Read(ctx)
+	if err := f.Forget("d"); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(p); err == nil {
+		t.Error("still there")
+	}
+}
