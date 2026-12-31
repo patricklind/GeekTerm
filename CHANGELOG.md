@@ -13,12 +13,11 @@
 - Login: a server that has a host certificate beside its key can be used; its plain key is checked as usual.
 - Login: a question follows its terminal to another window.
 - A password typed in a credential profile is removed from the keychain again if you cancel the profile.
-- Backup: a backup of an encrypted database never replaces the key of another backup.
-- Synchronisation: a damaged file of this computer is made again from its own data, and the damaged one is kept beside it.
-- Synchronisation: commands, keys and notes that only one computer had are kept when it joins before all files have arrived.
+- Backup: a backup of an encrypted database never replaces another key, and is not reported as done without its own.
+- Synchronisation: a damaged file of this computer is made again from its own data, and the damaged one is kept. If GeekTerm cannot tell whether the file is still being fetched, it asks in the synchronisation window.
 - Synchronisation: a time in the future no longer wins over a change that has not been sent, and the window tells when the clocks of two computers are not alike.
 - Synchronisation: a login profile that is deleted on another computer is kept, with its password, if something here uses it.
-- Import: a CSV file that is not UTF-8 is read as Windows-1252, and the preview shows the letters to check.
+- Import: a CSV file that is not UTF-8 is read as Windows-1252, and the preview shows the names to check. One that is mostly UTF-8 is refused.
 - A scheduled reading at midnight also runs on the day when summer time removes midnight.
 - NOC Diagnose recognises log lines as the equipment writes them, ports with a description and more error counters from Linux, and no longer mistakes an optical threshold for the measurement.
 - Context menus, tooltips and the command palette show the keys you have chosen yourself.
