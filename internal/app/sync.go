@@ -30,6 +30,7 @@ const (
 	syncWhole  = 10 * time.Minute // how often everything is, also without a reason
 	syncSoon   = 2 * time.Second  // after a change here
 	syncMend   = 30 * time.Minute // how long its file must be damaged before it is made anew
+	syncWait   = 10 * time.Minute // how long its file may take to come before the user is asked
 )
 
 // syncConfig is saved in the database, without the key.
@@ -63,7 +64,7 @@ type SyncState struct {
 	Skipped []string      `json:"skipped"` // what could not be used here
 	Others  []SyncOther   `json:"others"`
 	Missing []SyncMissing `json:"missing"`
-	Damaged bool          `json:"damaged"` // the file of this computer, and it waits
+	Damaged bool          `json:"damaged"` // the file of this computer, or it does not come, and it waits
 }
 
 // syncer keeps this computer and others alike.
@@ -80,6 +81,7 @@ type syncer struct {
 	remake bool             // the user says that its file is damaged
 	renew  bool             // its file was set aside, and the new one is not written yet
 	mend   time.Duration    // shorter in tests
+	wait   time.Duration    // this too
 	now    func() time.Time // wrong in tests
 
 	mu    sync.Mutex
@@ -92,7 +94,7 @@ type syncer struct {
 }
 
 func newSyncer(c *Core) *syncer {
-	return &syncer{c: c, mend: syncMend, now: time.Now, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
+	return &syncer{c: c, mend: syncMend, wait: syncWait, now: time.Now, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
 		state: SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}}
 }
 
@@ -217,7 +219,7 @@ func (s *syncer) passLocked(ctx context.Context, now bool) error {
 		}
 	})
 	s.mu.Lock()
-	news := worked || before.Error != s.state.Error
+	news := worked || before.Error != s.state.Error || before.Damaged != s.state.Damaged
 	s.mu.Unlock()
 	if news {
 		s.emit()
@@ -243,6 +245,9 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 		return nil, false, err
 	}
 	files, news, bad := s.folder.Read(ctx)
+	if !s.folder.Looked() {
+		return nil, false, bad
+	}
 	// The file of this computer is damaged. If it was whole since the start, what
 	// was in it is here, and it is made again: after a while, or at once when other
 	// computers wait for it. Otherwise the data may be older, such as from a
@@ -250,17 +255,25 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	// change is read meanwhile. Nothing here is changed, and the file is kept.
 	own := cmp.Or(s.conf.Was, s.conf.Device) // it comes back: the file it had before
 	since, broken := s.folder.Damaged(own)
+	late, unread := s.folder.Unread(own)
 	alone := !slices.ContainsFunc(files, func(f *cloud.File) bool { return f.Device != s.conf.Device && !f.Left })
-	if broken && (s.remake || s.had && (!alone || since >= s.mend)) {
+	if unread && s.remake || broken && s.had && (!alone || since >= s.mend) {
 		if err := s.setAside(ctx, own); err != nil {
 			return nil, false, err
 		}
 		files, news, bad = s.folder.Read(ctx)
-		broken = false
+		_, broken = s.folder.Damaged(own)
+		late, unread = s.folder.Unread(own)
 	}
-	s.show(func(x *SyncState) { x.Damaged = broken })
+	// The same goes for one that cannot be read or is only in the cloud. Mostly it
+	// comes by itself, so the user is asked later.
+	hold := broken || unread && !s.had
+	s.show(func(x *SyncState) { x.Damaged = broken || hold && late >= s.wait })
 	dirty = dirty || s.renew
-	if broken && s.conf.Join { // it cannot begin without knowing what it had
+	if hold {
+		bad = cmp.Or(bad, cloud.ErrFetch)
+	}
+	if hold && s.conf.Join { // it cannot begin without knowing what it had
 		return nil, false, bad
 	}
 	// When only others are damaged, the file of this computer is written.
@@ -307,10 +320,10 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	}
 	slices.SortFunc(list, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
 	s.show(func(x *SyncState) { x.Others, x.Missing = list, need })
-	if broken { // not over the damaged file
+	if hold { // not over a file that has not been read
 		return skipped, true, bad
 	}
-	s.had = s.had || mine != nil
+	s.had = s.had || mine != nil && !unread
 	if mine == nil || s.renew || !sameRecords(mine.Records, all) {
 		if err := s.write(ctx, s.folder, all, false); err != nil {
 			return skipped, true, err
@@ -320,13 +333,13 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	return skipped, true, bad
 }
 
-// setAside keeps the damaged file of this computer under another name.
+// setAside keeps the unreadable file of this computer under another name.
 func (s *syncer) setAside(ctx context.Context, device string) error {
 	name, err := s.folder.SetAside(device)
 	if err != nil {
 		return err
 	}
-	slog.Warn("synchronisation: the file of this computer was damaged and is made again", "kept", name)
+	slog.Warn("synchronisation: the file of this computer could not be read and is made again", "kept", name)
 	_ = s.c.DB.Audit(ctx, "sync.damaged", name)
 	s.renew = true
 	return nil
@@ -743,10 +756,10 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 	if len(known) == 0 {
 		return nil // it never got as far as taking part
 	}
+	if _, unread := f.Unread(s.conf.Device); !s.had && (unread || !f.Looked()) {
+		return cloud.ErrFetch // it may be newer than what is here, and on its way
+	}
 	if _, broken := f.Damaged(s.conf.Device); broken {
-		if !s.had { // it may be newer than what is here, and on its way
-			return cloud.ErrDamaged
-		}
 		if err := s.setAside(ctx, s.conf.Device); err != nil {
 			return err
 		}
