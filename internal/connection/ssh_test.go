@@ -241,7 +241,7 @@ func TestLegacyAlgorithmsNeedOptIn(t *testing.T) {
 	d, _ := dialer(t, yes)
 	tg := target(s, &credentials.Profile{PasswordRef: "op://a/b/pw"})
 	_, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
-	if err == nil || !strings.Contains(err.Error(), "legacy algorithms can be allowed") {
+	if err == nil || !strings.Contains(err.Error(), "Allow legacy algorithms") {
 		t.Fatal(err)
 	}
 	tg.LegacyAlgorithms = true

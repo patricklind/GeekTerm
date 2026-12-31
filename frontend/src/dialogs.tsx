@@ -643,8 +643,8 @@ export function QuestionDialog({ q, name, reply }: { q: Question; /** What the t
   if (q.kind === "auth") return (
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
       {whose}
-      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{terr(q.text)}</p>}
-      {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
+      {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text.split("\n").map(terr).join("\n")}</p>}
+      {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} required={f.required} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
       {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
     </Modal>
   );
@@ -657,7 +657,7 @@ export function QuestionDialog({ q, name, reply }: { q: Question; /** What the t
   );
   const cert = q.certificate && <><p>{t("The server identifies itself with a certificate:")}</p>
     <dl><dt>{t("Issued to")}</dt><dd>{q.certificate.subject || "–"}</dd><dt>{t("Issued by")}</dt><dd>{q.certificate.issuer || "–"}</dd><dt>{t("Valid until")}</dt><dd>{q.certificate.until}</dd><dt>SHA-256</dt><dd className="mono">{q.certificate.sha256.replace(/(..)(?=.)/g, "$1:")}</dd></dl>
-    {q.certificate.why && <p className="note">{t("This computer does not trust it by itself: {why}", { why: q.certificate.why })}</p>}</>;
+    {q.certificate.why && <p className="note">{t("This computer does not trust it by itself: {why}", { why: terr(q.certificate.why) })}</p>}</>;
   if (q.kind === "hostkey") return (
     <Modal title={t("Unknown host key")} submit={t("Trust and connect")} describe cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
       {whose}

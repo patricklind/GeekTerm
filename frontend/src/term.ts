@@ -21,7 +21,7 @@ export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
 export type State = "connecting" | "connected" | "closed";
 export interface Question {
   kind: "hostkey" | "hostkey-changed" | "auth" | "unlock"; host: string; text: string;
-  fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean }[]; remember?: boolean;
+  fingerprint?: string; recorded?: string[]; certificate?: { subject: string; issuer: string; until: string; sha256: string; why: string }; fields?: { label: string; echo: boolean; required?: boolean }[]; remember?: boolean;
 }
 export interface Hooks {
   /** why: the reason a connection ended, when there is one. */
@@ -65,7 +65,7 @@ const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
 interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string; columns?: number }
 /** What a terminal takes along to another window, beside its screen. */
 const BAR = 14; // the room xterm.js keeps for its scroll bar
-interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
+interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** See Term.user. */ user?: string; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
 export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
@@ -137,6 +137,8 @@ export class Term {
   private arriving = false; // keeps the size it had until its screen is drawn
   private packed: ((ticket: string) => void) | null = null;
   private quiet = false;
+  /** The user name that was typed at the login, and worked. */
+  user = "";
   private told: { look?: Look; term: string; files: string; log: LogState; offer: string } = { term: "", files: "", log: "off", offer: "" };
 
   constructor(readonly spec: Spec, prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
@@ -317,7 +319,7 @@ export class Term {
     this.hooks.waiting(false);
     this.up = 0;
     this.set("connecting");
-    this.listen(() => this.control({ type: "open", ...this.spec, cols: this.xterm.cols, rows: this.xterm.rows }));
+    this.listen(() => this.control({ type: "open", ...this.spec, user: this.user, cols: this.xterm.cols, rows: this.xterm.rows }));
   }
 
   private listen(hello: (st: ReturnType<typeof Stream>) => void) {
@@ -346,6 +348,7 @@ export class Term {
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
+          if (m.user) this.user = m.user;
           if (m.state === "connected") { this.up = performance.now(); this.told.offer = ""; this.hooks.term((this.told.term = m.term ?? "")); this.hooks.files((this.told.files = m.files ? m.term : "")); }
           this.set(m.state);
         }
@@ -402,7 +405,7 @@ export class Term {
       if (this.stream !== st || !this.away) return;
       this.acked();
       for (const part of screenOf(this.xterm, this.modes)) this.frame(SCREEN, enc.encode(part), true);
-      const data: Baggage = { ...this.told, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected", asked: this.asked };
+      const data: Baggage = { ...this.told, user: this.user, cols: this.xterm.cols, rows: this.xterm.rows, up: this.state === "connected", asked: this.asked };
       this.control({ type: "move-pack", data }, true);
       this.packed?.(m.ticket!);
       this.packed = null;
@@ -422,6 +425,7 @@ export class Term {
       this.hollow = !d.up;
       if (d.look) this.dress(d.look);
       this.asked = d.asked ?? 0;
+      this.user = d.user ?? "";
       this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer };
       if (!d.up) return;
       this.up = performance.now();
@@ -457,6 +461,8 @@ export class Term {
     if (this.up && performance.now() - this.up > 30_000) this.tries = 0;
     // Only what was connected comes back by itself, and only when the network
     // was the reason: never after a refused login or a logout.
+    // It may be the name that is wrong now, so it is asked for again.
+    if (!this.up && error && !retry) this.user = "";
     const again = retry && this.prefs.reconnect && (this.up > 0 || this.tries > 0) && this.tries < this.prefs.retries;
     if (!again) this.tries = 0;
     if (this.up > 0 && (error || retry)) this.mark("lost");

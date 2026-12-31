@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -114,7 +115,7 @@ func (f Forward) start(ctx context.Context, c *ssh.Client) error {
 		ln, err = net.Listen("tcp", f.Listen)
 	}
 	if err != nil {
-		return fmt.Errorf("port forward %c %s: %w", f.Kind, f.Listen, err)
+		return f.failed(err)
 	}
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	go func() {
@@ -129,6 +130,20 @@ func (f Forward) start(ctx context.Context, c *ssh.Client) error {
 		}
 	}()
 	return nil
+}
+
+// failed says why the listener could not be opened.
+func (f Forward) failed(err error) error {
+	_, port, _ := net.SplitHostPort(f.Listen)
+	switch {
+	case f.Kind == 'R':
+		return reason{"the server did not allow the port forward R " + f.Listen + "; the port may be in use there", err}
+	case is(err, []syscall.Errno{syscall.EADDRINUSE, 10048}):
+		return reason{"port " + port + " on this computer is in use, so the port forward was not started", err}
+	case is(err, []syscall.Errno{syscall.EACCES, 10013}):
+		return reason{"you may not use port " + port + " on this computer, so the port forward was not started; choose one above 1023", err}
+	}
+	return fmt.Errorf("port forward %c %s: %w", f.Kind, f.Listen, err)
 }
 
 func (f Forward) serve(ctx context.Context, in net.Conn, c *ssh.Client) {

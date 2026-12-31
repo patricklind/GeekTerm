@@ -773,7 +773,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const spec = p.term.spec;
     if ("sessionId" in spec) return void api.session(spec.sessionId).then((v) => setDialog({ k: "session", v, page }), fail);
     if (!("quick" in spec)) return say(t("A local terminal has nothing to edit"), true);
-    const { host, port, user } = spec.quick;
+    const { host, port } = spec.quick, user = spec.quick.user || p.term.user;
     setDialog({ k: "session", v: { ...newSession(""), name: p.title, host, settings: { ...(port ? { port } : {}), ...(user ? { username: user } : {}) } } });
   };
   const closeMany = (ids: string[]) => {

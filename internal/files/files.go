@@ -391,11 +391,19 @@ func plain(err error) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("the file or folder does not exist")
 	case errors.Is(err, fs.ErrPermission):
-		return errors.New("the server refuses access")
+		return errors.New("the server refuses access; your user may not do this here")
 	case errors.Is(err, fs.ErrExist):
 		return errors.New("the name is in use")
 	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, io.ErrClosedPipe), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
 		return errLost
+	}
+	if s := (*sftp.StatusError)(nil); errors.As(err, &s) {
+		switch s.FxCode() {
+		case sftp.ErrSSHFxFailure:
+			return errors.New("the server could not do it, and does not say why; the disk may be full, or the name in use")
+		case sftp.ErrSSHFxOpUnsupported:
+			return errors.New("the server cannot do this")
+		}
 	}
 	// When it is seen while sending, it comes as the network has it.
 	if n := (*net.OpError)(nil); errors.As(err, &n) || errors.Is(err, net.ErrClosed) {
@@ -509,7 +517,13 @@ func (m *Manager) Mkdir(ctx context.Context, term, dir, name string) error {
 	if err := errors.Join(check(dir), checkName(name)); err != nil {
 		return err
 	}
-	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) { return none{}, c.Mkdir(path.Join(dir, name)) })
+	_, err := on(ctx, m, term, func(c *sftp.Client) (none, error) {
+		// Servers do not say that this is why.
+		if _, err := c.Lstat(path.Join(dir, name)); err == nil {
+			return none{}, fs.ErrExist
+		}
+		return none{}, c.Mkdir(path.Join(dir, name))
+	})
 	return err
 }
 
