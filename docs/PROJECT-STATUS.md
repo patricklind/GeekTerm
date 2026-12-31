@@ -1,6 +1,6 @@
 # Project status
 
-Release baseline: [v0.13.0](https://github.com/patricklind/GeekTerm/releases/tag/v0.13.0). This page and the documents beside it follow the source on `main`, which can be newer. Test and benchmark dates below identify the runs that produced the evidence.
+Release baseline: [v0.13.1](https://github.com/patricklind/GeekTerm/releases/tag/v0.13.1). This page and the documents beside it follow the source on `main`, which can be newer. Test and benchmark dates below identify the runs that produced the evidence.
 
 | Phase | Content | Status |
 |---|---|---|
@@ -13,7 +13,7 @@ Release baseline: [v0.13.0](https://github.com/patricklind/GeekTerm/releases/tag
 | – | First steps, choice of folder, encryption of the data, synchronisation through your own cloud | Built, tried on macOS with a folder that imitates iCloud Drive |
 | 6 | Plugins, themes, migration, optional AI | Not started |
 | 7 | Remaining features, performance, security testing | Performance measurements are listed below. Automated security checks run in CI. Open work is tracked in [TODO.md](../TODO.md). |
-| 8 | Signed installers, releases | Unsigned packages; a new version on `main` is tagged and released by GitHub Actions when all tests pass. v0.13.0 has 12 published assets. The update from 0.3.0 to 0.4.0 was tried on macOS |
+| 8 | Signed installers, releases | Unsigned packages; a new version on `main` is tagged and released by GitHub Actions when all tests pass. v0.13.1 has 12 published assets. The update from 0.3.0 to 0.4.0 was tried on macOS |
 
 ## Platforms
 
