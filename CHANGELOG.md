@@ -25,6 +25,7 @@
 - The import of `known_hosts` recognises scrambled names of servers that you have a saved session for.
 - A key that runs a script follows when the script gets another name.
 - Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
+- Windows: closing a connection through a proxy command can no longer make GeekTerm hang.
 - An unused picture is no longer part of the program.
 
 ### Known limitations

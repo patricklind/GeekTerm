@@ -135,8 +135,10 @@ func (c *commandConn) Read(p []byte) (int, error) {
 func (c *commandConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 
 func (c *commandConn) Close() error {
-	c.out.Close()
+	// The program goes first: on Windows, closing the pipe waits for a Read
+	// that is under way, and only the end of the program ends that.
 	c.stop()
+	c.out.Close()
 	return nil
 }
 

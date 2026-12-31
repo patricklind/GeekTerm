@@ -246,6 +246,36 @@ func TestSSHThroughCommand(t *testing.T) {
 	}
 }
 
+// On Windows, closing the pipe could wait forever for a Read that just began.
+func TestCloseCommandWhileReading(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0") // it never says anything
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	t.Setenv("GEEKTERM_TEST_TO", l.Addr().String())
+	self, _ := os.Executable()
+	d, _ := dialer(t, yes)
+	for i := range 10 {
+		c, err := d.command(&Target{Host: "h", Port: 1, ProxyCommand: `"` + self + `" relay %h %p`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(c)
+		read, closed := make(chan struct{}), make(chan struct{})
+		go func() { c.Read(make([]byte, 1)); close(read) }()
+		time.Sleep(time.Duration(i) * 5 * time.Millisecond)
+		go func() { c.Close(); close(closed) }()
+		for _, ch := range []chan struct{}{closed, read} {
+			select {
+			case <-ch:
+			case <-time.After(20 * time.Second):
+				t.Fatal("it hangs")
+			}
+		}
+	}
+}
+
 func TestProxyLoginIsAskedForOnce(t *testing.T) {
 	for _, kind := range []string{"http", "socks5"} {
 		d, u, tg, _ := proxied(t, kind, "bob")
