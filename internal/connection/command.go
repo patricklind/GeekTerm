@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/process"
 )
 
 // ParseCommand splits a proxy command into arguments and fills in %h (host),
@@ -91,7 +92,6 @@ func (d *Dialer) command(t *Target) (net.Conn, error) {
 	d.UI.Notice("Using proxy command " + args[0]) // arguments may be private
 	d.audit("proxy.command", args[0])
 	c := &commandConn{cmd: exec.Command(bin, args[1:]...), addr: commandAddr(args[0]), done: make(chan struct{})}
-	ownGroup(c.cmd)
 	c.cmd.WaitDelay = 2 * time.Second
 	c.cmd.Stderr = &c.errs
 	c.errs.show = func(line string) { d.UI.Notice(args[0] + ": " + line) }
@@ -101,7 +101,7 @@ func (d *Dialer) command(t *Target) (net.Conn, error) {
 	if c.out, err = c.cmd.StdoutPipe(); err != nil {
 		return nil, err
 	}
-	if err := c.cmd.Start(); err != nil {
+	if c.kill, err = process.Start(c.cmd, 0); err != nil {
 		return nil, fmt.Errorf("proxy command: %w", err)
 	}
 	return c, nil
@@ -110,6 +110,7 @@ func (d *Dialer) command(t *Target) (net.Conn, error) {
 // commandConn is a connection through a program's input and output.
 type commandConn struct {
 	cmd  *exec.Cmd
+	kill func() // it, and what it has started
 	in   io.WriteCloser
 	out  io.ReadCloser
 	addr commandAddr
@@ -143,8 +144,7 @@ func (c *commandConn) Close() error {
 // program's own explanation through.
 func (c *commandConn) stop() {
 	c.once.Do(func() {
-		// The process is not waited for until here, so its id is still its own.
-		killGroup(c.cmd)
+		c.kill()
 		c.in.Close()
 		go func() {
 			c.cmd.Wait()
