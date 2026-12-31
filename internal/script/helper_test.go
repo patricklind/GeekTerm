@@ -55,7 +55,8 @@ save("æ.txt", "a\r\n\x01b")
 // Whatever a script makes, only its own process ends.
 func TestTooMuchMemory(t *testing.T) {
 	for _, src := range []string{
-		`x = "x" * 1000000000`,
+		// Kept for a while: one that is gone again before the guard looks does no harm.
+		"x = 'x' * 1000000000\nsleep(1)\nprint(len(x))",
 		"x = 'x' * 1000000\nwhile True:\n    x += x",
 		"l = []\nwhile True:\n    l.append('x' * 10000000 + str(len(l)))",
 		"l = [0]\nwhile True:\n    l += l",

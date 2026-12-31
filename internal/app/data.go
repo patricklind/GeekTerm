@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/geekterm/geekterm/internal/cloud"
@@ -15,6 +16,36 @@ import (
 )
 
 func keeper(dir string) vault.Keeper { return vault.Keeper{Dir: dir, Chain: credentials.Keychain{}} }
+
+// backup writes a copy of the database. One that is encrypted cannot be opened
+// without its key, which is put beside it. Nothing is replaced when the key
+// cannot be written there.
+func (c *Core) backup(ctx context.Context, path string) error {
+	copyDB := func(tmp string) error { return c.DB.Backup(ctx, tmp) }
+	if !c.DB.Encrypted() {
+		return c.replace(path, copyDB)
+	}
+	ext := filepath.Ext(path)
+	if strings.EqualFold(ext, ".key") {
+		return errors.New("the name of the backup cannot end with .key, as the file with its key does")
+	}
+	key := strings.TrimSuffix(path, ext) + ".key"
+	if err := keeper(c.Dir).CanCopyTo(key); err != nil {
+		return err
+	}
+	made := false
+	err := c.replace(path, func(tmp string) error {
+		err := copyDB(tmp)
+		if err == nil {
+			made, err = keeper(c.Dir).CopyTo(key)
+		}
+		return err
+	})
+	if err != nil && made {
+		os.Remove(key) // there is no backup that it opens
+	}
+	return err
+}
 
 func pickPlace(ctx context.Context) (*PlaceChoice, error) {
 	p, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true)).PromptForSingleSelection()
@@ -35,6 +66,10 @@ type DataState struct {
 	Next      string `json:"next"` // it is moved when GeekTerm starts
 	Old       string `json:"old"`  // the data is still there too
 	Failed    string `json:"failed"`
+
+	Ready    int64      `json:"ready"`    // a backup from then is put back at the next start
+	Kept     []KeptData `json:"kept"`     // what was there before that was done
+	Restored *Restored  `json:"restored"` // what the user has not been told yet
 }
 
 // DataService is about the data as a whole.
@@ -42,12 +77,17 @@ type DataService struct {
 	c     *Core
 	place Home
 	mu    sync.Mutex
+
+	backup picked
 }
 
 func NewDataService(c *Core, p Home) *DataService { return &DataService{c: c, place: p} }
 
 func (s *DataService) State() (DataState, error) {
-	x := DataState{Dir: s.c.Dir, Standard: s.place.Dir, Fixed: s.place.Fixed, Cloud: cloud.In(s.c.Dir), Encrypted: s.c.DB.Encrypted()}
+	x := DataState{Dir: s.c.Dir, Standard: s.place.Dir, Fixed: s.place.Fixed, Cloud: cloud.In(s.c.Dir), Encrypted: s.c.DB.Encrypted(), Kept: keptIn(s.c.Dir), Restored: readRestored(s.c.Dir)}
+	if p := waiting(s.c.Dir); p != nil {
+		x.Ready = p.At
+	}
 	if s.place.Fixed {
 		return x, nil
 	}
@@ -68,6 +108,9 @@ func (s *DataService) begin() (func(), error) {
 	return s.mu.Unlock, nil
 }
 
+// errWaiting is for changes that the backup would undo at the next start.
+var errWaiting = errors.New("a backup is ready to be put back, and would undo this. Quit GeekTerm and open it again first, or choose not to put the backup back")
+
 // Encrypt encrypts the database. The key goes to the keychain, and is also kept
 // locked with the password, for the day the keychain is gone.
 func (s *DataService) Encrypt(ctx context.Context, password string) error {
@@ -76,6 +119,9 @@ func (s *DataService) Encrypt(ctx context.Context, password string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if s.c.DB.Encrypted() {
 		return errors.New("the data is encrypted already")
 	}
@@ -94,7 +140,13 @@ func (s *DataService) Encrypt(ctx context.Context, password string) error {
 	}
 	_ = s.c.DB.Audit(ctx, "data.encrypted", "")
 	changed("data")
-	return s.c.DB.RemoveCopies() // they are not encrypted
+	err = s.c.DB.RemoveCopies() // they are not encrypted
+	for _, k := range keptIn(s.c.Dir) {
+		if on, err2 := database.IsEncrypted(filepath.Join(k.Dir, dbName)); err2 == nil && !on {
+			err = errors.Join(err, deleteKept(k.Dir))
+		}
+	}
+	return err
 }
 
 // Decrypt takes the encryption away again.
@@ -104,6 +156,9 @@ func (s *DataService) Decrypt(ctx context.Context, password string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if !s.c.DB.Encrypted() {
 		return nil
 	}
@@ -128,6 +183,9 @@ func (s *DataService) Password(ctx context.Context, now, next string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if !s.c.DB.Encrypted() {
 		return errors.New("the data is not encrypted")
 	}
@@ -196,7 +254,7 @@ func (s *DataService) DeleteOld(ctx context.Context) error {
 	for _, p := range copies {
 		err = errors.Join(err, os.Remove(p))
 	}
-	for _, n := range ownFiles {
+	for _, n := range ownIn(l.Old) {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, n)))
 	}
 	err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, dbName+"-shm")))

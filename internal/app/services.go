@@ -62,6 +62,7 @@ type Core struct {
 	Sync     *syncer
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
+	parts    running
 }
 
 // DataDir is the per-user application data directory. The data may be in another
@@ -123,7 +124,7 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 		c.use(&p)
 	}
 	st.Defaults = func() sessions.Settings { return c.prefs.Load().sessionDefaults() }
-	c.Files = &files.Manager{Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
+	c.Files = &files.Manager{Allowed: func() error { return c.on("files") }, Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("transfer", t)
 		}
@@ -185,7 +186,22 @@ func (c *Core) Close() error {
 	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
+	c.discard(3 * time.Second)
 	return c.DB.Close()
+}
+
+// discard removes passwords of dialogs that went away with their window, and
+// lets removals that are under way end. The keychain may be locked and wait for
+// the user, but quitting does not: then they stay.
+func (c *Core) discard(limit time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { c.Profiles.Discard(ctx); c.Profiles.Wait(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // Lock closes the password managers and forgets passwords that were typed.
@@ -305,14 +321,6 @@ func (s *SessionService) Below(ctx context.Context, folderID string) ([]sessions
 	return s.c.Sessions.Below(ctx, folderID, 101)
 }
 
-func (s *SessionService) Clone(ctx context.Context, id string) (*sessions.Session, error) {
-	x, err := s.c.Sessions.Clone(ctx, id)
-	if err == nil {
-		s.audit(ctx, &sessions.Session{}, x)
-	}
-	return x, s.done(err)
-}
-
 func (s *SessionService) SaveFolder(ctx context.Context, f sessions.Folder) (*sessions.Folder, error) {
 	x, err := s.c.Sessions.SaveFolder(ctx, f)
 	return x, s.done(err)
@@ -340,17 +348,57 @@ func (s *CredentialService) Save(ctx context.Context, p credentials.Profile) (*c
 	return &p, nil
 }
 
+// ProfileUses is what must be changed before a profile can be deleted.
+type ProfileUses struct {
+	Items []credentials.Use `json:"items"`
+	Count int               `json:"count"`
+}
+
+func (s *CredentialService) Uses(ctx context.Context, id string) (x ProfileUses, err error) {
+	const most = 10
+	if x.Items, err = s.others(ctx, id); err != nil {
+		return
+	}
+	x.Count = len(x.Items)
+	x.Items = x.Items[:min(most, len(x.Items))]
+	list, n, err := s.c.Profiles.Uses(ctx, id, most-len(x.Items))
+	x.Items, x.Count = append(x.Items, list...), x.Count+n
+	return
+}
+
+// others are the proxies and the servers with equipment that use a profile.
+func (s *CredentialService) others(ctx context.Context, id string) ([]credentials.Use, error) {
+	out := []credentials.Use{}
+	proxies, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range proxies {
+		if p.CredentialID == id {
+			out = append(out, credentials.Use{Kind: "proxy", Name: p.Name})
+		}
+	}
+	sources, err := setting[Inventory](ctx, s.c, inventoriesKey)
+	for _, x := range sources {
+		if x.CredentialID == id {
+			out = append(out, credentials.Use{Kind: "source", Name: x.Name})
+		}
+	}
+	return out, err
+}
+
 func (s *CredentialService) Delete(ctx context.Context, id string) error {
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
-	list, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	others, err := s.others(ctx, id)
 	if err != nil {
 		return err
 	}
-	for _, p := range list {
-		if p.CredentialID == id {
-			return fmt.Errorf("the profile is used by the proxy %s", p.Name)
+	for _, x := range others {
+		if x.Kind == "proxy" {
+			return fmt.Errorf("the profile is used by the proxy %s", x.Name)
 		}
+		return fmt.Errorf("the profile is used by the server %s", x.Name)
 	}
 	err = s.c.Profiles.Delete(ctx, id)
 	if err == nil {
@@ -364,7 +412,15 @@ func (s *CredentialService) StoreInKeychain(value string) (string, error) {
 	if value == "" || len(value) > 4096 {
 		return "", errors.New("the secret is empty or too long")
 	}
-	return credentials.Keychain{}.Store(value)
+	return s.c.Profiles.Keep(value)
+}
+
+// DiscardFromKeychain removes what StoreInKeychain has saved for a dialog that
+// was cancelled. What is in use stays.
+func (s *CredentialService) DiscardFromKeychain(ctx context.Context, refs []string) {
+	if len(refs) > 0 {
+		s.c.Profiles.Discard(ctx, refs...)
+	}
 }
 
 func (s *CredentialService) OPInstalled() bool {
@@ -465,9 +521,13 @@ func (s *SystemService) Info() Info {
 	return i
 }
 
-// ShowFolder opens the folder with the logs or the data in the file manager.
+// Forget closes the password managers and forgets passwords that were typed.
+func (s *SystemService) Forget() { s.c.Lock() }
+
+// ShowFolder opens the folder with the logs, the data or the files of scripts
+// in the file manager.
 func (s *SystemService) ShowFolder(what string) error {
-	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir}[what]
+	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir, "scripts": s.c.Scripts.Dir()}[what]
 	if dir == "" {
 		return errors.New("unknown folder")
 	}
@@ -528,6 +588,8 @@ type Preferences struct {
 	LogDir      string            `json:"logDir"`      // "" is in the data folder
 	Shell       string            `json:"shell"`       // for local terminals; "" is the standard one
 	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
+
+	Off []string `json:"off"` // functions that are not used; see features.go
 }
 
 // sessionDefaults combines global terminal preferences with the shared
@@ -546,7 +608,7 @@ func (p Preferences) sessionDefaults() sessions.Settings {
 
 func defaults() Preferences {
 	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, CopySelect: true, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
-		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
+		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15, Off: []string{},
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 			{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
@@ -612,6 +674,9 @@ func (p Preferences) validate() error {
 	if err := p.Defaults.Check(); err != nil {
 		return err
 	}
+	if err := checkOff(p.Off); err != nil {
+		return err
+	}
 	return validHighlights(p.Highlights)
 }
 
@@ -647,9 +712,15 @@ func (p Preferences) with(m map[string]json.RawMessage) (Preferences, error) {
 	if _, ok := m["defaults"]; ok {
 		p.Defaults = sessions.Settings{}
 	}
+	if _, ok := m["off"]; ok {
+		p.Off = nil
+	}
 	b, err := json.Marshal(m)
 	if err == nil {
 		err = json.Unmarshal(b, &p)
+	}
+	if p.Off == nil {
+		p.Off = []string{}
 	}
 	if err == nil {
 		err = p.validate()
@@ -660,34 +731,49 @@ func (p Preferences) with(m map[string]json.RawMessage) (Preferences, error) {
 // ChangePreferences saves only what the user changed, so that a window does
 // not undo what was chosen in another.
 func (s *SystemService) ChangePreferences(ctx context.Context, m map[string]json.RawMessage) error {
+	return s.change(ctx, func(p Preferences) (Preferences, error) { return p.with(m) })
+}
+
+func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) error {
+	return s.change(ctx, func(Preferences) (Preferences, error) { return p, p.validate() })
+}
+
+func (s *SystemService) change(ctx context.Context, to func(Preferences) (Preferences, error)) error {
+	gone, err := s.keep(ctx, to)
+	for _, name := range gone { // now that the lists are unlocked
+		s.c.stop(name)
+	}
+	return err
+}
+
+// keep saves them, and returns the functions that were turned off.
+func (s *SystemService) keep(ctx context.Context, to func(Preferences) (Preferences, error)) ([]string, error) {
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
 	p, err := s.Preferences(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if p, err = p.with(m); err != nil {
-		return err
+	if p, err = to(p); err != nil {
+		return nil, err
 	}
-	return s.SavePreferences(ctx, p)
-}
-
-func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) error {
-	if err := p.validate(); err != nil {
-		return err
+	gone, back, err := s.c.turn(ctx, p.Off)
+	if err != nil {
+		return nil, err
 	}
 	b, _ := json.Marshal(p)
 	if err := s.c.DB.SetSetting(ctx, "preferences", string(b)); err != nil {
-		return err
+		back()
+		return nil, err
 	}
 	s.c.use(&p)
 	if p.Restore == "off" { // then nothing is kept either
 		if err := s.c.DB.SetSetting(ctx, "workspace", ""); err != nil {
-			return err
+			return gone, err
 		}
 	}
 	changed("preferences")
-	return nil
+	return gone, nil
 }
 
 // DefaultPreferences is what a new user has.
@@ -732,11 +818,7 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	if err := s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) }); err != nil || !s.c.DB.Encrypted() {
-		return p, err
-	}
-	// It is encrypted too, and cannot be opened without this.
-	return p, keeper(s.c.Dir).CopyTo(strings.TrimSuffix(p, filepath.Ext(p)) + ".key")
+	return p, s.c.backup(ctx, p)
 }
 
 // replace writes a file the user has chosen in a save dialog, which has
@@ -754,5 +836,9 @@ func (c *Core) replace(path string, write func(tmp string) error) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

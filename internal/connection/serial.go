@@ -109,11 +109,16 @@ func (d *Dialer) Serial(port string, s Serial) (Conn, error) {
 		if errors.As(err, &pe) {
 			switch pe.Code() {
 			case serial.PortBusy:
-				err = errors.New("the port is used by another program")
+				err = errors.New("the port is used by another program; close it, or the other terminal that uses the port")
 			case serial.PortNotFound:
 				err = errors.New("the port was not found; is the cable connected?")
+			case serial.InvalidSerialPort:
+				err = errors.New("this is not a serial port")
 			case serial.PermissionDenied:
 				err = errors.New("you do not have permission to use the port")
+				if runtime.GOOS == "linux" {
+					err = errors.New("you do not have permission to use the port; add your user to the group dialout (uucp on some systems), and log in to the computer again")
+				}
 			case serial.InvalidSpeed, serial.InvalidDataBits, serial.InvalidParity, serial.InvalidStopBits:
 				err = errors.New("this computer does not support these line settings")
 			}

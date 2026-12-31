@@ -52,10 +52,12 @@ func (m *Manager) RestoreResumes(records []ResumeRecord) {
 
 func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 	t := record.Transfer
-	if record.Version != resumeRecordVersion || record.Place == "" || len(record.Place) > 8192 || clean(record.Place) != record.Place ||
+	// It had come to its end, and only waits to tell that some were short.
+	over := record.At == len(record.Items) && record.Half == "" && recordVersion(record.Items) == resumeShortVersion
+	if record.Version != resumeRecordVersion && record.Version != resumeShortVersion || record.Place == "" || len(record.Place) > 8192 || clean(record.Place) != record.Place ||
 		!filepath.IsAbs(record.To) || len(record.To) > 4096 || check(record.To) != nil ||
-		t.ID == "" || len(t.ID) > 256 || !t.Resume || t.Up || t.State != "failed" ||
-		len(record.Items) == 0 || len(record.Items) > maxFiles || record.At < 0 || record.At >= len(record.Items) ||
+		t.ID == "" || len(t.ID) > 256 || !t.Resume && !over || t.Up || t.State != "failed" ||
+		len(record.Items) == 0 || len(record.Items) > maxFiles || record.At < 0 || record.At >= len(record.Items) && !over ||
 		record.Got < 0 || t.Done < 0 || t.Total < 0 || t.Files < 0 || t.Skipped < 0 {
 		return nil, false
 	}
@@ -64,7 +66,10 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		if check(source.From) != nil || !localRelative(source.To) || source.Size < 0 {
 			return nil, false
 		}
-		items[at] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir}
+		items[at] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir, short: source.Short}
+	}
+	if over {
+		return ending(record, items)
 	}
 	current := items[record.At]
 	if current.dir || record.Got > current.size {
@@ -91,6 +96,9 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 	defer root.Close()
 	if record.Half != "" {
 		if !mend(root, &record) {
+			if record.At == len(items) {
+				return ending(record, items)
+			}
 			return nil, false // leave an unverified local file untouched
 		}
 		current = items[record.At]
@@ -116,6 +124,20 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 	j := &job{t: t, place: record.Place, to: record.To, rest: r, gone: true, saved: true}
 	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	j.run = func(j *job, c *sftp.Client) error { return m.runDownload(j, c) }
+	return j, true
+}
+
+// ending is a download that a killed program had come to the end of. It is only
+// worth to tell of when some files were short.
+func ending(record ResumeRecord, items []item) (*job, bool) {
+	why := tooShort(items)
+	if why == nil {
+		return nil, false
+	}
+	record.Transfer.Term, record.Transfer.To = "", clean(record.To)
+	record.Transfer.Error, record.Transfer.Resume = clean(why.Error()), false
+	j := &job{t: record.Transfer, place: record.Place, to: record.To, gone: true, saved: true, last: &record}
+	j.ctx, j.cancel = context.WithCancelCause(context.Background())
 	return j, true
 }
 
@@ -197,6 +219,9 @@ func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
 		}
 		return *j.last, true
 	}
+	if j.rest == nil && j.gone && j.last != nil { // see ending; nobody has seen it yet
+		return *j.last, true
+	}
 	if j.rest == nil || j.t.Up || !j.t.Resume || !ended(j.t.State) || j.place == "" ||
 		!j.rest.listed || j.rest.at < 0 || j.rest.at >= len(j.rest.list) || !filepath.IsAbs(j.to) || len(j.to) > 4096 {
 		return ResumeRecord{}, false
@@ -208,7 +233,7 @@ func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
 		}
 		items[i] = source.kept()
 	}
-	r := ResumeRecord{Version: resumeRecordVersion, Transfer: j.t, Place: j.place, To: j.to, Items: items, At: j.rest.at, Got: j.rest.got, Half: j.rest.half}
+	r := ResumeRecord{Version: recordVersion(items), Transfer: j.t, Place: j.place, To: j.to, Items: items, At: j.rest.at, Got: j.rest.got, Half: j.rest.half}
 	if r.At >= len(items) || items[r.At].Dir || r.Got < 0 || r.Got > items[r.At].Size {
 		return ResumeRecord{}, false
 	}
@@ -286,16 +311,20 @@ func sampleOffsets(size int64) []int64 {
 	return out
 }
 
-func equalSamples(a, b io.ReaderAt, size int64) bool {
+// equalSamples compares a file on the server with one that is here. The error
+// is of a server that did not tell.
+func equalSamples(a, b io.ReaderAt, size int64) (bool, error) {
 	for _, at := range sampleOffsets(size) {
 		n := min(int64(32<<10), size-at)
 		x, y := make([]byte, n), make([]byte, n)
-		if n, err := a.ReadAt(x, at); err != nil || n != len(x) {
-			return false
+		if n, err := a.ReadAt(x, at); err != nil && err != io.EOF {
+			return false, err
+		} else if n != len(x) {
+			return false, nil
 		}
 		if n, err := b.ReadAt(y, at); err != nil || n != len(y) || !bytes.Equal(x, y) {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }

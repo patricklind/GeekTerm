@@ -56,3 +56,16 @@ func TestTerminalsGoToOtherWindows(t *testing.T) {
 		t.Error("a closed window is still there")
 	}
 }
+
+func TestNewWindow(t *testing.T) {
+	c := core(t)
+	w, d := NewWorkspace(t.Context(), c), &fakeDesk{next: 2, given: map[uint]string{}, title: map[uint]string{}}
+	w.Desk = d
+	w.open(t.Context(), 1)
+	if err := w.fresh(1); err != nil || d.next != 3 {
+		t.Error(err, d.next)
+	}
+	if o := w.open(t.Context(), 3); o.Parcel != "" || o.Layout != "" {
+		t.Errorf("%+v", o)
+	}
+}

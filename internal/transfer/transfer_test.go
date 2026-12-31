@@ -2,11 +2,13 @@ package transfer
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -551,5 +553,134 @@ func TestKeyOfASession(t *testing.T) {
 	}
 	if p := read(strings.Replace(string(out), file, bad, 1)); !has(p, NoKey, "k1") || len(p.Sessions) != 2 {
 		t.Errorf("%+v", p.Left)
+	}
+}
+
+// A table from a spreadsheet that is not UTF-8 is read as Windows-1252, and says
+// so with the letters to look at. What cannot be that is refused.
+func TestCSVInOtherLetters(t *testing.T) {
+	read := func(s string) (*Plan, error) { return Read(write(t, filepath.Join(t.TempDir(), "x.csv"), s)) }
+	p, err := read("navn;v\xe6rt;gruppe;password;rack\nK\xf8ge \x80;10.0.0.1;\xc5rhus;hemmelig\xe6;\xe6\nplain;10.0.0.2;;;\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find(t, p, "Køge €")
+	if len(p.Folders) != 1 || p.Folders[0].Name != "Århus" || !has(p, HasCharset, "Køge € · Århus") {
+		t.Fatalf("%+v %+v", p.Folders, p.Left)
+	}
+	if b, _ := json.Marshal(p); strings.Contains(string(b), "hemmelig") {
+		t.Error("a password was read")
+	}
+	// A password can stand in a note.
+	if p, err = read("host;notes;user;tags\n10.0.0.1;login hemmelig\xe6;hemmelig\xe6;hemmelig\xe6\n"); err != nil || !has(p, HasCharset, "x") {
+		t.Fatal(err, p)
+	}
+	if b, _ := json.Marshal(p.Left); strings.Contains(string(b), "hemmelig") {
+		t.Error("a note is shown", string(b))
+	}
+	// One bad byte does not make a whole table Windows-1252.
+	if _, err = read("host,name\n10.0.0.1,K\xc3\xb8ge\n10.0.0.2,\xc3\x85rhus\n10.0.0.3,x\xff\n"); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
+		t.Error(err)
+	}
+	if p, err = read("host,name\n10.0.0.1,K\xf8ge \xc3\xb8 \xe6\n"); err != nil || len(p.Sessions) != 1 { // mostly not
+		t.Error(err)
+	}
+	// It is said also when no session has such letters.
+	if p, err = read("host;bem\xe6rkning\n10.0.0.1;\n"); err != nil || !has(p, HasCharset, "x") {
+		t.Fatal(err, p)
+	}
+	for _, s := range []string{"host,name\n10.0.0.1,Køge\n", "\ufeffhost,name\n10.0.0.1,Køge\n"} {
+		if p, err = read(s); err != nil || has(p, HasCharset, "Køge") || len(p.Left) != 0 {
+			t.Error(err, p)
+		}
+		find(t, p, "Køge")
+	}
+	// UTF-16 says what it is.
+	u := "\xff\xfe"
+	for _, r := range "host\tname\n10.0.0.1\tKøge\n" {
+		u += string([]byte{byte(r), byte(r >> 8)})
+	}
+	if p, err = read(u); err != nil || len(p.Left) != 0 {
+		t.Fatal(err, p)
+	}
+	find(t, p, "Køge")
+	for _, s := range []string{u[2:], "host,name\n10.0.0.1,\xe6\x81\n"} {
+		if _, err = read(s); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
+			t.Error(err)
+		}
+	}
+}
+
+// A table goes out and in again as it was, and no cell of it is a formula.
+func TestTableRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st, _ := stores(t)
+	user, port := "admin", 2222
+	f, err := st.SaveFolder(ctx, sessions.Folder{Name: "Site/A", Settings: sessions.Settings{Username: &user, Port: &port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	formula := `=HYPERLINK("http://x")`
+	for _, s := range []*sessions.Session{
+		{Name: formula, Host: "h1", Protocol: "ssh", FolderID: f.ID, Description: "+1, \"two\"\nlines; Køge", Tags: []string{"@a", "b"}, Meta: map[string]string{"Rack": "-4", "enable password": "hunter2", "=Site": "'quoted", "host": "wrong"}},
+		{Name: "'=x", Host: "h2", Protocol: "ssh", Settings: sessions.Settings{Username: &formula}},
+		{Name: "shell", Protocol: "local"},
+	} {
+		if err := st.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, comma := range ",;" {
+		b, n, err := Table(ctx, st, "", comma)
+		if err != nil || n != 3 || strings.Contains(string(b), "hunter2") {
+			t.Fatal(n, err, string(b))
+		}
+		r := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(b), "\ufeff")))
+		r.Comma = comma
+		rows, err := r.ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range slices.Concat(rows...) {
+			if c != "" && strings.Contains("=+-@\t\r", c[:1]) {
+				t.Errorf("a formula: %q", c)
+			}
+		}
+		// The name of the file does not matter.
+		for _, name := range []string{"x.csv", "x.txt"} {
+			p, err := Read(write(t, filepath.Join(t.TempDir(), name), string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := find(t, p, formula)
+			if len(p.Sessions) != 3 || len(p.Left) != 0 || len(p.Folders) != 1 || p.Folders[0].Name != "Site-A" ||
+				s.Host != "h1" || *s.Settings.Port != port || *s.Settings.Username != user || s.Description != "+1, \"two\"\nlines; Køge" ||
+				!reflect.DeepEqual(s.Tags, []string{"@a", "b"}) || !reflect.DeepEqual(s.Meta, map[string]string{"Rack": "-4", "=Site": "'quoted"}) {
+				t.Fatalf("%+v %+v %+v", s, p.Folders, p.Left)
+			}
+			if x := find(t, p, "'=x"); *x.Settings.Username != formula {
+				t.Error(*x.Settings.Username)
+			}
+		}
+	}
+}
+
+func TestFilesThatAreSomethingElse(t *testing.T) {
+	read := func(name, text string) error {
+		_, err := Read(write(t, filepath.Join(t.TempDir(), name), text))
+		return err
+	}
+	for text, want := range map[string]string{
+		"PK\x03\x04....xl/workbook.xml": "Excel", "\xd0\xcf\x11\xe0": "Excel", "PK\x03\x04....word/x": "packed", "SQLite format 3\x00": "Put Back a Backup",
+	} {
+		if err := read("x.csv", text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Error(want, err)
+		}
+	}
+	if err := read("x.tsv", "name\thost\nr1\t10.0.0.1\n"); err != nil {
+		t.Error(err)
+	}
+	if err := read("config", "Host r1,r2\n  HostName 10.0.0.1\n"); err != nil { // not a table
+		t.Error(err)
 	}
 }

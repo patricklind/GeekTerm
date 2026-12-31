@@ -4,15 +4,39 @@ import { api, message, type Profile, type Proxy } from "./api";
 import { t } from "./i18n";
 import { Modal, Row } from "./ui";
 
-export const PROXY = String.raw`(socks5|socks4|https?)://[^\s\/@?#]+/?`;
+const HOST = String.raw`[^\s\/@?#]+`;
 const REF = "saved:", NONE: Proxy = { id: "", name: "", address: "", credentialId: "" };
 export const proxyRef = (id: string) => REF + id;
 export const isSaved = (setting: string | undefined) => !!setting?.startsWith(REF);
 /** What a person calls the proxy that a setting holds. */
 export const proxyName = (setting: string, list: Proxy[]) => (isSaved(setting) ? list.find((p) => proxyRef(p.id) === setting)?.name ?? t("a saved proxy that is gone") : setting);
 
+export interface Parts { kind: string; host: string; port: string }
+/** The port that is used when none is given, as in the program. */
+const PORTS: Record<string, string> = { http: "8080", https: "443", socks5: "1080", socks4: "1080" };
+
+/** Takes an address apart for the fields. What it does not know stays in the host, where it is refused. */
+export function splitProxy(v: string): Parts {
+  const [, kind, rest] = /^(?:(\w+):\/\/)?(.*)$/.exec(v.trim())!, known = kind?.toLowerCase() ?? "";
+  if (kind && !(known in PORTS)) return { kind: "http", host: v.trim(), port: "" };
+  const at = rest.replace(/\/$/, ""), m = /^\[(.*)\](?::(\d+))?$/.exec(at) ?? /^([^:]*):(\d+)$/.exec(at);
+  return { kind: known || "http", host: m ? m[1] : at, port: m?.[2] ?? "" };
+}
+
+/** An IPv6 address needs brackets, or its end is taken for the port. */
+export const joinProxy = ({ kind, host, port }: Parts) => `${kind}://${/^[^[\]]*:[^[\]]*:[^[\]]*$/.test(host) ? `[${host}]` : host}${port && `:${port}`}`;
+
 export function AddressInput({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) {
-  return <input className="mono" {...(first ? { "data-first": "" } : {})} required pattern={PROXY} title="socks5://, socks4://, http://, https://" aria-label={t("Proxy address")} value={value} placeholder="socks5://proxy.example:1080" onChange={(e) => set(e.target.value.trim().replace(/^\w+:/, (x) => x.toLowerCase()))} spellCheck={false} autoCapitalize="off" />;
+  const [p, setP] = useState(() => splitProxy(value));
+  // Not on every key, or a port that is typed with the address would be taken away half written.
+  useEffect(() => { if (value !== joinProxy(p)) setP(splitProxy(value)); }, [value]);
+  const up = (x: Partial<Parts>) => { const n = { ...p, ...x }; setP(n); set(joinProxy(n)); };
+  const whole = (v: string) => { const n = splitProxy(v); if (/^\w+:\/\//.test(v.trim())) up(n); else if (n.port) up({ host: n.host, port: n.port }); };
+  return <div className="proxy">
+    <select aria-label={t("Kind of proxy")} value={p.kind} onChange={(e) => up({ kind: e.target.value })}><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option></select>
+    <input className="mono" {...(first ? { "data-first": "" } : {})} required pattern={HOST} title={t("Only the name or address of the proxy, such as proxy.example.com")} aria-label={t("Proxy address")} value={p.host} placeholder="proxy.example.com" onChange={(e) => { const v = e.target.value.trim(); if (v.includes("://")) whole(v); else up({ host: v }); }} onBlur={() => whole(p.host)} spellCheck={false} autoCapitalize="off" />
+    <input type="number" min={1} max={65535} aria-label={t("Port")} value={p.port} placeholder={PORTS[p.kind]} onChange={(e) => up({ port: e.target.value })} />
+    <small>{t("Ask whoever runs the network if you do not know. HTTP is the most common in companies.")}</small></div>;
 }
 
 export function LoginRow({ address, value, set, profiles }: { address: string; value: string; set: (v: string) => void; profiles: Profile[] }) {

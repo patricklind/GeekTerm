@@ -75,7 +75,7 @@ export interface OPField { label: string; purpose: string; type: string; ref: st
 export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
-  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings }
+  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings; /** Functions that are turned off; see features.ts. */ off: string[] }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
@@ -101,13 +101,13 @@ export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family
 export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
-export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string }
+export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string; line?: number }
 export interface CLIAnalysisEvent { term: string; finding: CLIAnalysisFinding }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
 export interface PlannedSubnet { request: number; count: string; prefix: string }
 export interface Mac { colons: string; dots: string; hyphens: string; link: string; group: boolean; local: boolean; known: string; number: number; maker: string; block: string }
-export interface Owner { kind: "address" | "as" | "mac"; text: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
+export interface Owner { kind: "address" | "as" | "mac"; text: string; /** the name that was written */ asked: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
 export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
@@ -133,13 +133,18 @@ export interface ScheduleEnd { name: string; changed: number; failed: number; sa
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
-/** What is needed before the data can be opened: "", "place", "drive" or "key". */
-export interface SetupState { need: string; dir: string; standard: string; language: string }
+/** What is needed before the data can be opened: "", "place", "drive", "key", or "repair" when it is there but does not open. */
+export interface SetupState { need: string; dir: string; standard: string; language: string; fixed: boolean; problem: string }
 export interface SetupResult { need: string; action: string }
 export interface PlaceChoice { dir: string; data: boolean; error: string }
-export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
+export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string; ready: number; kept: { name: string; dir: string; at: number }[]; restored: Restored | null }
+/** What uses a profile: the first ones, and how many there are. */
+export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"; name: string }[]; count: number }
+/** A backup that was chosen. password: it must be typed. */
+export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
+export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string; /** Something would have opened or run by itself, and does not any more. */ quiet?: boolean; /** Sessions and folders that start a program on this computer to connect. */ programs?: number }
 export interface Place { kind: string; name: string; path: string }
-export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[] }
+export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -168,7 +173,15 @@ export const api = {
   setupUse: (dir: string) => su<SetupResult>("Use", dir),
   setupAgain: () => su<SetupResult>("Again"),
   setupUnlock: (password: string) => su<SetupResult>("Unlock", password),
+  setupPickBackup: () => su<BackupInfo | null>("PickBackup"),
+  setupRestore: (password: string) => su<SetupResult>("Restore", password),
+  setupEmpty: () => su<SetupResult>("Empty"),
   data: () => da<DataState>("State"),
+  pickBackup: () => da<BackupInfo | null>("PickBackup"),
+  restore: (lock: string, password: string) => da<void>("Restore", lock, password),
+  cancelRestore: () => da<void>("CancelRestore"),
+  restoreSeen: () => da<void>("RestoreSeen"),
+  deleteKept: (name: string) => da<void>("DeleteKept", name),
   dataPick: () => da<PlaceChoice | null>("Pick"),
   moveData: (dir: string) => da<void>("Move", dir),
   deleteOldData: () => da<void>("DeleteOld"),
@@ -181,8 +194,11 @@ export const api = {
   syncPlaces: () => sy<Place[] | null>("Places"),
   syncPick: () => sy<string>("Pick"),
   syncLook: (dir: string) => sy<boolean>("Look", dir),
+  /** Moves files that nobody has the password for. Gives the folder they are in now. */
+  syncSetAside: (dir: string) => sy<string>("SetAside", dir),
   syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
   syncNow: () => sy<void>("Now"),
+  syncRemake: () => sy<void>("Remake"),
   syncPassword: (password: string) => sy<void>("Password", password),
   syncStop: (all: boolean) => sy<void>("Stop", all),
 
@@ -194,22 +210,24 @@ export const api = {
   saveSession: (x: Session) => s<Session>("Save", x),
   deleteSessions: (ids: string[]) => s<void>("Delete", ids),
   moveSessions: (ids: string[], folder: string) => s<void>("Move", ids, folder),
-  cloneSession: (id: string) => s<Session>("Clone", id),
   editSessions: (x: Change) => s<void>("Edit", x),
   below: (folder: string) => s<Item[]>("Below", folder),
   saveFolder: (f: Folder) => s<Folder>("SaveFolder", f),
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
   readImport: (from: "file" | "folder" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
-  export: (folder: string) => s<string>("Export", folder),
+  export: (folder: string, table: boolean) => s<string>("Export", folder, table),
 
   profiles: () => c<Profile[]>("List"),
   saveProfile: (p: Profile) => c<Profile>("Save", p),
+  profileUses: (id: string) => c<Uses>("Uses", id),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
+  discardFromKeychain: (refs: string[]) => c<void>("DiscardFromKeychain", refs),
   scripts: () => r<Script[]>("List"),
   saveScript: (x: Script, before: string) => r<Script>("Save", x, before),
   deleteScript: (id: string) => r<void>("Delete", id),
+  showScriptFiles: () => r<void>("ShowFiles"),
   startScript: (id: string, terms: string[]) => r<Record<string, string>>("Start", id, terms),
   stopScripts: (runs: string[]) => r<void>("Stop", runs),
   recordScript: (term: string) => r<void>("Record", term),
@@ -248,15 +266,18 @@ export const api = {
   opItems: (v: string) => c<OPEntry[]>("OPItems", v),
   opFields: (v: string, i: string) => c<OPField[]>("OPFields", v, i),
 
-  files: (term: string, dir: string) => f<Listing>("List", term, dir),
+  files: (term: string, dir: string, order: string, find: string) => f<Listing>("List", term, dir, order, find),
   makeFolder: (term: string, dir: string, name: string) => f<void>("Mkdir", term, dir, name),
   renameFile: (term: string, dir: string, from: string, to: string) => f<void>("Rename", term, dir, from, to),
   permissions: (term: string, dir: string, name: string, mode: number) => f<void>("Chmod", term, dir, name, mode),
   deleteFiles: (term: string, dir: string, names: string[]) => f<void>("Delete", term, dir, names),
   download: (term: string, dir: string, names: string[]) => f<boolean>("Download", term, dir, names),
   chooseFiles: (folder: boolean) => f<string>("Choose", folder),
-  compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
+  compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[]; within?: boolean }>("Compare", term, dir, pick),
   upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
+  uploadNew: (term: string, dir: string, pick: string) => f<void>("UploadNew", term, dir, pick),
+  /** Opens the folder on this computer where a download was saved. */
+  showTransfer: (id: string) => f<void>("Show", id),
   getScp: (term: string, from: string[]) => f<boolean>("GetSCP", term, from),
   putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
@@ -267,6 +288,7 @@ export const api = {
   sendMove: (term: string, protocol: string) => m<boolean>("Send", term, protocol),
   receiveMove: (term: string, protocol: string, name: string) => m<boolean>("Receive", term, protocol, name),
   stopMove: (id: string) => m<void>("Stop", id),
+  showMove: (id: string) => m<void>("Show", id),
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
   update: () => up<UpdateState>("State"),
@@ -279,6 +301,7 @@ export const api = {
   restartUpdate: () => up<void>("Restart"),
   startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
   stopNet: (id: string) => e<void>("Stop", id),
+  checkCli: (text: string) => e<CLIAnalysisFinding[]>("CheckCLI", text),
   cliAnalysis: (term: string, action: "enable" | "pause" | "resume" | "clear" | "disable") => e<void>("CLIAnalysis", term, action),
   lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),
@@ -293,13 +316,18 @@ export const api = {
   stopTftp: () => d<void>("Stop"),
 
   info: () => y<Info>("Info"),
-  showFolder: (what: "logs" | "data") => y<void>("ShowFolder", what),
+  showFolder: (what: "logs" | "data" | "scripts") => y<void>("ShowFolder", what),
+  /** Closes the password managers and forgets what was typed. */
+  forget: () => y<void>("Forget"),
+  newWindow: () => w<void>("Open"),
   preferences: () => y<Preferences>("Preferences"),
   /** Saves only what is given; the rest stays as it was last saved. */
   changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),
   defaultPreferences: () => y<Preferences>("DefaultPreferences"),
   pickLogDir: () => y<string>("PickLogDir"),
   lockState: () => y<LockState>("LockState"),
+  /** The line that starts GeekTerm without the lock, for this computer. */
+  forgetLock: () => y<string>("ForgetLockLine"),
   lockNow: () => y<void>("LockNow"),
   openLock: (password: string) => y<void>("Unlock", password),
   active: () => y<void>("Active"),

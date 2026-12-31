@@ -177,8 +177,9 @@ func (s *screen) until(want string) string {
 func (s *screen) run(cmd string) string {
 	s.x.t.Helper()
 	s.n++
-	// The quotes keep the marks from being found in the echo of the command.
-	s.typed(fmt.Sprintf("echo 'A''%d'; %s; echo 'Z''%d'\r", s.n, cmd, s.n))
+	// The quotes keep the marks from being found in the echo of the command. Now
+	// and then rz or sz leaves the terminal there without the returns.
+	s.typed(fmt.Sprintf("stty opost onlcr; echo 'A''%d'; %s; echo 'Z''%d'\r", s.n, cmd, s.n))
 	s.until(fmt.Sprintf("A%d\r\n", s.n))
 	return s.until(fmt.Sprintf("Z%d\r\n", s.n))
 }
@@ -243,8 +244,12 @@ func each(t *testing.T, names []string, do func(x *lab, s *screen, name string))
 }
 
 // start types a command that begins a transfer. END follows when it is over.
+//
+// A Telnet server stops writing CR before LF while bytes go through as they are.
+// A program that starts slowly finds the terminal like that and leaves it like
+// that, perhaps after the server has put it right, so stty has the last word.
 func (s *screen) start(cmd string) {
-	s.typed(cmd + "; echo 'EN''D'$?\r")
+	s.typed(cmd + "; e=$?; stty opost onlcr; echo 'EN''D'$e\r")
 	time.Sleep(150 * time.Millisecond)
 }
 

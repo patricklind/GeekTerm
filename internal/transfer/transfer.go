@@ -57,6 +57,8 @@ const (
 	// These do come along, and the user should know.
 	HasProxy = "proxy"
 	HasLog   = "log"
+	// The letters are read as Windows-1252, which can be wrong.
+	HasCharset = "charset"
 )
 
 // maxShown is how many of each kind the preview lists; all are counted.
@@ -138,6 +140,14 @@ func Read(path string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	switch {
+	case bytes.HasPrefix(b, []byte("SQLite format 3\x00")):
+		return nil, errors.New("this is a database. If it is a backup from GeekTerm, use File > Put Back a Backup")
+	case bytes.HasPrefix(b, []byte("PK\x03\x04")) && bytes.Contains(b, []byte("xl/")), bytes.HasPrefix(b, []byte("\xd0\xcf\x11\xe0")):
+		return nil, errors.New("this is an Excel workbook. In Excel, choose Save As and “CSV UTF-8”, and choose that file here")
+	case bytes.HasPrefix(b, []byte("PK\x03\x04")):
+		return nil, errors.New("the file is packed. If it is a spreadsheet, save it as CSV; otherwise unpack it, and choose the file that was in it")
+	}
 	b = bytes.TrimPrefix(b, []byte("\ufeff"))
 	registry := registryText(b)
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -149,7 +159,7 @@ func Read(path string) (*Plan, error) {
 		p, err = readRegistry(registry, name)
 	case bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")):
 		p, err = readJSON(b, name)
-	case strings.EqualFold(filepath.Ext(path), ".csv"):
+	case strings.EqualFold(filepath.Ext(path), ".csv"), strings.EqualFold(filepath.Ext(path), ".tsv"), isTable(b):
 		p, err = readCSV(b, name)
 	default:
 		p, err = readOpenSSH(path)

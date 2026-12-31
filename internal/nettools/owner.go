@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,8 @@ import (
 type Owner struct {
 	Kind string `json:"kind"` // address, as or mac
 	Text string `json:"text"` // what was asked for, written the usual way
+	// Asked is the name that was written, when Text is the address it has.
+	Asked string `json:"asked"`
 	// Use tells why nobody was asked: private and the like. "" is a public one.
 	Use string `json:"use"`
 
@@ -40,8 +43,9 @@ type Owner struct {
 // asked about is sent, and only to the registry that has it. IANA tells which
 // one that is, and is not told what it is for.
 type Registries struct {
-	client *http.Client
-	iana   string
+	client  *http.Client
+	resolve func(ctx context.Context, name, family string) (netip.Addr, error) // nil is DNS
+	iana    string
 
 	mu    sync.Mutex
 	lists map[string]registryList
@@ -63,7 +67,7 @@ const (
 	mostText  = 200
 )
 
-var errOwner = errors.New("write an address, an AS number or a MAC address, such as 192.0.2.1, AS64500 or 00:00:5e:00:53:01")
+var errOwner = errors.New("write an address, a name, an AS number or a MAC address, such as 192.0.2.1, example.com, AS64500 or 00:00:5e:00:53:01")
 
 func NewRegistries() *Registries {
 	return &Registries{client: httpsClient(), iana: "https://data.iana.org/rdap/", lists: map[string]registryList{}}
@@ -78,7 +82,31 @@ func httpsClient() *http.Client {
 	}}
 }
 
+// hostName has a dot, and does not end in a number as an address does.
+// likeMAC is a MAC address with a digit too few, which is not for DNS.
+var likeMAC = regexp.MustCompile(`(?i)^(([\da-f]{1,2}\.){4,}[\da-f]{1,2}|[\da-f]{4}\.[\da-f]{4}\.([\da-f]|[\da-f]{3})|([\da-f]+\.)+[\da-f])$`)
+
+var hostName = regexp.MustCompile(`^([\p{L}\p{N}_-]+\.)+[\p{L}][\p{L}\p{N}-]*\.?$`)
+
+// named finds the address of a name, and then who has that.
+func (r *Registries) named(ctx context.Context, name string, makers *Makers) (*Owner, error) {
+	find := r.resolve
+	if find == nil {
+		find = Resolve
+	}
+	a, err := find(ctx, name, "")
+	if err != nil {
+		return nil, err
+	}
+	o, err := r.Owner(ctx, a.WithZone("").String(), makers)
+	if o != nil {
+		o.Asked = name
+	}
+	return o, err
+}
+
 // Owner reads what the user has written, and asks the registry if it is public.
+// A name is asked for in DNS first.
 func (r *Registries) Owner(ctx context.Context, text string, makers *Makers) (*Owner, error) {
 	text = strings.TrimSpace(text)
 	if m, ok := parseMAC(text); ok {
@@ -92,6 +120,9 @@ func (r *Registries) Owner(ctx context.Context, text string, makers *Makers) (*O
 		}
 		o.Use = ""
 		return o, r.ask(ctx, o, "asn", "autnum/"+strconv.FormatUint(uint64(n), 10), func(key string) int { return inRange(key, n) })
+	}
+	if len(text) <= 253 && hostName.MatchString(text) && !likeMAC.MatchString(text) {
+		return r.named(ctx, text, makers)
 	}
 	p, err := parse(strings.Trim(text, "[]"))
 	if err != nil {

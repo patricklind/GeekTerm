@@ -101,8 +101,9 @@ jobs:
         working-directory: relay
         run: npm test
       - run: go vet ./...
-      # The race detector needs a C compiler, which only the Mac has ready.
-      - run: go test ${{ runner.os == 'macOS' && '-race' || '' }} ./cmd/... ./internal/...
+      # The race detector needs a C compiler, which only the Mac has ready. With it
+      # internal/app alone takes about the ten minutes that Go allows by itself.
+      - run: go test -timeout 20m ${{ runner.os == 'macOS' && '-race' || '' }} ./cmd/... ./internal/...
 
   # No packages are made for Linux, but the core is meant to work there.
   linux:

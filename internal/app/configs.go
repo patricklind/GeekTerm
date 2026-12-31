@@ -50,7 +50,11 @@ func (s *ConfigService) emit(e script.Event) {
 func (s *ConfigService) Take(terms []string) map[string]string {
 	failed := map[string]string{}
 	for _, t := range terms {
-		if _, err := s.c.Scripts.Do(t, "configuration", "config.read", s.emit, s.take); err != nil {
+		err := s.c.on("configs")
+		if err == nil {
+			_, err = s.c.Scripts.Do(t, "configuration", "config.read", s.emit, s.take)
+		}
+		if err != nil {
 			failed[t] = err.Error()
 		}
 	}
@@ -58,6 +62,9 @@ func (s *ConfigService) Take(terms []string) map[string]string {
 }
 
 func (s *ConfigService) take(tap *terminal.Tap, print func(string)) error {
+	if err := s.c.on("configs"); err != nil { // turned off meanwhile
+		return err
+	}
 	_, state, err := s.read(tap)
 	if err == nil {
 		print(state)

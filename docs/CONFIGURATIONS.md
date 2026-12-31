@@ -1,6 +1,6 @@
 # Saved configurations
 
-Open **Terminal > Configurations** or the Configs button. **Save configuration** reads the configuration of the equipment in this terminal, or in all connected ones in the window, and keeps it.
+Open **Terminal > Configurations** or the Configs button. **Fetch a copy** reads the configuration of the equipment in this terminal, or in all connected ones in the window, and keeps it.
 
 - A new version is kept only when something has changed. Otherwise the last one is marked as still the same.
 - **See changes** shows what differs from the version before, under the interface or section it belongs to. **Compare…** takes any two versions, also of two devices.
@@ -42,7 +42,7 @@ Some changes cannot be seen: FortiOS writes the same password or private key in 
 1. Write only the lines to change, as you would in the terminal. Empty lines and remarks are left out, and so are `configure terminal`, `end` and the like first and last, since GeekTerm sends those itself. In the middle, commands that would end the change are refused, and so are commands that save. At most 5,000 lines of up to 1,000 characters can be sent at a time.
 2. GeekTerm shows all that will be sent, with its own commands in grey. Nothing has been sent yet. Lines that may cut your connection, or that remove or restart something, are marked, and you must say that you have looked at them. GeekTerm only knows some such commands, so a line without a mark is not a promise. The prompt is shown beside each terminal, so that you can see which device it is on now. Equipment that is open in two terminals gets the change once.
 3. When you say yes, GeekTerm reads and saves the configuration, sends the lines one at a time, and waits for the prompt after each. Nothing is sent if the terminal already stands in the configuration, or if its prompt has changed since you saw the plan. It stops at the first line that is refused, that asks a question, or that leaves the configuration. Typing in the terminal also stops it.
-4. It reads the configuration again, and **See changes** shows what became different. This is also done after a refusal, since some of the lines may be in effect.
+4. It reads the configuration again, and **See changes** shows what became different. This is also done after a refusal, since some of the lines may be in effect. The line that was refused is shown, and **Correct and send again** opens what you wrote. It is kept in memory only, until it is sent, the results are cleared, the terminal is closed or GeekTerm locks, and for 15 minutes at most.
 
 More than one device is taken one at a time, and the rest are left alone when it does not go well on one. They must be of the same kind.
 

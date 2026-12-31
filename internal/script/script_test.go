@@ -27,8 +27,10 @@ func (f *fake) Run(c string, _ time.Duration) (string, error) {
 	return "", errors.New("the prompt did not come back")
 }
 func (f *fake) Wait(w []*regexp.Regexp, _ time.Duration) (string, int, error) {
-	if w[0].MatchString("Password: ") {
-		return "Password: ", 0, nil
+	for _, s := range []string{"Password: ", "\nProceed? [confirm]", "\nsw1#"} {
+		if w[0].MatchString(s) {
+			return s, 0, nil
+		}
 	}
 	return "", 0, terminal.ErrLate
 }

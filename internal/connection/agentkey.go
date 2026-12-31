@@ -56,14 +56,9 @@ func (a *auth) fromAgent(socket, fingerprint string) ([]ssh.Signer, error) {
 	if path == "" {
 		return nil, errors.New("SSH agent: no agent available")
 	}
-	c, err := dialAgent(path)
+	all, err := a.held(path)
 	if err != nil {
-		return nil, fmt.Errorf("SSH agent: %w", err)
-	}
-	a.agent = c
-	all, err := agent.NewClient(c).Signers()
-	if err != nil {
-		return nil, fmt.Errorf("SSH agent: %w", err)
+		return nil, err
 	}
 	var certs, keys []ssh.Signer
 	for _, s := range all {
@@ -81,6 +76,38 @@ func (a *auth) fromAgent(socket, fingerprint string) ([]ssh.Signer, error) {
 		return nil, errors.New("the key that was chosen for this session is not in the SSH agent")
 	}
 	return append(certs, keys...), nil
+}
+
+// noAgent is an agent that is not running.
+type noAgent struct{ error }
+
+func (e noAgent) Unwrap() error { return e.error }
+
+// held asks an agent for its keys. It may wait for the user to unlock it, but
+// no longer than until the attempt ends, which closes the connection to it.
+func (a *auth) held(path string) ([]ssh.Signer, error) {
+	c, err := dialAgent(a.ctx, path)
+	if err != nil {
+		return nil, noAgent{fmt.Errorf("SSH agent: %w", err)}
+	}
+	a.mu.Lock()
+	if a.agent != nil {
+		a.agent.Close() // the server asks for keys once more
+	}
+	a.agent = c
+	if a.ended {
+		c.Close()
+	}
+	a.mu.Unlock()
+	keys, err := agent.NewClient(c).Signers()
+	if a.over() == errTimeout {
+		return nil, a.fail(errAgent)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("SSH agent: %w", err)
+	}
+	a.w.restart() // the user may have to approve the key too
+	return keys, nil
 }
 
 // AgentKey is a key in an agent. The agent never gives the key itself.
@@ -119,13 +146,13 @@ func AgentKeys(ctx context.Context, socket string) ([]AgentKey, error) {
 	if path == "" {
 		return nil, errors.New("no agent available")
 	}
-	c, err := dialAgent(path)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	c, err := dialAgent(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("SSH agent: %w", err)
 	}
 	defer c.Close()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	defer context.AfterFunc(ctx, func() { c.Close() })()
 	list, err := agent.NewClient(c).List()
 	if err != nil {

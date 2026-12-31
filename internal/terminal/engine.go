@@ -150,6 +150,11 @@ func (e *Engine) SameServer(ctx context.Context, id string) (bool, error) {
 	return err == nil && way == wayTo(s.Host, eff), err
 }
 
+// placeOf is where a typed user name belongs: another server never gets it.
+func placeOf(host string, eff sessions.Effective) string {
+	return fmt.Sprintf("%q %d %q", host, eff.Port, eff.JumpHostID)
+}
+
 func wayTo(host string, eff sessions.Effective) string {
 	return fmt.Sprintf("%q %d %q %q", host, eff.Port, eff.Username, eff.CredentialID)
 }
@@ -204,6 +209,8 @@ type control struct {
 		Port int    `json:"port"`
 		User string `json:"user"`
 	} `json:"quick"`
+	User     string   `json:"user"`   // typed for an earlier connection of this terminal
+	UserAt   string   `json:"userAt"` // where that was
 	Cols     int      `json:"cols"`
 	Rows     int      `json:"rows"`
 	Bytes    int      `json:"bytes"`
@@ -221,6 +228,8 @@ type event struct {
 	Error    bool                 `json:"error,omitempty"`
 	Term     string               `json:"term,omitempty"`  // names the terminal
 	Files    bool                 `json:"files,omitempty"` // it can move files
+	User     string               `json:"user,omitempty"`  // the name that the user typed, and that worked
+	UserAt   string               `json:"userAt,omitempty"`
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
@@ -360,7 +369,11 @@ func (e *Engine) Serve(s Stream) {
 		t.auto = &auto{ctx: c, cancel: stop, on: true, extra: len(steps) == 0}
 		t.mu.Unlock()
 	}
-	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
+	up := event{Type: "state", State: "connected", Term: id, Files: client != nil, User: connection.TypedUser(conn)}
+	if up.User != "" {
+		up.UserAt = placeOf(t.host, t.eff)
+	}
+	t.send(up)
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
@@ -421,7 +434,14 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 	t.mu.Lock()
 	t.replies[id] = ch
 	t.mu.Unlock()
-	t.send(event{Type: "question", ID: id, Question: &q})
+	question := event{Type: "question", ID: id, Question: &q}
+	r, _ := t.s.(*relay)
+	if r != nil {
+		b, _ := json.Marshal(question)
+		r.ask(id, append([]byte{frameControl}, b...))
+	} else {
+		t.send(question)
+	}
 	select {
 	case a := <-ch:
 		return a, nil
@@ -429,6 +449,9 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 		t.mu.Lock()
 		delete(t.replies, id)
 		t.mu.Unlock()
+		if r != nil {
+			r.settle(id)
+		}
 		t.send(event{Type: "withdrawn", ID: id})
 		return connection.Answer{}, ctx.Err()
 	}
@@ -510,7 +533,8 @@ func (t *term) receive() {
 			go t.sendBreak(conn)
 		case "reply":
 			t.mu.Lock()
-			if ch := t.replies[c.ID]; ch != nil {
+			r, _ := t.s.(*relay)
+			if ch := t.replies[c.ID]; ch != nil && (r == nil || r.answered(c.ID)) {
 				delete(t.replies, c.ID)
 				ch <- connection.Answer{OK: c.OK, Values: c.Values, Remember: c.Remember}
 			}
@@ -792,7 +816,11 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	}
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
-	c, err := t.dial(ctx, s)
+	user := open.User
+	if open.UserAt != placeOf(s.Host, t.eff) {
+		user = ""
+	}
+	c, err := t.dial(ctx, s, user)
 	if err == nil && s.ID != "" && t.alone == nil {
 		t.e.Sessions.Touch(ctx, s.ID)
 	}
@@ -806,7 +834,8 @@ func (e *Engine) savedProxy(ctx context.Context, id string) (*sessions.Proxy, er
 	return e.Proxy(ctx, id)
 }
 
-func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
+// dial connects. user is for a session without a user name.
+func (t *term) dial(ctx context.Context, s *sessions.Session, user string) (connection.Conn, error) {
 	if s.Protocol == sessions.ProtocolLocal {
 		shell := ""
 		if t.e.Shell != nil {
@@ -865,6 +894,9 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		hops = append(hops, tg)
 	}
 	last := &hops[len(hops)-1]
+	if last.AsksUser() {
+		last.Username = user
+	}
 	eff := route[len(route)-1].Effective
 	last.Forwards, last.AgentForwarding, last.Command = eff.Forwards, eff.AgentForwarding, eff.RemoteCommand
 	if t.alone != nil { // what the user did not ask for just now

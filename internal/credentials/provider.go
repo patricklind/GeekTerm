@@ -123,9 +123,22 @@ func (Keychain) Validate(ref string) error {
 	return nil
 }
 
+// ErrNotInKeychain is for a reference that was made on another computer, or
+// whose value has been removed.
+var ErrNotInKeychain error = notInKeychain{}
+
+type notInKeychain struct{}
+
+func (notInKeychain) Error() string {
+	return "it is not in the keychain of this computer; type it again and save it"
+}
+func (notInKeychain) Unwrap() error { return keyring.ErrNotFound }
+
 func (Keychain) Resolve(_ context.Context, ref string) (*Secret, error) {
 	v, err := keyring.Get(keychainService, strings.TrimPrefix(ref, keychainScheme+"://"))
-	if err != nil {
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil, ErrNotInKeychain
+	} else if err != nil {
 		return nil, fmt.Errorf("system credential store: %w", err)
 	}
 	return NewSecret([]byte(v)), nil

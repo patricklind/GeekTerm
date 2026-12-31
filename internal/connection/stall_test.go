@@ -2,6 +2,7 @@ package connection
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -201,4 +202,37 @@ func TestLostJumpHostIsReported(t *testing.T) {
 		t.Fatal(err, s)
 	}
 	c.Close()
+}
+
+// The jump host stops after the login to the last server, which itself takes
+// the login and then never answers.
+func TestJumpHostStallsBeforeTheTerminal(t *testing.T) {
+	st := &stall{}
+	st.cond = sync.NewCond(&st.mu)
+	defer st.set(false)
+	jump := testssh.Start(t, testssh.Options{Password: "pw"})
+	mute := testssh.Start(t, testssh.Options{Password: "pw", Mute: true})
+	j := stallingProxy(t, jump.Addr, st)
+	j.Username = "admin"
+	last := Target{Host: mute.Host, Port: mute.Port, Username: "admin", TimeoutSec: 2}
+	d := passwordDialer(t)
+	up := make(chan bool, 2)
+	d.Audit = func(kind, _ string) {
+		if kind == "ssh.connected" {
+			up <- true
+		}
+	}
+	done := make(chan error, 1)
+	go func() { _, err := d.SSH(t.Context(), []Target{j, last}, "xterm", 80, 24); done <- err }()
+	<-up
+	<-up
+	st.set(true)
+	select {
+	case err := <-done:
+		if !errors.Is(err, errTimeout) {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the time limit was ignored")
+	}
 }

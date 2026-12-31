@@ -28,6 +28,8 @@
 | `internal/update` | Finds new versions, checks their signature and fetches them; Wails exchanges the program |
 | `internal/report` | Bug reports: to the receiver in `relay` (JavaScript, for Cloudflare Workers) or to a form in the browser |
 | `internal/nettools` | Ping and traceroute with the programs of the system, port check, DNS lookup, subnets, and who an address belongs to (RDAP, and the list of IEEE for MAC addresses). The port check and DNS can use the SSH connection of a terminal, and ping and traceroute can run on its server |
+| `internal/app/features.go`, `frontend/src/features.ts` | The functions that can be turned off. The preferences hold the names of those that are off, so a new function is on by itself. Every service asks `Core.on` before it starts something |
+| `frontend/src/steps.ts` | Scripts as steps: writes the code of the steps, and reads code back as steps only when it can show all of it. What is saved and run is always the code |
 | `frontend/src/diagnostics.ts` | Deterministic local checks on bounded plain text read from the xterm buffer or pasted by the user; no commands or network requests |
 | `internal/charset` | Character sets other than UTF-8, between the connection and the terminal |
 | `internal/inventory` | Reads devices from NetBox and LibreNMS, and consoles from GNS3, EVE-NG and Cisco Modeling Labs |

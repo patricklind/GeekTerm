@@ -126,7 +126,7 @@ func main() {
 		}
 		if forget {
 			if err := core.ForgetLock(ctx); err != nil {
-				return "", err
+				fatal(err) // the data is open, so there is nothing to repair
 			}
 		}
 		d.workspace.Load(ctx)
@@ -185,6 +185,7 @@ type desktop struct {
 	ready     atomic.Bool // set once windows can be opened
 
 	lang atomic.Value // string; empty until the first menu
+	off  atomic.Value // string; the functions that the menu was made without
 
 	mu       sync.Mutex
 	live     map[uint]int  // terminals with a connection, per window
@@ -236,11 +237,7 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	if action != "" {
 		url += "#" + neturl.PathEscape(action)
 	}
-	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
-		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
-		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
-	})
+	w := d.app.Window.NewWithOptions(windowOptions(url))
 	d.used(w.ID())
 	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
 		d.used(w.ID())
@@ -393,13 +390,15 @@ func (d *desktop) tr(da, en string) string {
 	return da
 }
 
-// updateMenu builds the menu in the chosen language, if that has changed.
+// updateMenu builds the menu in the chosen language and with the functions that
+// are on, if either has changed.
 func (d *desktop) updateMenu() {
 	p, err := d.system.Preferences(context.Background())
 	if err != nil {
 		slog.Error("read preferences", "error", err)
 	}
-	if l := p.Spoken(); d.lang.Swap(l) == l {
+	l, off := p.Spoken(), strings.Join(p.Off, " ")
+	if was, _ := d.off.Swap(off).(string); d.lang.Swap(l) == l && was == off {
 		return
 	}
 	m := d.menu()

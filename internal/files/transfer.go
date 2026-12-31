@@ -60,10 +60,24 @@ type ResumeItem struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 	Dir     bool      `json:"dir"`
-	Held    bool      `json:"held,omitempty"` // something empty holds its local name
+	Held    bool      `json:"held,omitempty"`  // something empty holds its local name
+	Short   bool      `json:"short,omitempty"` // it ended too early, and is not here
 }
 
-const resumeRecordVersion = 1
+// Version 1 knows nothing of short files, and would end as if they had come.
+// So a list with one has version 2, which older programs do not offer, and
+// leave out when they save the lists again.
+const (
+	resumeRecordVersion = 1
+	resumeShortVersion  = 2
+)
+
+func recordVersion(items []ResumeItem) int {
+	if slices.ContainsFunc(items, func(x ResumeItem) bool { return x.Short }) {
+		return resumeShortVersion
+	}
+	return resumeRecordVersion
+}
 
 type job struct {
 	t      Transfer // guarded by Manager.mu, as is all but run and rest
@@ -168,6 +182,21 @@ func (m *Manager) place(term string) string {
 	return m.Place(term)
 }
 
+// Folder is where a download that is done was saved on this computer.
+func (m *Manager) Folder(id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.jobs {
+		if j.t.ID == id && !j.t.Up && j.t.State == "done" {
+			return j.to, nil
+		}
+	}
+	return "", ErrNoFolder
+}
+
+// ErrNoFolder is for a transfer that has been cleared.
+var ErrNoFolder = errors.New("the transfer is not in the list any more")
+
 func (m *Manager) Cancel(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -176,6 +205,13 @@ func (m *Manager) Cancel(id string) {
 			j.cancel(errCancelled)
 		}
 	}
+}
+
+// Busy tells whether a transfer is running or waiting.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.jobs, func(j *job) bool { return !ended(j.t.State) })
 }
 
 func ended(s string) bool { return s != "waiting" && s != "running" }
@@ -343,16 +379,21 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 	<-before
 	defer close(after)
 	err := ctx.Err()
+	if err == nil && m.Allowed != nil {
+		err = m.Allowed()
+	}
 	if err == nil {
 		var sweep *sync.RWMutex
 		if j.t.Up && j.place != "" {
 			sweep = m.sweep(j.place)
-			sweep.RLock()
+			err = enter(ctx, sweep)
 		}
-		m.update(j, true, func(t *Transfer) { t.State = "running" })
-		err = j.run(j, c)
-		if sweep != nil {
-			sweep.RUnlock()
+		if err == nil {
+			m.update(j, true, func(t *Transfer) { t.State = "running" })
+			err = j.run(j, c)
+			if sweep != nil {
+				sweep.RUnlock()
+			}
 		}
 	}
 	resume := false
@@ -372,7 +413,7 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 		m.forget([]*job{j})
 	}
 	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
-		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		late, stop := context.WithTimeout(m.leaving(), min(m.limit(), 5*time.Second))
 		m.tidy(late, term, c)
 		stop()
 	}
@@ -449,6 +490,7 @@ type item struct {
 	dir      bool
 	time     time.Time
 	held     bool // the name was taken on this computer, by something empty
+	short    bool // it ended too early, and is not here; its size is then 0
 }
 
 // Download copies to a folder on this computer. Nothing there is replaced; a
@@ -501,8 +543,20 @@ func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
 			}
 			continue
 		}
+		var before int64
 		if err == nil {
+			m.mu.Lock()
+			before = j.t.Done - r.got
+			m.mu.Unlock()
 			err = m.get(j, c, root, x)
+		}
+		if errors.Is(err, errShort) && j.ctx.Err() == nil && len(r.list) > 1 {
+			// It says nothing of the others. In the count it is left out.
+			size := x.size
+			x.size, x.short = 0, true
+			m.update(j, false, func(t *Transfer) { t.Total -= size; t.Done = before })
+			m.note(j)
+			continue
 		}
 		if err != nil {
 			// The names stay taken as long as it can go on: see forget.
@@ -510,7 +564,26 @@ func (m *Manager) fetch(j *job, c *sftp.Client, root *os.Root) error {
 		}
 		m.update(j, false, func(t *Transfer) { t.Files++ })
 	}
-	return nil
+	return tooShort(r.list)
+}
+
+// tooShort tells which files ended too early. It is nil when none did.
+func tooShort(list []item) error {
+	var all []string
+	for _, x := range list {
+		if x.short {
+			all = append(all, x.from)
+		}
+	}
+	const most = 10
+	more := ""
+	if n := len(all) - most; n > 0 {
+		all, more = all[:most], fmt.Sprintf(" + %d", n)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the rest was fetched, but these files ended before the size that the server gave: %s%s", strings.Join(all, ", "), more)
 }
 
 // list finds what to fetch, and takes the names on this computer.
@@ -619,6 +692,7 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	at, how, more, sum := "", 0, int64(0), newTally()
 	if r.half != "" {
 		i, err := root.Lstat(r.half)
+		got := r.got
 		// A killed program can leave more than it noted. That part is compared
 		// with what comes: see tail.
 		same := err == nil && i.Mode().IsRegular() && i.Size() >= r.got && i.Size() <= x.size && src.i.Size() == x.size && src.i.ModTime().Equal(x.time)
@@ -628,8 +702,14 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 			if err != nil {
 				same = false
 			} else {
-				same = equalSamples(src.f, partial, r.got)
-				_ = partial.Close()
+				// A server that does not answer says nothing of the file.
+				same, err = wait(j.ctx, 10*m.limit(), func() (bool, error) {
+					defer partial.Close()
+					return equalSamples(src.f, partial, got)
+				})
+				if err != nil {
+					return err
+				}
 			}
 		}
 		if same {
@@ -681,7 +761,8 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	}
 	x.held = false
 	m.note(j)
-	_, err = m.copy(j, func(w *meter) (int64, error) { return pull(w, src.f, r.got, src.i.Size()) }, &meter{m: m, j: j, w: &tail{f: dst, at: r.got, left: more}, sum: sum, at: at, index: r.at})
+	from := r.got // one that is given up may look at it late
+	_, err = m.copy(j, func(w *meter) (int64, error) { return pull(w, src.f, from, src.i.Size()) }, &meter{m: m, j: j, w: &tail{f: dst, at: from, left: more}, sum: sum, at: at, index: r.at})
 	if err2 := dst.Close(); err == nil {
 		err = here(err2)
 	}
@@ -820,8 +901,8 @@ type meter struct {
 	idle *time.Timer
 	w    io.Writer
 	r    io.Reader
-	// For downloads: the sum of what is written, and the name it is written to.
-	sum   *tally
+	sum  *tally // of what passes, if somebody asks
+	// For downloads: the name it is written to, and which one of the list.
 	at    string
 	index int
 	// ended tells that r had no more, and not the server.
@@ -854,6 +935,9 @@ func (x *meter) Read(b []byte) (int, error) {
 		return 0, context.Cause(x.ctx)
 	}
 	n, err := x.r.Read(b)
+	if x.sum != nil {
+		x.sum.add(b[:n])
+	}
 	if err != io.EOF {
 		err = here(err)
 	} else {
@@ -910,6 +994,7 @@ type Pick struct {
 	Names  []string `json:"names"`
 	InUse  []string `json:"inUse"` // of these, already in the folder
 	Folder string   `json:"folder"`
+	Within bool     `json:"within"` // a folder is in use, and there may be new files in it
 }
 
 // Pick remembers local paths that the user has chosen or dropped.
@@ -945,6 +1030,7 @@ func (m *Manager) Compare(ctx context.Context, term, dir, id string) (*Pick, err
 		for _, x := range paths {
 			if _, err := c.Lstat(path.Join(dir, filepath.Base(x))); err == nil {
 				in = append(in, filepath.Base(x))
+				p.Within = p.Within || isFolder(x)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
@@ -964,11 +1050,38 @@ func (m *Manager) Compare(ctx context.Context, term, dir, id string) (*Pick, err
 // Upload sends a choice to a folder on the server. Existing files are only
 // replaced when the user has agreed to it.
 func (m *Manager) Upload(term, dir, id string, replace bool) error {
-	if err := check(dir); err != nil {
-		return err
-	}
 	paths, err := m.picked(id)
 	if err != nil {
+		return err
+	}
+	return m.upload(term, dir, id, paths, replace, false)
+}
+
+func isFolder(p string) bool {
+	i, err := os.Stat(p)
+	return err == nil && i.IsDir()
+}
+
+// UploadNew sends those of a choice that are not in the folder yet, also those
+// inside a folder that is there. One that appears meanwhile is not replaced.
+func (m *Manager) UploadNew(ctx context.Context, term, dir, id string) error {
+	paths, err := m.picked(id)
+	if err != nil {
+		return err
+	}
+	p, err := m.Compare(ctx, term, dir, id)
+	if err != nil {
+		return err
+	}
+	paths = slices.DeleteFunc(slices.Clone(paths), func(x string) bool { return slices.Contains(p.InUse, filepath.Base(x)) && !isFolder(x) })
+	if len(paths) == 0 {
+		return errors.New("all of them are on the server already")
+	}
+	return m.upload(term, dir, id, paths, false, true)
+}
+
+func (m *Manager) upload(term, dir, id string, paths []string, replace, fresh bool) error {
+	if err := check(dir); err != nil {
 		return err
 	}
 	var names []string
@@ -1032,6 +1145,15 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 				return err
 			}
 			x := &list[r.at]
+			if fresh && !x.dir && !r.ours && r.got == 0 {
+				_, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Lstat(x.to) })
+				if err == nil {
+					m.update(j, false, func(t *Transfer) { t.Total -= x.size })
+					continue
+				} else if !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
+				}
+			}
 			if err := m.put(j, c, x, replace); err != nil {
 				return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
 			}
@@ -1078,10 +1200,12 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	} else if r.beside == "" {
 		return m.write(j, c, x, x.to, replace)
 	}
-	remove := func() {
-		_, _ = wait(context.Background(), m.limit(), func() (none, error) { return none{}, c.Remove(r.beside) })
-		r.beside, r.got, r.ours = "", 0, false
+	remove := func() bool {
+		beside := r.beside
+		_, err := wait(m.leaving(), m.limit(), func() (none, error) { return none{}, c.Remove(beside) })
+		return err == nil || errors.Is(err, fs.ErrNotExist)
 	}
+	gone := func() { r.beside, r.got, r.ours = "", 0, false }
 	err := m.write(j, c, x, r.beside, true)
 	if err == nil {
 		_, err = wait(j.ctx, m.limit(), func() (none, error) {
@@ -1099,13 +1223,14 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if err != nil && j.ctx.Err() == nil && !r.stopped(j, err) {
 			// Such as a file that is mounted by itself. It can still be written.
 			remove()
+			gone()
 			r.direct = true
 			m.update(j, false, func(t *Transfer) { t.Done -= x.size })
 			return m.write(j, c, x, x.to, replace)
 		}
 	}
-	if err != nil && !r.stopped(j, err) {
-		remove()
+	if err != nil && !r.stopped(j, err) && remove() {
+		gone() // or else it is noted for the next time: see leftover
 	}
 	return err
 }
@@ -1172,6 +1297,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return here(err)
 	}
 	defer src.Close()
+	began := time.Now()
 	i, err := src.Stat()
 	if err != nil {
 		return here(err)
@@ -1200,6 +1326,12 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 	if _, err := src.Seek(from, io.SeekStart); err != nil {
 		return here(err)
 	}
+	// Of the first n bytes as they are here. What the server has of them from
+	// before a loss was only compared in samples: see same.
+	sum := newTally()
+	if err := sum.read(j.ctx, io.NewSectionReader(src, 0, from)); err != nil {
+		return err
+	}
 	if isNew {
 		r.ours = true // also when the answer to the next question is lost
 	}
@@ -1223,7 +1355,10 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		// one is missing, which is not the size of the file.
 		at, _ := dst.Seek(0, io.SeekCurrent)
 		return at, err
-	}, &meter{m: m, j: j, r: src})
+	}, &meter{m: m, j: j, r: src, sum: sum})
+	if err == nil {
+		err = sent(j.ctx, src, i, began, n, sum)
+	}
 	lost := err != nil && r.stopped(j, err)
 	if r.got = 0; lost {
 		r.got = max(from, n)
@@ -1233,7 +1368,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		go dst.Close()
 		return err
 	}
-	_, end := wait(context.Background(), m.limit(), func() (none, error) {
+	_, end := wait(m.leaving(), m.limit(), func() (none, error) {
 		end := dst.Close()
 		if drop {
 			_ = c.Remove(to)
@@ -1247,6 +1382,36 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return fmt.Errorf("the file on the server is incomplete now: %w", plain(err))
 	}
 	return err
+}
+
+// sent tells whether the first n bytes, which have been sent, are what the
+// file has. It may have become longer meanwhile, as a log does. The whole of
+// it is only read again when its time or size has moved, or when the time is so
+// new that it need not move: some disks count in steps of two seconds.
+//
+// A file that was replaced by a rename is still the old one here. That is sent
+// whole, as it was at the start, so it is right to call it done. A change
+// through a memory map may not move the time, and is then not seen.
+func sent(ctx context.Context, src *os.File, was fs.FileInfo, began time.Time, n int64, sum *tally) error {
+	if n < was.Size() {
+		return errShrunk
+	}
+	now, err := src.Stat()
+	if err != nil {
+		return here(err)
+	}
+	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) && began.Sub(was.ModTime()) > 3*time.Second {
+		return nil
+	}
+	again := newTally()
+	if err := again.read(ctx, io.NewSectionReader(src, 0, n)); err != nil {
+		return err
+	}
+	a, x := sum.proof()
+	if b, y := again.proof(); a != n || b != n || x != y {
+		return errOther
+	}
+	return nil
 }
 
 // same is compare for a job. When it cannot be told, it is not the same.

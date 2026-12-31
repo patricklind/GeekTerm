@@ -581,3 +581,54 @@ func TestScheduleTimeDuringNewAttempts(t *testing.T) {
 		until("it does not stop", func(x ScheduleState) bool { return !x.Running })
 	}
 }
+
+// Each day it runs once, also when the clock is changed at midnight.
+func TestScheduleAtAMidnightThatIsMoved(t *testing.T) {
+	every := []int{0, 1, 2, 3, 4, 5, 6}
+	for _, c := range []struct {
+		zone, day, at, want string
+		days                []int
+	}{
+		{"America/Sao_Paulo", "2018-11-04", "00:00", "2018-11-04 01:00", every}, // a Sunday without midnight
+		{"America/Sao_Paulo", "2018-11-04", "00:00", "2018-11-04 01:00", []int{0}},
+		{"America/Sao_Paulo", "2018-11-04", "00:30", "2018-11-04 01:00", []int{0}},
+		{"America/Sao_Paulo", "2018-11-04", "00:00", "", []int{6}},
+		{"America/Sao_Paulo", "2018-02-17", "23:30", "2018-02-17 23:30", every}, // twice 23:30
+		{"America/Sao_Paulo", "2018-02-18", "00:00", "2018-02-18 00:00", every},
+		{"America/Havana", "2026-03-08", "00:00", "2026-03-08 01:00", every},
+		{"America/Havana", "2026-11-01", "00:30", "2026-11-01 00:30", every}, // twice 00:30
+		{"Pacific/Apia", "2011-12-30", "00:00", "", every},                   // there was no such day
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		day := must(time.ParseInLocation("2006-01-02 15:04", c.day+" 12:00", loc))
+		x := Schedule{On: true, At: c.at, Days: c.days}
+		var last int64
+		ran := map[string][]string{}
+		for now := day.Add(-60 * time.Hour); now.Before(day.Add(60 * time.Hour)); now = now.Add(time.Minute) {
+			slot, ok := x.latest(now)
+			if ok && last != 0 && slot.Unix() > last {
+				d := now.Format("2006-01-02")
+				ran[d] = append(ran[d], now.Format("2006-01-02 15:04"))
+			}
+			if ok {
+				last = max(last, slot.Unix())
+			}
+			if n := x.next(now); n != 0 && n <= now.Unix() {
+				t.Fatal("the next time has passed", now)
+			}
+		}
+		if got := strings.Join(ran[c.day], ","); got != c.want {
+			t.Errorf("%+v: %q %v", c, got, ran)
+		}
+		if len(c.days) == 7 {
+			for d, l := range ran {
+				if len(l) != 1 {
+					t.Error(c, d, l)
+				}
+			}
+		}
+	}
+}

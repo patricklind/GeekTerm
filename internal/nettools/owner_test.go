@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -112,15 +113,18 @@ func TestOwner(t *testing.T) {
 		t.Fatal(*asked)
 	}
 	for in, part := range map[string]string{
-		"193.0.0.1":   "did not answer", // sent on to an address without encryption
-		"193.0.0.2":   "too often",
-		"193.0.0.3":   errNobody.Error(),
-		"11.0.0.1":    errNobody.Error(),
-		"AS7":         "does not understand",
-		"AS1":         errNobody.Error(),
-		"example.com": errOwner.Error(),
-		"":            errOwner.Error(),
-		"8.8.8.8/x":   errOwner.Error(),
+		"193.0.0.1":        "did not answer", // sent on to an address without encryption
+		"193.0.0.2":        "too often",
+		"193.0.0.3":        errNobody.Error(),
+		"11.0.0.1":         errNobody.Error(),
+		"AS7":              "does not understand",
+		"AS1":              errNobody.Error(),
+		"example":          errOwner.Error(),
+		"10.0.0.256":       errOwner.Error(),
+		"aa.bb.cc.dd.ee.f": errOwner.Error(), // not a name to ask DNS about
+		"a b.example":      errOwner.Error(),
+		"":                 errOwner.Error(),
+		"8.8.8.8/x":        errOwner.Error(),
 	} {
 		if _, err := r.Owner(ctx, in, makers); err == nil || !strings.Contains(err.Error(), part) {
 			t.Errorf("%q: %v", in, err)
@@ -146,6 +150,33 @@ func TestOwner(t *testing.T) {
 	stop()
 	if _, err := r.Owner(stopped, "8.8.8.8", makers); !errors.Is(err, context.Canceled) {
 		t.Error(err)
+	}
+}
+
+// A name is looked up, and the answer is about the address that it has.
+func TestOwnerOfName(t *testing.T) {
+	r, makers, asked := registry(t)
+	r.resolve = func(_ context.Context, name, _ string) (netip.Addr, error) {
+		switch name {
+		case "dns.example":
+			return netip.MustParseAddr("8.8.8.8"), nil
+		case "sw1.example":
+			return netip.MustParseAddr("fe80::1%en0"), nil
+		}
+		return netip.Addr{}, errors.New("nothing was found for " + name)
+	}
+	if o, err := r.Owner(t.Context(), " dns.example ", makers); err != nil || o.Asked != "dns.example" || o.Text != "8.8.8.8" || o.Name != "GOGL" {
+		t.Errorf("%+v %v", o, err)
+	}
+	*asked = nil
+	if o, err := r.Owner(t.Context(), "sw1.example", makers); err != nil || o.Asked != "sw1.example" || o.Use != "link" {
+		t.Errorf("%+v %v", o, err)
+	}
+	if _, err := r.Owner(t.Context(), "gone.example", makers); err == nil || !strings.Contains(err.Error(), "nothing was found") {
+		t.Error(err)
+	}
+	if len(*asked) != 0 {
+		t.Error("asked", *asked)
 	}
 }
 

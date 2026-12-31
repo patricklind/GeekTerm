@@ -94,7 +94,7 @@ func TestKeyOfTheSession(t *testing.T) {
 		"a file and not the profile": {own, ownPrint, ownPrint, "", &credentials.Profile{KeyPath: profiles, PassphraseRef: "op://a/b/pw", CertPath: "/none", AgentSocket: "system"}},
 		"the profile's own":          {profiles, profilePrint, profilePrint, "", &credentials.Profile{KeyPath: profiles, PassphraseRef: "op://a/b/pw", AgentSocket: "system"}},
 		"not there":                  {"agent:system:" + ownPrint, ownPrint, "", "is not in the SSH agent", nil},
-		"no file":                    {filepath.Join(dir, "x"), ownPrint, "", "no such file", nil},
+		"no file":                    {filepath.Join(dir, "x"), ownPrint, "", "was not found; choose it again", nil},
 		"then the password":          {own, "", ownPrint, "", &credentials.Profile{PasswordRef: "op://a/b/pw"}},
 	} {
 		var mu sync.Mutex

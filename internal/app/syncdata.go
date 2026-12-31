@@ -131,8 +131,16 @@ const (
 )
 
 // The preferences that belong to one computer: its screen, its fonts and disks,
-// what it starts with, and how careful it is.
-var ownPreferences = []string{"logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+// what it starts with, which functions are used, and how careful it is.
+var ownPreferences = []string{"off", "logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+
+// dropOwn takes them out. Capital letters do not matter when it is read, so
+// they do not here either.
+func dropOwn[V any](m map[string]V) {
+	maps.DeleteFunc(m, func(k string, _ V) bool {
+		return slices.ContainsFunc(ownPreferences, func(own string) bool { return strings.EqualFold(own, k) })
+	})
+}
 
 // lists are settings that hold several things, each with a name of its own.
 var lists = map[string]struct {
@@ -295,9 +303,7 @@ func localData(ctx context.Context, tx *sql.Tx, known map[string]cloud.Entry, me
 			if json.Unmarshal([]byte(v), &m) != nil {
 				continue // it is not used here either
 			}
-			for _, k := range ownPreferences {
-				delete(m, k)
-			}
+			dropOwn(m)
 			out[name] = pack(m)
 		default:
 			if !json.Valid([]byte(v)) {
@@ -390,7 +396,7 @@ type written struct {
 	changed   []string
 	forget    []string // references in the keychain
 	skipped   []error
-	preserved []string // records of an older version, whose terminal settings were known
+	preserved []string // sent again as they are here: terminal settings that an older version lacks, and logins that are used
 	knowing   []string // records that are used here, and tell about terminal settings
 }
 
@@ -496,7 +502,6 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			old := have[id]
 			if r.Gone {
 				goneLogins = append(goneLogins, id)
-				w.forget = append(w.forget, old.PasswordRef, old.PassphraseRef)
 			} else if err := json.Unmarshal(r.Value, &x); err != nil || x.ID != id {
 				bad(r, err)
 				continue
@@ -545,9 +550,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			if r.Gone || json.Unmarshal(r.Value, &m) != nil {
 				continue
 			}
-			for _, k := range ownPreferences {
-				delete(m, k)
-			}
+			dropOwn(m)
 			v, err := readSetting(ctx, tx, kind)
 			if err != nil {
 				return w, err
@@ -575,7 +578,28 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			note(kind)
 		}
 	}
-	if err := errors.Join(sessions.Sync(ctx, tx, tree), credentials.Sync(ctx, tx, logins, goneLogins)); err != nil {
+	if err := sessions.Sync(ctx, tx, tree); err != nil {
+		return w, err
+	}
+	// A profile cannot be deleted while something uses it. The other computer did
+	// not know that something here does: the profile stays, and goes back there.
+	if len(goneLogins) > 0 {
+		used, err := usedLogins(ctx, tx)
+		if err != nil {
+			return w, err
+		}
+		goneLogins = slices.DeleteFunc(goneLogins, func(id string) bool {
+			p, here := have[id]
+			if !here || !used[id] {
+				w.forget = append(w.forget, p.PasswordRef, p.PassphraseRef)
+				return false
+			}
+			w.preserved = append(w.preserved, "profile/"+id)
+			w.skipped = append(w.skipped, fmt.Errorf("%s: the profile was deleted on another computer, but it is used here, so it was kept", p.Name))
+			return true
+		})
+	}
+	if err := credentials.Sync(ctx, tx, logins, goneLogins); err != nil {
 		return w, err
 	}
 	for name, rs := range byList {
@@ -584,6 +608,32 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 		}
 	}
 	return w, nil
+}
+
+// usedLogins are the profiles that a session or folder points at.
+func usedLogins(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+	folders, list, err := sessions.AllIn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	add := func(s sessions.Settings) {
+		for _, id := range []*string{s.CredentialID, s.ProxyCredentialID} {
+			if id != nil {
+				used[*id] = true
+			}
+		}
+		for _, x := range s.LoginSteps {
+			used[x.CredentialID] = true
+		}
+	}
+	for _, f := range folders {
+		add(f.Settings)
+	}
+	for _, s := range list {
+		add(s.Settings)
+	}
+	return used, nil
 }
 
 func named(v json.RawMessage, field, id string) error {

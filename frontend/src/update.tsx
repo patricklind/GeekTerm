@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, message, type Info, type UpdateState } from "./api";
 import { t, terr } from "./i18n";
+import { RELEASES } from "./settings";
 import { Modal } from "./ui";
 
 export function UpdateDialog({ x, ask, open, onClose }: { x: UpdateState | null; /** Nothing has been chosen, so nothing is done by itself. */ ask: boolean; open: (action: string) => void; onClose: () => void }) {
@@ -39,6 +40,7 @@ export function UpdateDialog({ x, ask, open, onClose }: { x: UpdateState | null;
         {state === "fetching" && <button type="button" onClick={() => act(api.cancelUpdate)}>{t("Stop")}</button>}
         {state === "ready" && <button type="button" className="primary" onClick={() => act(api.restartUpdate)}>{t("Restart now")}</button>}
         {(state === "idle" || state === "latest" || state === "available") && <button type="button" onClick={() => act(api.checkUpdate)}>{state !== "idle" ? t("Look again") : t("Look now")}</button>}
+        {state === "off" && <button type="button" onClick={() => act(() => api.openURL(RELEASES))}>{t("Open the page…")}</button>}
         {news && x!.page && <button type="button" onClick={() => act(() => api.openURL(x!.page))}>{t("Open the page of the version")}</button>}
       </div>
     </Modal>

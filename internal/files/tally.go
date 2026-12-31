@@ -54,7 +54,18 @@ func (t *tally) start(ctx context.Context, root *os.Root, name string, size int6
 		return err
 	}
 	defer f.Close()
-	from, b := io.LimitReader(f, size), make([]byte, 1<<20)
+	if err := t.read(ctx, io.LimitReader(f, size)); err != nil {
+		return err
+	}
+	if n, _ := t.proof(); n != size {
+		return errors.New("the partial file has changed")
+	}
+	return nil
+}
+
+// read adds all that a file on this computer still has.
+func (t *tally) read(ctx context.Context, from io.Reader) error {
+	b := make([]byte, 1<<20)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -62,15 +73,11 @@ func (t *tally) start(ctx context.Context, root *os.Root, name string, size int6
 		n, err := from.Read(b)
 		t.add(b[:n])
 		if err == io.EOF {
-			break
+			return nil
 		} else if err != nil {
-			return err
+			return here(err)
 		}
 	}
-	if n, _ := t.proof(); n != size {
-		return errors.New("the partial file has changed")
-	}
-	return nil
 }
 
 // intact tells whether the partial file is what this program left.
@@ -121,7 +128,7 @@ var checkpointEvery = 15 * time.Second
 const checkpointItems = 5000
 
 func (x item) kept() ResumeItem {
-	return ResumeItem{From: x.from, To: x.to, Size: x.size, ModTime: x.time, Dir: x.dir, Held: x.held}
+	return ResumeItem{From: x.from, To: x.to, Size: x.size, ModTime: x.time, Dir: x.dir, Held: x.held, Short: x.short}
 }
 
 // note keeps what a checkpoint needs to know of the files, as only the
@@ -192,12 +199,13 @@ func (j *job) halfway(x *meter) (ResumeRecord, bool) {
 			t.Done += x.Size
 		}
 	}
-	return ResumeRecord{Version: resumeRecordVersion, Transfer: t, Place: j.place, To: j.to, Items: items, At: x.index, Got: got, Half: x.at, PartialProof: proof, WholeProof: whole}, true
+	return ResumeRecord{Version: recordVersion(items), Transfer: t, Place: j.place, To: j.to, Items: items, At: x.index, Got: got, Half: x.at, PartialProof: proof, WholeProof: whole}, true
 }
 
 // mend makes a record fit what a killed program left, which can be further
 // than was noted. It only looks, as nobody has asked for anything yet. It
-// reports false when there is nothing to go on with.
+// reports false when there is nothing to go on with. If all had come by then,
+// At is after the last item.
 func mend(root *os.Root, r *ResumeRecord) bool {
 	if _, err := root.Lstat(r.Half); err == nil {
 		proof, err := prefixProof(root, r.Half, r.Got)

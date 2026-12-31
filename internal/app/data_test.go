@@ -201,3 +201,67 @@ func TestKeyFileMissing(t *testing.T) {
 		t.Fatal("changed")
 	}
 }
+
+// The key of an older backup is never replaced, and without room for the key
+// nothing is written.
+func TestBackupKeepsOtherKeys(t *testing.T) {
+	keyring.MockInit()
+	ctx, to := context.Background(), t.TempDir()
+	c := must(NewCore(ctx, t.TempDir()))
+	defer c.Close()
+	must(0, NewDataService(c, Home{Dir: c.Dir}).Encrypt(ctx, "a long test password"))
+	at := func(n string) string { return filepath.Join(to, n) }
+	read := func(n string) string { b, _ := os.ReadFile(at(n)); return string(b) }
+	mine := string(must(os.ReadFile(filepath.Join(c.Dir, "geekterm.key"))))
+
+	must(0, c.backup(ctx, at("new.db")))
+	if read("new.key") != mine || read("new.db") == "" {
+		t.Fatal("no backup, or no key")
+	}
+	must(0, c.backup(ctx, at("new.db"))) // the same key is no other key
+
+	must(0, os.WriteFile(at("old.key"), []byte("the only key"), 0o600))
+	must(0, os.WriteFile(at("old.db"), []byte("the older backup"), 0o600))
+	for _, n := range []string{"old.db", "old.bak", "old"} {
+		if err := c.backup(ctx, at(n)); err == nil || !strings.Contains(err.Error(), at("old.key")) {
+			t.Error(n, err)
+		}
+	}
+	if read("old.key") != "the only key" || read("old.db") != "the older backup" {
+		t.Error("the older backup or its key was replaced")
+	}
+	// Its key would take the place of the backup itself.
+	for _, n := range []string{"x.key", "x.KEY"} {
+		if c.backup(ctx, at(n)) == nil {
+			t.Error(n)
+		}
+	}
+	if l, _ := os.ReadDir(to); len(l) != 4 {
+		t.Error("left something", l)
+	}
+	// When the backup cannot take its place, nothing is left, and a key that was
+	// there stays.
+	must(0, os.MkdirAll(at("dir.db/full"), 0o700))
+	must(0, os.MkdirAll(at("new.x/full"), 0o700))
+	for _, n := range []string{"dir.db", "new.x"} {
+		if c.backup(ctx, at(n)) == nil {
+			t.Error(n, "was replaced")
+		}
+		if _, err := os.Stat(at(n + ".partial")); err == nil {
+			t.Error("a partial copy is left", n)
+		}
+	}
+	if _, err := os.Stat(at("dir.key")); err == nil || read("new.key") != mine {
+		t.Error("a key is left, or one that was there is gone")
+	}
+	// A link that goes nowhere is no key, and the key in use is no copy: a new
+	// password or decrypting would change it.
+	if err := os.Symlink(at("gone"), at("link.key")); err == nil {
+		if c.backup(ctx, at("link.db")) == nil || read("link.db") != "" {
+			t.Error("a backup without its key")
+		}
+	}
+	if c.backup(ctx, filepath.Join(c.Dir, "geekterm.bak")) == nil {
+		t.Error("the key in use was taken for the key of the backup")
+	}
+}

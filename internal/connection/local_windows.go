@@ -161,6 +161,9 @@ func (c *localConn) end() {
 
 func (c *localConn) Wait() string {
 	<-c.done
+	if c.status == 0 {
+		return LoggedOut
+	}
 	return "exit status " + strconv.FormatUint(uint64(c.status), 10)
 }
 

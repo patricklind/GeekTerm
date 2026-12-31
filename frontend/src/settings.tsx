@@ -2,9 +2,11 @@
 // of the terminals shown while it is being chosen.
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api, message, type Info, type Preferences, type Settings } from "./api";
+import { isOff, mergeOff, NAMES, NEEDS, type Fn } from "./features";
 import { t, terr } from "./i18n";
 import { matches, systemOf, type System } from "./logic";
 import { allSchemes, schemeName } from "./schemes";
+import { searchWords } from "./networds";
 import { Icon, Modal } from "./ui";
 
 /** What can be seen at once, before it is saved. */
@@ -27,8 +29,11 @@ const words = (os: System) => ({
   linux: { system: t("the desktop"), files: t("Show in the file manager"), reader: "Orca", store: t("the keyring of the desktop"), clouds: "Dropbox, OneDrive, Google Drive", font: "DejaVu Sans Mono", alt: "Alt", notice: t("Flash the button on the taskbar") },
 })[os];
 
-const RELEASES = "https://github.com/patricklind/GeekTerm/releases/latest";
+export const RELEASES = "https://github.com/patricklind/GeekTerm/releases/latest";
+const FILLED = "{name} {host} {date} {time} {year} {month} {day} {hour} {minute} {second}"; // as in the dialog of a session
+const FUNCTIONS_PAGE = 1;
 let lastPage = 0; // the window opens where it was left
+export const openAtFunctions = () => { lastPage = FUNCTIONS_PAGE; };
 
 /** Passes on only what can be used; an unfinished number is put back when the field is left. */
 function Num({ value, set, min, max, step = 1, holder }: { value: number | undefined; set: (n: number | undefined) => void; min: number; max: number; step?: number; holder?: string }) {
@@ -42,7 +47,7 @@ interface Opt { label: string; hint?: string; more?: string; keys: (keyof Prefer
 interface Group { name: string; rows: (Opt | false | undefined)[] }
 
 export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { prefs: Preferences; preview: (p: Partial<Preferences> | null) => void; open: (action: string) => void; onSaved: (p: Partial<Preferences>) => void; onClose: () => void }) {
-  const [p, setP] = useState(prefs), [std, setStd] = useState<Preferences | null>(null), [info, setInfo] = useState<Info | null>(null);
+  const [p, setP] = useState(prefs), [first] = useState(prefs), [std, setStd] = useState<Preferences | null>(null), [info, setInfo] = useState<Info | null>(null);
   const [q, setQ] = useState(""), [at, setAt] = useState(lastPage), [err, setErr] = useState("");
   const id = useId();
   useEffect(() => { api.info().then(setInfo, () => {}); api.defaultPreferences().then(setStd, () => {}); }, []);
@@ -57,6 +62,8 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const save = async () => {
     const x = Object.fromEntries(Object.entries(p).filter(([k, v]) => !same(v, prefs[k as keyof Preferences]))) as Partial<Preferences>;
+    if (same(p.off, first.off)) delete x.off;
+    else x.off = mergeOff(prefs.off, first.off, p.off); // another window may have turned others off
     if (Object.keys(x).length) { await api.changePreferences(x); onSaved(x); }
   };
   // What is chosen here is kept when another window is opened from here.
@@ -67,8 +74,8 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
   const num = (k: "fontSize" | "scrollback" | "lineHeight" | "letterSpacing" | "scrollSpeed" | "fastScroll" | "retries" | "lockMinutes", label: string, min: number, max: number, hint?: string, step?: number): Opt =>
     ({ label, hint, keys: [k], el: <Num value={p[k]} min={min} max={max} step={step} set={(n) => up({ [k]: n })} /> });
   const pick = <K extends keyof Preferences>(k: K, label: string, options: [Preferences[K], string][], hint?: string): Opt =>
-    ({ label, hint, more: options.map((o) => o[1]).join(" "), keys: [k], el: <select value={String(p[k])} onChange={(e) => up({ [k]: options.find((o) => String(o[0]) === e.target.value)![0] })}>{options.map(([v, n]) => <option key={String(v)} value={String(v)}>{n}</option>)}</select> });
-  const button = (label: string, text: string, action: string, hint?: string): Opt => ({ label, hint, keys: [], plain: true, el: <button type="button" onClick={() => void go(action)}>{text}</button> });
+    ({ label, hint, more: `${options.map((o) => o[1]).join(" ")} ${searchWords()[k] ?? ""}`, keys: [k], el: <select value={String(p[k])} onChange={(e) => up({ [k]: options.find((o) => String(o[0]) === e.target.value)![0] })}>{options.map(([v, n]) => <option key={String(v)} value={String(v)}>{n}</option>)}</select> });
+  const button = (label: string, text: string, action: string, hint?: string): Opt => ({ label, hint, more: `${text} ${searchWords()[action] ?? ""}`, keys: [], plain: true, el: <button type="button" onClick={() => void go(action)}>{text}</button> });
   const text = (k: "username" | "termType" | "logName" | "logLine", label: string, holder: string, hint?: string): Opt =>
     ({ label, hint, keys: ["defaults"], el: <input value={p.defaults[k] ?? ""} placeholder={holder} maxLength={256} spellCheck={false} autoCapitalize="off" onChange={(e) => all({ [k]: e.target.value || undefined })} /> });
   const every = (k: "logEnabled" | "logDaily" | "logAppend", label: string, hint?: string): Opt => ({ label, hint, keys: ["defaults"], el: <input type="checkbox" checked={!!p.defaults[k]} onChange={(e) => all({ [k]: e.target.checked || undefined })} /> });
@@ -80,11 +87,17 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       <span>{schemeName(s)}</span></label>)}</div> };
   };
 
+  const fn = (f: Fn, hint: string): Opt => {
+    const needs = NEEDS[f], stuck = !!needs && isOff(p.off, needs);
+    return { label: t(NAMES[f]), hint: stuck ? t("Needs {name}.", { name: t(NAMES[needs]) }) : hint, keys: ["off"],
+      el: <input type="checkbox" disabled={stuck} checked={!isOff(p.off, f)} onChange={(e) => up({ off: e.target.checked ? p.off.filter((x) => x !== f) : [...p.off, f] })} /> };
+  };
+
   const folder = (what: "logs" | "data") => <button type="button" onClick={() => api.showFolder(what).catch((e) => setErr(message(e)))}>{w.files}</button>;
   const gone = !!p.fontFamily && !hasFont(p.fontFamily), typed = other || (!!p.fontFamily && !fonts.includes(p.fontFamily));
   const lostShell = !!info && !!p.shell && !info.shells.some((s) => s.id === p.shell);
 
-  const pages: { name: string; icon: string; groups: Group[] }[] = [
+  const pages: { name: string; icon: string; intro?: string; groups: Group[] }[] = [
     { name: t("General"), icon: "gear", groups: [
       { name: t("When GeekTerm starts"), rows: [
         pick("restore", t("At start"), [["tabs", t("Bring back tabs, connect with Enter")], ["connect", t("Bring back tabs and connect")], ["off", t("Start empty")]]),
@@ -97,6 +110,16 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         yes("notices", w.notice, t("When a connection is lost or asks for something, and when scripts, transfers and scheduled readings are done. Only while you work in another program.")) ] },
       { name: t("Several computers"), rows: [
         button(t("The same sessions on several computers"), t("Synchronise…"), "sync", t("Encrypted, through your own cloud folder: {list}.", { list: w.clouds })) ] } ] },
+    // At FUNCTIONS_PAGE.
+    { name: t("Functions"), icon: "list", intro: t("Turn off what you do not use. It disappears from menus, toolbar and keys on this computer. Nothing you have saved is deleted."), groups: [
+      { name: t("Commands and configurations"), rows: [
+        fn("commands", t("Commands you send often.")), fn("scripts", t("Several steps that run by themselves.")),
+        fn("configs", t("Save, compare and send configurations.")), fn("schedules", t("Reads configurations at fixed times.")) ] },
+      { name: t("Files"), rows: [
+        fn("files", t("Move files over SSH.")), fn("modem", t("For equipment without SFTP, such as over a serial cable.")), fn("tftp", t("Lets equipment fetch files from this computer.")) ] },
+      { name: t("Other tools"), rows: [
+        fn("network", t("Ping, route, ports, DNS and more.")), fn("diagnose", t("Looks for faults in what the equipment has written.")),
+        fn("inventory", t("Makes sessions from NetBox, LibreNMS and labs.")), fn("scratchpad", t("Notes beside the terminal.")) ] } ] },
     { name: t("Appearance"), icon: "look", groups: [
       { name: t("Window"), rows: [
         pick("theme", t("Theme"), [["system", t("Follow {system}", { system: w.system })], ["dark", t("Dark")], ["light", t("Light")]]),
@@ -139,9 +162,9 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       { name: t("When the network is lost"), rows: [yes("reconnect", t("Reconnect by itself"), t("Never after a refused login.")), num("retries", t("Number of attempts"), 1, 1000)] },
       { name: t("For all sessions"), rows: [
         text("username", t("User name"), t("ask when connecting"), t("A folder or a session can always have its own.")),
-        { label: t("Keepalive (seconds)"), hint: t("0 turns it off."), keys: ["defaults"], el: <Num value={p.defaults.keepaliveSec} holder="30" min={0} max={3600} set={(n) => all({ keepaliveSec: n })} /> },
-        { label: t("Timeout (seconds)"), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
-        text("termType", t("Terminal type"), "xterm-256color") ] } ] },
+        { label: t("Keepalive (seconds)"), hint: t("Sends a small sign of life so that a quiet connection is not cut. 0 turns it off."), keys: ["defaults"], el: <Num value={p.defaults.keepaliveSec} holder="30" min={0} max={3600} set={(n) => all({ keepaliveSec: n })} /> },
+        { label: t("Timeout (seconds)"), hint: t("How long to wait for a server before giving up."), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
+        text("termType", t("Terminal type"), "xterm-256color", t("Leave it unless the equipment shows strange characters.")) ] } ] },
     { name: t("Security"), icon: "lock", groups: [
       { name: t("Data on this computer"), rows: [button(t("Encryption, and where the data is"), t("Move or encrypt…"), "data", t("Protects hosts, user names and notes if somebody gets the files."))] },
       { name: t("When you leave the computer"), rows: [button(t("Lock GeekTerm with a password"), t("Lock…"), "lock-setup", t("Hides all windows until the password is typed. Terminals stay connected."))] },
@@ -151,7 +174,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
     { name: t("Logs"), icon: "note", groups: [
       { name: t("For all sessions"), rows: [
         every("logEnabled", t("Log every session to a file"), t("The log holds what is shown in the terminal, not passwords that are typed blind. A folder or a session can choose otherwise.")),
-        text("logName", t("File name"), "{name}_{date}_{time}"), every("logDaily", t("New file each day")), every("logAppend", t("Continue in the file if it exists")), text("logLine", t("Before each line"), "[{time}] ") ] },
+        text("logName", t("File name"), "{name}_{date}_{time}", t("Below the log folder; / makes a folder. {names} are filled in: {list}", { names: "{name}", list: FILLED })), every("logDaily", t("New file each day")), every("logAppend", t("Continue in the file if it exists")), text("logLine", t("Before each line"), "[{time}] ", t("Leave it empty for nothing. {list} are filled in.", { list: FILLED })) ] },
       { name: t("Folder"), rows: [{ label: t("Log folder"), more: w.files, hint: p.logDir || info?.logDir, keys: ["logDir"], plain: true, el: <span className="two">{!p.logDir || p.logDir === prefs.logDir ? folder("logs") : null}<button type="button" onClick={() => api.pickLogDir().then((d) => { if (d) up({ logDir: d }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button>{p.logDir && <button type="button" onClick={() => up({ logDir: "" })}>{t("Standard")}</button>}</span> }] } ] },
     { name: t("Updates"), icon: "refresh", groups: [
       { name: t("New versions of GeekTerm"), rows: [
@@ -191,10 +214,11 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         <nav aria-label={t("Categories")}>{pages.map((x, i) => <button type="button" key={x.name} aria-current={!search && i === at ? "page" : undefined} onClick={() => { setQ(""); setAt(i); }}><Icon name={x.icon} />{x.name}</button>)}</nav></div>
       <div className="prefs" key={search ? "found" : at}>
         {err && <p className="error" role="alert">{terr(err)}</p>}
+        {!search && pages[at].intro && <p className="note">{pages[at].intro}</p>}
         {shown.map((g, i) => <section key={g.name} aria-labelledby={`${id}${i}`}><h3 id={`${id}${i}`}>{g.name}</h3><div className="group">{g.rows.map((r) => {
           const C = r.plain ? "div" : "label";
-          // Settings for all sessions share one key, so they are only put back together.
-          const back = std && r.keys.length && !r.keys.includes("defaults") && r.keys.some((k) => !same(p[k], std[k])) ? Object.fromEntries(r.keys.map((k) => [k, std[k]])) as Partial<Preferences> : null;
+          // Settings for all sessions share one key, and so do the functions, so they are only put back together.
+          const back = std && r.keys.length && !r.keys.includes("defaults") && !r.keys.includes("off") && r.keys.some((k) => !same(p[k], std[k])) ? Object.fromEntries(r.keys.map((k) => [k, std[k]])) as Partial<Preferences> : null;
           return <div className="line" key={r.label}><C className={`opt${r.tall ? " tall" : ""}`}><span>{r.label}{r.hint && <small>{r.hint}</small>}</span>{r.el}</C>
             {back && <button type="button" className="back" title={t("Put back the standard value")} aria-label={`${t("Put back the standard value")}: ${r.label}`} onClick={() => { setOther(false); up(back); }}><Icon name="undo" /></button>}</div>;
         })}</div></section>)}
