@@ -13,7 +13,7 @@
 - Import and export have been tried with files in tests and with a simulated core, not through the file dialogs of the real application. The import from PuTTY was tried in the real application on macOS.
 - Automatic reconnection does not happen when a proxy command is used and the first attempt fails, since the command may have been refused a login.
 - PuTTY keys: tested with files made by the tests after PuTTY's documentation, not with files from PuTTY itself. Keys protected with Argon2d must be saved again with Argon2id.
-- On Windows a new key file is made for you, the system and administrators only. This is written and compiled, but its test has not run on Windows yet. Files made by earlier versions keep the permissions of their folder.
+- On Windows a new key file is made for you, the system and administrators only. This is tested on GitHub's Windows computers, not by hand. Files made by earlier versions keep the permissions of their folder.
 - Putting a key on a server needs a Unix shell there. Network equipment and Windows servers usually store keys in another way.
 - The Windows program has only been started by the build server. The local shell, the SSH agent and the dialogs have not been tried there. Its packages are not signed, so Windows will warn about them.
 - The macOS build is not notarized, and neither is the `.pkg`.
@@ -78,7 +78,7 @@
 - NOC Diagnose does not run case-linked ping, traceroute, TCP, or DNS checks, retain cases, or create a previewed incident report yet. Live CLI recognition covers 109 licensed NAPALM parser templates plus a small set of generic interface-state and non-zero counter patterns, not every vendor or release; it can miss truncated or wrapped messages and does not validate commands against the connected device. Real equipment coverage remains untested. The 500 scenario entries are original GeekTerm text with source references and are redistributed under the repository license; unlicensed curated parser rows are excluded from the repository.
 - An SSH key in the agent on Windows can be chosen, but has not been tried there. A key that was chosen for a session is not shown by name if the agent is not running, only by its fingerprint.
 - A recorded script holds passwords that were written in a command. Single keys are recorded only as answers to yes or no.
-- A script runs in a process of its own and is stopped when it uses more than 512 MB. On macOS and Linux that process watches itself every few milliseconds, so it can use somewhat more for a moment. GeekTerm takes at most about 22 MB at a time from it. On Windows the system also sets a limit of 2 GB, which has not been tried there. Each running script takes a process, so one in 100 terminals starts 100.
+- A script runs in a process of its own and is stopped when it uses more than 512 MB. On macOS and Linux that process watches itself every few milliseconds, so it can use somewhat more for a moment. GeekTerm takes at most about 22 MB at a time from it. On Windows the system also sets a limit of 2 GB; there the limit of 512 MB is tested on GitHub's computers, and the one of the system is not. Each running script takes a process, so one in 100 terminals starts 100.
 - Commands are held back when a terminal asks for a password. The check reads the text on the screen, so an unusual prompt can be missed.
 - The question before a risky command covers common commands only.
 - There are no messages in the notification centre. macOS refuses them from a program that Apple has not signed for, so the icon shows a number instead.
@@ -89,6 +89,6 @@
 - A character that the chosen character set does not have is sent as a question mark. That also counts for a password that is typed in the terminal. ISO 2022 and national replacement sets are missing.
 - Proxies cannot use Kerberos or NTLM login, and GeekTerm does not read the proxy settings of the operating system.
 - When the user name of a session is stored as a reference, GeekTerm connects twice: once to check the host key and once to log in. A proxy command therefore runs twice.
-- On Windows a proxy command and the programs that it started are stopped together when the session ends. This is written and compiled, but its test has not run on Windows yet.
+- On Windows a proxy command and the programs that it started are stopped together when the session ends. This is tested on GitHub's Windows computers, not by hand.
 - Passwords cannot be reliably wiped from memory (see the security document).
 - The Go module path is `github.com/geekterm/geekterm`, which differs from the repository address. Building works; `go install` from the address does not.

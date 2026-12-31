@@ -114,7 +114,7 @@ Session logs contain whatever the device printed. If a device echoes a password,
 - Keychain items on macOS can be read by other software you run, for example through `/usr/bin/security`.
 - A typed password or passphrase is remembered only if you tick it, for that user and server or key file, after a login that worked. It stays in memory, without a time limit, until it is refused, **Lock and Forget Passwords** is chosen, or GeekTerm quits. One-time codes are never offered to be remembered.
 - The interface names key files by an id. It can reach the keys in `~/.ssh` and files chosen in a dialog of the system, and never gets the private part. Passphrases for keys go from the interface to the core once, when they are typed.
-- New keys are saved with access for the owner only. On Windows that means you, the system and administrators, set when the file is made and not taken from its folder; its test has not run on Windows yet.
+- New keys are saved with access for the owner only. On Windows that means you, the system and administrators, set when the file is made and not taken from its folder; tested on GitHub's Windows computers.
 - A PuTTY key file is used only if its checksum is right and its private part belongs to its public part. How much memory and time it may ask for is limited.
 - Putting a key on a server gives whoever has the key access to it. It is done only after a confirmation that names the server, sends only the public part, and is noted in the audit list.
 - Key files in `~/.ssh` are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.

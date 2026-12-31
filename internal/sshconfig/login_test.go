@@ -200,8 +200,8 @@ func TestBlockIsDecidedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"config": "Match host sw1\n HostName 10.0.0.1\n User other\n Include more\n IdentitiesOnly yes\nMatch host sw2\n Include more\nHost *\n IdentityAgent /late\n",
-		"more":   "IdentityFile /one\nHost sw1\n IdentityAgent none\nMatch host sw1\n IdentityFile /no\n",
+		"config": "Match host sw1\n HostName 10.0.0.1\n User other\n Include more\n IdentitiesOnly yes\nMatch host sw2\n Include more\nHost *\n IdentityAgent ~/late\n",
+		"more":   "IdentityFile ~/one\nHost sw1\n IdentityAgent none\nMatch host sw1\n IdentityFile ~/no\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -211,10 +211,11 @@ func TestBlockIsDecidedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	in := func(n string) string { return filepath.Join(home, n) } // as the system writes it
 	for name, want := range map[string]Login{
-		"sw1": {Agent: "none", Files: []string{"/one"}, Only: true},
-		"sw2": {Agent: "/late", Files: []string{"/one"}},
-		"sw3": {Agent: "/late"},
+		"sw1": {Agent: "none", Files: []string{in("one")}, Only: true},
+		"sw2": {Agent: in("late"), Files: []string{in("one")}},
+		"sw3": {Agent: in("late")},
 	} {
 		address := name
 		if name == "sw1" {
