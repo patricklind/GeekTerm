@@ -29,6 +29,8 @@ const (
 	syncLook   = 30 * time.Second // how often the folder is looked at
 	syncWhole  = 10 * time.Minute // how often everything is, also without a reason
 	syncSoon   = 2 * time.Second  // after a change here
+	syncOwn    = "sync-own"       // what this computer had for itself when it began
+	syncMend   = 2 * time.Minute  // how long its file must be damaged before it is made anew
 )
 
 // syncConfig is saved in the database, without the key.
@@ -74,6 +76,7 @@ type syncer struct {
 	folder *cloud.Folder
 	fresh  bool // the first time since the start
 	whole  time.Time
+	mend   time.Duration // shorter in tests
 
 	mu    sync.Mutex
 	state SyncState
@@ -85,7 +88,7 @@ type syncer struct {
 }
 
 func newSyncer(c *Core) *syncer {
-	return &syncer{c: c, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
+	return &syncer{c: c, mend: syncMend, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
 		state: SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}}
 }
 
@@ -235,6 +238,16 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 		return nil, false, err
 	}
 	files, news, bad := s.folder.Read(ctx)
+	// Damaged, and not on its way: this computer has everything that was in it.
+	// Its data is not touched, and the file is kept under another name.
+	since, broken := s.folder.Damaged(s.conf.Device)
+	if broken && since >= s.mend {
+		if err := s.setAside(ctx); err != nil {
+			return nil, false, err
+		}
+		files, news, bad = s.folder.Read(ctx)
+		dirty, broken = true, false
+	}
 	if files == nil && bad != nil {
 		return nil, false, bad
 	}
@@ -278,11 +291,28 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	slices.SortFunc(list, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
 	s.show(func(x *SyncState) { x.Others, x.Missing = list, need })
 	if mine == nil || !sameRecords(mine.Records, all) {
+		if broken { // the others do not have to wait
+			if err := s.setAside(ctx); err != nil {
+				return skipped, true, err
+			}
+		}
 		if err := s.write(ctx, s.folder, all, false); err != nil {
 			return skipped, true, err
 		}
 	}
 	return skipped, true, bad
+}
+
+// setAside keeps the damaged file of this computer under another name.
+func (s *syncer) setAside(ctx context.Context) error {
+	name, err := s.folder.SetAside(s.conf.Device)
+	if err != nil {
+		return err
+	}
+	slog.Warn("synchronisation: the file of this computer was damaged and is made again", "kept", name)
+	_ = s.c.DB.Audit(ctx, "sync.damaged", name)
+	s.show(func(*SyncState) { s.dirty = true }) // until the new one is written
+	return nil
 }
 
 func sameRecords(a, b []cloud.Record) bool {
@@ -316,7 +346,20 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	begins := s.conf.Join || len(known) == 0 && len(others) > 0
 	now := time.Now().UnixMilli()
+	own, err := readOwn(ctx, tx, s.conf.ID)
+	if err != nil {
+		return nil, w, nil, err
+	}
+	had := len(own)
+	if begins {
+		own = ownAtBegin(own, known, local, now)
+	}
 	todo := cloud.Merge(known, local, others, me, now, begins, joined)
+	if own = cloud.PutBack(known, todo, own, me, joined); begins || len(own) != had {
+		if err := writeSetting(ctx, tx, syncOwn, string(pack(ownList{s.conf.ID, own}))); err != nil {
+			return nil, w, nil, err
+		}
+	}
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -358,7 +401,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	// A client that predates terminal settings may have replaced a session or
 	// folder without those fields. Publish what was preserved here as a new
 	// record, so every other computer receives the same values,
-	// also when they were cleared.
+	// also when they were cleared. A login profile that is kept is sent again too.
 	for _, key := range w.preserved {
 		e, ok := known[key]
 		if !ok || local[key] == nil {
@@ -698,5 +741,5 @@ func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record,
 
 func clearKnown(ctx context.Context, c *Core) error {
 	_, err := c.DB.ExecContext(ctx, "DELETE FROM sync_records")
-	return err
+	return errors.Join(err, c.DB.SetSetting(ctx, syncOwn, ""))
 }

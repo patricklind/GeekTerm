@@ -62,7 +62,10 @@ func TestPlaces(t *testing.T) {
 
 // Many computers change things at random, with clocks that are wrong, and end
 // up alike.
-func TestMergeSettles(t *testing.T) {
+func TestMergeSettles(t *testing.T)                { settles(t, 500) }
+func TestMergeSettlesWithWrongClocks(t *testing.T) { settles(t, 100*ahead) }
+
+func settles(t *testing.T, apart int64) {
 	type box struct {
 		known map[string]Entry
 		local map[string]json.RawMessage
@@ -72,7 +75,7 @@ func TestMergeSettles(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 1))
 		var all []*box
 		for i := range 4 {
-			all = append(all, &box{map[string]Entry{}, map[string]json.RawMessage{}, 1000 + int64(i)*r.Int64N(500)})
+			all = append(all, &box{map[string]Entry{}, map[string]json.RawMessage{}, 1000 + int64(i)*r.Int64N(apart)})
 		}
 		names := []string{"a", "b", "c", "d"}
 		files := make([][]Record, 4)
@@ -197,5 +200,40 @@ func TestFolder(t *testing.T) {
 	}
 	if _, err := Create(ctx, dir, pw); !errors.Is(err, ErrFetch) {
 		t.Fatal(err)
+	}
+}
+
+// A time that cannot be right does not win over a change here that is not sent.
+func TestMergeWithAClockThatIsWrong(t *testing.T) {
+	const now, year = int64(1_800_000_000_000), int64(365 * 24 * 3600 * 1000)
+	none := func(string, json.RawMessage, json.RawMessage) json.RawMessage { return nil }
+	js := func(s string) json.RawMessage { return json.RawMessage(s) }
+	for _, c := range []struct {
+		at   int64
+		here string // "" is deleted
+		want string
+	}{
+		{now + year, "2", "2"},
+		{now + 60_000, "2", "3"}, // clocks are never quite alike
+		{now + year, "", "3"},    // nothing is deleted for it
+	} {
+		known := map[string]Entry{"k": {Record{Key: "k", Value: js("1"), At: now - 1000, By: "a"}, js("1")}}
+		local := map[string]json.RawMessage{}
+		if c.here != "" {
+			local["k"] = js(c.here)
+		}
+		theirs := Record{Key: "k", Value: js("3"), At: c.at, By: "a"}
+		Merge(known, local, []Record{theirs}, "b", now, false, none)
+		if e := known["k"]; string(e.Value) != c.want || e.At < c.at {
+			t.Errorf("%+v: %+v", c, e)
+		}
+		// It does not win for ever: the next change does, on any computer.
+		e := known["k"]
+		e.Seen = e.Value
+		known["k"] = e
+		Merge(known, map[string]json.RawMessage{"k": js("4")}, []Record{theirs}, "b", now+1, false, none)
+		if e := known["k"]; string(e.Value) != "4" || !e.newer(theirs) {
+			t.Errorf("%+v: %+v", c, e)
+		}
 	}
 }

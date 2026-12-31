@@ -741,11 +741,7 @@ func (s *SystemService) Backup(ctx context.Context) (string, error) {
 	if err != nil || p == "" {
 		return "", err
 	}
-	if err := s.c.replace(p, func(tmp string) error { return s.c.DB.Backup(ctx, tmp) }); err != nil || !s.c.DB.Encrypted() {
-		return p, err
-	}
-	// It is encrypted too, and cannot be opened without this.
-	return p, keeper(s.c.Dir).CopyTo(strings.TrimSuffix(p, filepath.Ext(p)) + ".key")
+	return p, s.c.backup(ctx, p)
 }
 
 // replace writes a file the user has chosen in a save dialog, which has

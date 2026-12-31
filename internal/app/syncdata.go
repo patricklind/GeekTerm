@@ -368,6 +368,59 @@ func joined(key string, mine, theirs json.RawMessage) json.RawMessage {
 	return nil
 }
 
+// ownList is what this computer had for itself when it began to take part in
+// the synchronisation ID. See cloud.PutBack. It is not sent.
+type ownList struct {
+	ID   string      `json:"id"`
+	List []cloud.Own `json:"list"`
+}
+
+func readOwn(ctx context.Context, tx *sql.Tx, id string) ([]cloud.Own, error) {
+	v, err := readSetting(ctx, tx, syncOwn)
+	var x ownList
+	if err != nil || v == "" || json.Unmarshal([]byte(v), &x) != nil || x.ID != id {
+		return nil, err
+	}
+	return x.List, nil
+}
+
+// ownAtBegin adds what is here and was not when this computer took part before.
+// What it had then stays in the list if it still has it.
+func ownAtBegin(own []cloud.Own, known map[string]cloud.Entry, local map[string]json.RawMessage, now int64) (out []cloud.Own) {
+	for _, o := range own {
+		if o.Value = common(o.Key, o.Value, local[o.Key], true); o.Value != nil {
+			out = append(out, o)
+		}
+	}
+	for _, key := range []string{"commands", "keys", "scratchpad"} {
+		if v := common(key, local[key], known[key].Seen, false); v != nil {
+			out = append(out, cloud.Own{Key: key, Value: v, At: now})
+		}
+	}
+	return out
+}
+
+// common gives what of v is also in o, or what is not. nil is nothing.
+func common(key string, v, o json.RawMessage, in bool) json.RawMessage {
+	if key == "scratchpad" {
+		var a, b string
+		_, _ = json.Unmarshal(v, &a), json.Unmarshal(o, &b)
+		if a == "" || strings.Contains(b, a) != in {
+			return nil
+		}
+		return v
+	}
+	var a, b []json.RawMessage
+	_, _ = json.Unmarshal(v, &a), json.Unmarshal(o, &b)
+	a = slices.DeleteFunc(a, func(x json.RawMessage) bool {
+		return slices.ContainsFunc(b, func(y json.RawMessage) bool { return bytes.Equal(x, y) }) != in
+	})
+	if len(a) == 0 {
+		return nil
+	}
+	return pack(a)
+}
+
 func checkWhole(key string, v json.RawMessage) error {
 	switch key {
 	case "commands":
@@ -390,7 +443,7 @@ type written struct {
 	changed   []string
 	forget    []string // references in the keychain
 	skipped   []error
-	preserved []string // records of an older version, whose terminal settings were known
+	preserved []string // sent again as they are here: terminal settings that an older version lacks, and logins that are used
 	knowing   []string // records that are used here, and tell about terminal settings
 }
 
@@ -496,7 +549,6 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			old := have[id]
 			if r.Gone {
 				goneLogins = append(goneLogins, id)
-				w.forget = append(w.forget, old.PasswordRef, old.PassphraseRef)
 			} else if err := json.Unmarshal(r.Value, &x); err != nil || x.ID != id {
 				bad(r, err)
 				continue
@@ -575,7 +627,28 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			note(kind)
 		}
 	}
-	if err := errors.Join(sessions.Sync(ctx, tx, tree), credentials.Sync(ctx, tx, logins, goneLogins)); err != nil {
+	if err := sessions.Sync(ctx, tx, tree); err != nil {
+		return w, err
+	}
+	// A profile cannot be deleted while something uses it. The other computer did
+	// not know that something here does: the profile stays, and goes back there.
+	if len(goneLogins) > 0 {
+		used, err := usedLogins(ctx, tx)
+		if err != nil {
+			return w, err
+		}
+		goneLogins = slices.DeleteFunc(goneLogins, func(id string) bool {
+			p, here := have[id]
+			if !here || !used[id] {
+				w.forget = append(w.forget, p.PasswordRef, p.PassphraseRef)
+				return false
+			}
+			w.preserved = append(w.preserved, "profile/"+id)
+			w.skipped = append(w.skipped, fmt.Errorf("%s: the profile was deleted on another computer, but it is used here, so it was kept", p.Name))
+			return true
+		})
+	}
+	if err := credentials.Sync(ctx, tx, logins, goneLogins); err != nil {
 		return w, err
 	}
 	for name, rs := range byList {
@@ -584,6 +657,32 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 		}
 	}
 	return w, nil
+}
+
+// usedLogins are the profiles that a session or folder points at.
+func usedLogins(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+	folders, list, err := sessions.AllIn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	add := func(s sessions.Settings) {
+		for _, id := range []*string{s.CredentialID, s.ProxyCredentialID} {
+			if id != nil {
+				used[*id] = true
+			}
+		}
+		for _, x := range s.LoginSteps {
+			used[x.CredentialID] = true
+		}
+	}
+	for _, f := range folders {
+		add(f.Settings)
+	}
+	for _, s := range list {
+		add(s.Settings)
+	}
+	return used, nil
 }
 
 func named(v json.RawMessage, field, id string) error {

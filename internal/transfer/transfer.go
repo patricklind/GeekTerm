@@ -57,6 +57,8 @@ const (
 	// These do come along, and the user should know.
 	HasProxy = "proxy"
 	HasLog   = "log"
+	// The letters are read as Windows-1252, which can be wrong.
+	HasCharset = "charset"
 )
 
 // maxShown is how many of each kind the preview lists; all are counted.

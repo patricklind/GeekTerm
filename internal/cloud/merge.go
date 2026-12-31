@@ -18,6 +18,10 @@ type Record struct {
 // latest leaves room for a change after it, also when a clock is far ahead.
 const latest = math.MaxInt64 / 2
 
+// ahead is how far in the future a time may be before the clock it comes from,
+// or the one here, must be wrong.
+const ahead = 10 * 60 * 1000
+
 func (r Record) valid() bool {
 	return r.Key != "" && r.By != "" && r.At > 0 && r.At < latest && (r.Gone || json.Valid(r.Value))
 }
@@ -82,6 +86,12 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 			continue
 		}
 		r := stamp(k)
+		// A time that cannot be right does not decide over what was changed here
+		// and is not sent yet. This only keeps something: a deletion here does
+		// not count for more than it did.
+		if o, there := newest[k]; there && !begins && o.At > now+ahead && o.newer(r) {
+			r.At = o.At + 1
+		}
 		r.Value = v
 		known[k] = Entry{r, v}
 	}
@@ -108,4 +118,41 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 		todo = append(todo, r)
 	}
 	return todo
+}
+
+// Own is what a computer had for itself when it began to take part.
+type Own struct {
+	Key   string          `json:"key"`
+	Value json.RawMessage `json:"value"`
+	At    int64           `json:"at"` // when it began
+}
+
+// PutBack is for lists that are kept alike as a whole. When a computer begins
+// before all files are there, a list that comes later can be newer than the one
+// it has made, and yet be from before it began. Whoever made it cannot have
+// known what this computer had, which is then put together with it. todo is what
+// Merge returned. What is left of own is for the next time: a list that was
+// changed after this computer began decides by itself.
+func PutBack(known map[string]Entry, todo []Record, own []Own, me string, join func(key string, mine, theirs json.RawMessage) json.RawMessage) (left []Own) {
+	for i, r := range todo {
+		at := r
+		for _, o := range own {
+			if o.Key != r.Key || r.Gone || r.By == me || r.At >= o.At {
+				continue
+			}
+			if both := join(r.Key, o.Value, at.Value); both != nil && !bytes.Equal(both, at.Value) {
+				at = Record{Key: r.Key, By: me, At: r.At + 1, Value: both}
+			}
+		}
+		if at.By != r.By {
+			known[r.Key] = Entry{at, known[r.Key].Seen}
+			todo[i] = at
+		}
+	}
+	for _, o := range own {
+		if known[o.Key].At < o.At {
+			left = append(left, o)
+		}
+	}
+	return left
 }

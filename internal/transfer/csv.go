@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/geekterm/geekterm/internal/sessions"
 )
@@ -25,9 +27,42 @@ var columns = map[string]string{
 // Inventories often hold passwords. They must not end up in the database.
 var secretColumn = regexp.MustCompile(`(?i)pass|pwd|secret|token|kode|adgang|enable|key|community|credential|\b(pin|pw|psk)\b`)
 
+// What Windows-1252 has where Latin 1 has control characters. A space is a byte
+// that it does not have.
+var windows1252 = []rune("€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ")
+
+// tableText is the table as UTF-8. guessed says that nothing in the file tells
+// what it is written in, so that a person must look at it.
+func tableText(b []byte) (text []byte, guessed bool, err error) {
+	if bytes.HasPrefix(b, []byte{0xff, 0xfe}) || bytes.HasPrefix(b, []byte{0xfe, 0xff}) {
+		return []byte(decoded(b)), false, nil
+	}
+	unknown := errors.New("the letters in the table cannot be read. Save it as “CSV UTF-8” and choose it again")
+	if bytes.IndexByte(b, 0) >= 0 {
+		return nil, false, unknown
+	}
+	if utf8.Valid(b) {
+		return b, false, nil
+	}
+	for _, c := range b {
+		r := rune(c)
+		if c >= 0x80 && c < 0xa0 {
+			if r = windows1252[c-0x80]; r == ' ' {
+				return nil, false, unknown
+			}
+		}
+		text = utf8.AppendRune(text, r)
+	}
+	return text, true, nil
+}
+
 // readCSV reads a table with a header. Columns it does not know become the
 // session's own fields.
 func readCSV(b []byte, name string) (*Plan, error) {
+	b, guessed, err := tableText(b)
+	if err != nil {
+		return nil, err
+	}
 	r := csv.NewReader(bytes.NewReader(b))
 	first, _, _ := bytes.Cut(b, []byte("\n"))
 	for _, c := range ";\t" { // spreadsheets use ; where , is the decimal sign
@@ -41,6 +76,11 @@ func readCSV(b []byte, name string) (*Plan, error) {
 		return nil, errors.New("the table is empty")
 	}
 	p := newPlan("csv", name)
+	defer func() {
+		if guessed && !slices.ContainsFunc(p.Left, func(l *Left) bool { return l.What == HasCharset }) {
+			p.left(HasCharset, name, "") // only in the names of columns, or in what is not shown
+		}
+	}()
 	used := map[string]bool{}
 	named, address := false, false
 	for i := range head {
@@ -87,9 +127,13 @@ func readCSV(b []byte, name string) (*Plan, error) {
 		line, _ := r.FieldPos(0)
 		s := &sessions.Session{ID: fmt.Sprint("s", line), Protocol: sessions.ProtocolSSH, Meta: map[string]string{}}
 		bad, group := "", ""
+		var letters []string // to be looked at
 		for i, v := range row {
 			if v = strings.TrimSpace(v); v == "" || i >= len(head) || head[i] == "" {
 				continue
+			}
+			if guessed && head[i][0] == '=' && strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf }) {
+				letters = append(letters, v)
 			}
 			switch head[i] {
 			case "=name":
@@ -115,6 +159,9 @@ func readCSV(b []byte, name string) (*Plan, error) {
 			default:
 				s.Meta[head[i]] = v
 			}
+		}
+		if len(letters) > 0 {
+			p.left(HasCharset, strings.Join(letters, " · "), "")
 		}
 		if s.Protocol == "ssh2" {
 			s.Protocol = sessions.ProtocolSSH
