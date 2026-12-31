@@ -185,6 +185,7 @@ func (c *Core) Close() error {
 	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
+	c.Profiles.Discard(context.Background()) // of dialogs that went away with their window
 	return c.DB.Close()
 }
 
@@ -364,7 +365,15 @@ func (s *CredentialService) StoreInKeychain(value string) (string, error) {
 	if value == "" || len(value) > 4096 {
 		return "", errors.New("the secret is empty or too long")
 	}
-	return credentials.Keychain{}.Store(value)
+	return s.c.Profiles.Keep(value)
+}
+
+// DiscardFromKeychain removes what StoreInKeychain has saved for a dialog that
+// was cancelled. What is in use stays.
+func (s *CredentialService) DiscardFromKeychain(ctx context.Context, refs []string) {
+	if len(refs) > 0 {
+		s.c.Profiles.Discard(ctx, refs...)
+	}
 }
 
 func (s *CredentialService) OPInstalled() bool {
