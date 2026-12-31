@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -51,8 +52,10 @@ type Store struct {
 	// until it is in gone. It is never held while the keychain is asked, which
 	// may wait for the user.
 	mu    sync.Mutex
-	typed []string        // see Keep
-	gone  map[string]bool // removed from the keychain, or on the way out
+	typed []string // see Keep
+	// gone has what is removed from the keychain, or on the way out. The channel
+	// is closed when that has ended.
+	gone map[string]chan struct{}
 }
 
 func NewStore(db *database.DB, reg *Registry) *Store {
@@ -132,7 +135,7 @@ func (s *Store) save(ctx context.Context, p *Profile) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range p.refs() {
-		if s.gone[ref] {
+		if s.gone[ref] != nil {
 			return nil, errors.New("the password has been removed from the keychain; type it again")
 		}
 	}
@@ -175,14 +178,14 @@ func (s *Store) unused(ctx context.Context, refs ...string) (out []string) {
 		return nil
 	}
 	for _, ref := range refs {
-		if !InKeychain(ref) || s.gone[ref] || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
+		if !InKeychain(ref) || s.gone[ref] != nil || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
 			slices.ContainsFunc(list, func(p Profile) bool { return slices.Contains(p.refs(), ref) }) {
 			continue
 		}
 		if s.gone == nil {
-			s.gone = map[string]bool{}
+			s.gone = map[string]chan struct{}{}
 		}
-		s.gone[ref] = true
+		s.gone[ref] = make(chan struct{})
 		out = append(out, ref)
 	}
 	return out
@@ -201,6 +204,7 @@ func (s *Store) erase(ctx context.Context, refs []string) {
 		for _, ref := range refs {
 			err := s.Erase(ref)
 			s.mu.Lock()
+			close(s.gone[ref])
 			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				delete(s.gone, ref) // it is still there, and Discard tries again
 			} else {
@@ -213,6 +217,20 @@ func (s *Store) erase(ctx context.Context, refs []string) {
 	case <-done:
 	case <-ctx.Done():
 	case <-time.After(eraseWait):
+	}
+}
+
+// Wait waits until the removals that are under way have ended, or ctx has.
+func (s *Store) Wait(ctx context.Context) {
+	s.mu.Lock()
+	gone := slices.Collect(maps.Values(s.gone))
+	s.mu.Unlock()
+	for _, done := range gone {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 

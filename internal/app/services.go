@@ -189,14 +189,14 @@ func (c *Core) Close() error {
 	return c.DB.Close()
 }
 
-// discard removes passwords of dialogs that went away with their window. The
-// keychain may be locked and wait for the user, but quitting does not: then
-// they stay.
+// discard removes passwords of dialogs that went away with their window, and
+// lets removals that are under way end. The keychain may be locked and wait for
+// the user, but quitting does not: then they stay.
 func (c *Core) discard(limit time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	done := make(chan struct{})
-	go func() { c.Profiles.Discard(ctx); close(done) }()
+	go func() { c.Profiles.Discard(ctx); c.Profiles.Wait(ctx); close(done) }()
 	select {
 	case <-done:
 	case <-ctx.Done():

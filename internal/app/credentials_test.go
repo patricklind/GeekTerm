@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -263,5 +264,52 @@ func TestStuckKeychain(t *testing.T) {
 	close(free)
 	for range 2 { // the next test has a keychain of its own
 		<-ended
+	}
+}
+
+// Quitting gives removals that are under way the time to end.
+func TestQuittingWaitsForRemovals(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewCredentialService(c)
+	var refs []string
+	for range 3 {
+		ref, err := s.StoreInKeychain("synthetic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, ref)
+	}
+	p, err := s.Save(ctx, credentials.Profile{Name: "P", PasswordRef: refs[2]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	erase, begun := c.Profiles.Erase, make(chan bool, 3)
+	var one sync.Mutex // the keychain of the tests cannot take two at once
+	c.Profiles.Erase = func(ref string) error {
+		begun <- true
+		time.Sleep(300 * time.Millisecond)
+		one.Lock()
+		defer one.Unlock()
+		return erase(ref)
+	}
+	go s.DiscardFromKeychain(ctx, refs[:2])
+	go func() {
+		p.PasswordRef = ""
+		s.Save(ctx, *p) // the one before is not used any more
+	}()
+	<-begun
+	<-begun
+	if err := c.Close(); err != nil {
+		t.Error(err)
+	}
+	for i, ref := range refs {
+		if _, err := (credentials.Keychain{}).Resolve(ctx, ref); !errors.Is(err, keyring.ErrNotFound) {
+			t.Error("password", i, "is still in the keychain:", err)
+		}
 	}
 }
