@@ -220,7 +220,11 @@ func Save(path string, k crypto.Signer, comment string, pass []byte) error {
 }
 
 func create(path string, b []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	open := os.OpenFile
+	if mode&0o077 == 0 {
+		open = createPrivate
+	}
+	f, err := open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%s already exists; choose another name", filepath.Base(path))
 	}
