@@ -208,3 +208,10 @@ export class PatternSearch {
   }
   dispose() { this.stop(); this.quit(); }
 }
+
+/** Searches and shows the result. The one from before goes away at once, as it does not belong to this pattern. */
+export async function findAndShow(search: Pick<PatternSearch, "find">, pattern: string, back: boolean, show: (r: Found) => void) {
+  show({ ok: true, slow: false, hits: null });
+  const r = await search.find(pattern, back);
+  if (r) show(r);
+}

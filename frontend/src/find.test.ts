@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { answer, count, PatternSearch, seek, type Ask } from "./find";
+import { answer, count, findAndShow, PatternSearch, seek, type Ask, type Found } from "./find";
 import { countHits } from "./logic";
 
 // A real terminal that is not drawn, and a worker that answers when it is told to.
@@ -128,4 +128,20 @@ test("searches again when the terminal gets another size meanwhile", async () =>
   const r = search.find("t\\w+", false);
   x.resize(30, 5);
   expect(await r).toEqual({ ok: true, slow: false, hits: { n: 2, at: 1, more: false } });
+});
+
+test("the result from before is gone while a new search runs", async () => {
+  const shown: Found[] = [], show = (r: Found) => { shown.push(r); };
+  let done = (_: Found | null) => {};
+  const search = { find: () => new Promise<Found | null>((d) => { done = d; }) };
+  const nothing = { ok: true, slow: false, hits: null }, found = { ok: true, slow: false, hits: { n: 1, at: 1, more: false } };
+  const run = findAndShow(search, "a", true, show);
+  expect(shown).toEqual([nothing]);
+  done(found);
+  await run;
+  expect(shown).toEqual([nothing, found]);
+  const other = findAndShow(search, "a", true, show);
+  done(null); // another took its place and shows its own
+  await other;
+  expect(shown).toEqual([nothing, found, nothing]);
 });

@@ -22,6 +22,7 @@ import { FilesPanel } from "./files";
 import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { nextArea } from "./areas";
 import { announce } from "./spoken";
+import { findAndShow } from "./find";
 import { NetPanel } from "./nettools";
 import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
@@ -1134,7 +1135,7 @@ function FindBar({ term, again, onClose }: { term: Term; again: number; onClose:
   const go = (back: boolean, text = q, re = regex) => {
     if (!re || !text) { const ok = term.find(text, back); return show(!text || ok, ok ? term.hits(text) : null); }
     try { new RegExp(text); } catch { term.patterns.stop(); return show(false, null); }
-    void term.patterns.find(text, back).then((r) => { if (r) show(r.ok, r.hits, r.slow); });
+    void findAndShow(term.patterns, text, back, (r) => show(r.ok, r.hits, r.slow));
   };
   useEffect(() => () => { term.patterns.dispose(); term.search.clearDecorations(); }, [term]);
   return (
