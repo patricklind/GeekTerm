@@ -214,8 +214,11 @@ func (s trying) PublicKey() ssh.PublicKey {
 
 func (s trying) SignWithAlgorithm(r io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
 	s.a.signed = true // the server wants this one
+	s.a.w.restart()   // the user may have to approve it in the agent
 	sig, err := s.AlgorithmSigner.SignWithAlgorithm(r, data, algorithm)
-	if err != nil && !s.a.declined {
+	if err != nil && s.a.over() == errTimeout {
+		s.a.fail(errAgent)
+	} else if err != nil && !s.a.declined {
 		s.a.d.UI.Notice("The server accepts the SSH key, but it could not be used: " + err.Error())
 	}
 	return sig, err

@@ -311,8 +311,12 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 	if err != nil {
 		return nil, err
 	}
-	// Closing the socket is the only way to interrupt a handshake.
+	a := &auth{d: d, ctx: ctx, t: t}
+	defer a.close()
+	// Closing the socket is the only way to interrupt a handshake, and the
+	// same goes for an agent that does not answer.
 	abort := func() {
+		a.close()
 		if kill != nil {
 			kill()
 		}
@@ -342,8 +346,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 		defer func() { t.shown = nil }()
 	}
 	line := &watched{Conn: nc}
-	a := &auth{d: d, ctx: ctx, t: t, w: w, user: user, line: line}
-	defer a.close()
+	a.w, a.user, a.line = w, user, line
 	// once more makes a new connection. Nothing of this one may live on: its
 	// clock would close the route while the user is asked.
 	onceMore := func(again Target) (*ssh.Client, error) {
@@ -387,6 +390,9 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 			again := *t
 			again.noLocked, again.shown = true, nil
 			return onceMore(again)
+		}
+		if a.err == errAgent {
+			return nil, fmt.Errorf("connect to %s: %w", addr, errAgent)
 		}
 		if a.err != nil {
 			return nil, a.err
@@ -437,6 +443,7 @@ func (d *Dialer) handshake(ctx context.Context, via *ssh.Client, t *Target, kill
 var (
 	errHostKey   = errors.New("host key was not accepted")
 	errTimeout   = errors.New("the server did not answer in time")
+	errAgent     = errors.New("the SSH agent did not answer in time; unlock or restart it")
 	errCancelled = credentials.ErrCancelled
 )
 
@@ -476,6 +483,13 @@ type watchdog struct {
 func (w *watchdog) extend(limit time.Duration) {
 	w.limit = limit
 	w.timer.Reset(limit)
+}
+
+// restart gives the next step the whole time, unless it is up already.
+func (w *watchdog) restart() {
+	if !w.fired.Load() {
+		w.timer.Reset(w.limit)
+	}
 }
 
 // pause stops the clock while the user is asked; call the result to go on.
@@ -567,10 +581,17 @@ type auth struct {
 	told      bool   // why a password is asked for
 	login     bool   // it came as far as a password
 	cancelled bool   // the user wants no more questions
-	agent     io.ReadWriteCloser
+
+	mu    sync.Mutex // guards what follows
+	agent io.ReadWriteCloser
+	ended bool
 }
 
+// close ends the attempt, also from another goroutine while the agent is asked.
 func (a *auth) close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ended = true
 	if a.agent != nil {
 		a.agent.Close()
 	}
@@ -601,7 +622,7 @@ func (a *auth) fail(err error) error {
 // noKey tells why the key of the session is not used, as the server may now
 // accept a password instead.
 func (a *auth) noKey(err error) error {
-	if a.t.Key != "" && !a.cancelled {
+	if a.t.Key != "" && !a.cancelled && a.over() != errTimeout {
 		a.d.UI.Notice("SSH key: " + err.Error())
 	}
 	return err
@@ -775,13 +796,10 @@ func (a *auth) signers() (out []ssh.Signer, err error) {
 		sock, chose = credentials.AgentPath(conf.Agent), true
 	}
 	if sock != "" {
-		if c, err := dialAgent(sock); err == nil {
-			a.agent = c
-			if held, err = agent.NewClient(c).Signers(); err != nil {
-				a.d.UI.Notice("SSH agent: " + err.Error())
-			}
-		} else if chose {
-			a.d.UI.Notice("SSH agent: " + err.Error())
+		if held, err = a.held(sock); a.over() == errTimeout {
+			return nil, err
+		} else if err != nil && (chose || !errors.As(err, new(noAgent))) {
+			a.d.UI.Notice(err.Error())
 		}
 	}
 	files, usual := conf.Files, false
@@ -913,6 +931,12 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 
 // over tells why nobody should be asked for more on this connection.
 func (a *auth) over() error {
+	a.mu.Lock()
+	ended := a.ended
+	a.mu.Unlock()
+	if ended {
+		return errTimeout
+	}
 	if a.declined && !a.t.noLocked {
 		return errCancelled // the other keys come first, on a new one
 	}
