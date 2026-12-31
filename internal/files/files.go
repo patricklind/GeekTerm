@@ -4,6 +4,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -425,8 +426,37 @@ func entry(i fs.FileInfo) Entry {
 	return e
 }
 
-// List shows a folder. An empty path is where the server starts.
+// Look is which files of a folder to show, and in what order. Both count before
+// the list is cut, so that the newest of very many are among those shown.
+type Look struct {
+	Order string // new or large first, else by name
+	Find  string // a part of the name
+}
+
+func (l Look) compare(a, b Entry) int {
+	if a.Dir != b.Dir {
+		if a.Dir {
+			return -1
+		}
+		return 1
+	}
+	first := 0
+	switch {
+	case l.Order == "new":
+		first = cmp.Compare(b.Modified, a.Modified)
+	case l.Order == "large" && !a.Dir:
+		first = cmp.Compare(b.Size, a.Size)
+	}
+	return cmp.Or(first, strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
+}
+
+// List shows a folder by name. An empty path is where the server starts.
 func (m *Manager) List(ctx context.Context, term, dir string) (*Listing, error) {
+	return m.ListBy(ctx, term, dir, Look{})
+}
+
+// ListBy shows a folder as it is asked for. Total counts all that would be shown.
+func (m *Manager) ListBy(ctx context.Context, term, dir string, look Look) (*Listing, error) {
 	if dir == "" {
 		dir = "."
 	}
@@ -442,22 +472,17 @@ func (m *Manager) List(ctx context.Context, term, dir string) (*Listing, error) 
 		if err != nil {
 			return nil, err
 		}
-		l := &Listing{Path: full, Total: len(all), Entries: []Entry{}}
+		l, find := &Listing{Path: full, Total: len(all), Entries: []Entry{}}, strings.ToLower(look.Find)
 		for _, i := range all {
 			// A name with a slash is not one that a server can have.
-			if checkName(i.Name()) == nil {
+			if checkName(i.Name()) == nil && strings.Contains(strings.ToLower(i.Name()), find) {
 				l.Entries = append(l.Entries, entry(i))
 			}
 		}
-		slices.SortFunc(l.Entries, func(a, b Entry) int {
-			if a.Dir != b.Dir {
-				if a.Dir {
-					return -1
-				}
-				return 1
-			}
-			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
+		if find != "" {
+			l.Total = len(l.Entries)
+		}
+		slices.SortFunc(l.Entries, look.compare)
 		l.Entries = l.Entries[:min(len(l.Entries), maxEntries)]
 		links := 0
 		for i := range l.Entries {

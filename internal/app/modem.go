@@ -32,7 +32,13 @@ type ModemService struct {
 
 	mu   sync.Mutex
 	runs map[string]context.CancelCauseFunc
+	// Where the files of the latest transfers were saved, the oldest first.
+	saved []savedMove
 }
+
+type savedMove struct{ id, folder string }
+
+const keptMoves = 50
 
 // ModemEvent tells how a transfer is doing.
 type ModemEvent struct {
@@ -247,6 +253,7 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 				ev.Saved = append(ev.Saved, filepath.Base(n))
 			}
 			ev.Folder = folder
+			s.keep(ev)
 		}
 		if errors.Is(err, errModemStopped) || errors.Is(err, terminal.ErrTaken) {
 			ev.State, ev.Error = "stopped", ""
@@ -256,6 +263,36 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 		s.emit(ev)
 	}()
 	return nil
+}
+
+func (s *ModemService) keep(ev ModemEvent) {
+	if ev.Folder == "" || len(ev.Saved) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saved = append(s.saved, savedMove{ev.ID, ev.Folder})
+	s.saved = s.saved[max(0, len(s.saved)-keptMoves):]
+}
+
+func (s *ModemService) folder(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.saved {
+		if x.id == id {
+			return x.folder, nil
+		}
+	}
+	return "", files.ErrNoFolder
+}
+
+// Show opens the folder that a transfer saved files in; see FileService.Show.
+func (s *ModemService) Show(id string) error {
+	dir, err := s.folder(id)
+	if err != nil {
+		return err
+	}
+	return showSaved(dir)
 }
 
 func (s *ModemService) Stop(id string) {

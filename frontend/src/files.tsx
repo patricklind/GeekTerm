@@ -2,6 +2,7 @@
 import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, message, type Entry, type Transfer } from "./api";
+import { allow, allows, BITS, placeIn } from "./filelist";
 import { locale, t, terr } from "./i18n";
 import { bytes, joinPath, parentPath, showHidden } from "./logic";
 import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./ui";
@@ -9,10 +10,11 @@ import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./u
 // What a window asks about. It keeps the folder, as another one can come in behind it.
 type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "scp" } | null;
 // Files to send, of which some are on the server already.
-type Offer = { pick: string; names: string[]; dir: string };
+type Offer = { pick: string; names: string[]; all: number; dir: string };
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
 // Where each terminal's panel was, for when it is shown again.
 const places = new Map<string, string>();
+let order = "name"; // as it was chosen last
 
 export function FilesPanel({ term, title, onClose }: { term: string; title: string; onClose: () => void }) {
   const [dir, setDir] = useState(""), [typed, setTyped] = useState(""), [entries, setEntries] = useState<Entry[]>([]), [total, setTotal] = useState(0);
@@ -20,16 +22,21 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const [busy, setBusy] = useState(true), [err, setErr] = useState(""), [ask, setAsk] = useState<Ask>(null), [menu, setMenu] = useState<MenuAt | null>(null);
   const [jobs, setJobs] = useState<Transfer[]>([]), [hidden, setHidden] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]); // asked about one by one, when no other window is open
+  const [sort, setSort] = useState(order), [find, setFind] = useState("");
+  const cut = useRef(false); // there are more than are shown, so the server's side must look for a name
   const turn = useRef(0), list = useRef<HTMLDivElement>(null), anchor = useRef(0), here = useRef(dir);
   here.current = dir;
   const fail = useCallback((e: unknown) => setErr(message(e)), []);
 
+  const looking = useRef({ sort, find });
+  looking.current = { sort, find };
   const go = useCallback(async (to: string, select = "") => {
-    const n = ++turn.current;
+    const n = ++turn.current, { sort } = looking.current;
     setBusy(true); setErr("");
     try {
-      const l = await api.files(term, to);
+      const l = await api.files(term, to, sort, "");
       if (n !== turn.current) return;
+      setFind(""); cut.current = l.total > l.entries.length;
       setDir(l.path); setTyped(l.path); setEntries(l.entries); setTotal(l.total);
       places.set(term, l.path);
       setPicked(new Set(select ? [select] : []));
@@ -40,6 +47,21 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   }, [term, fail]);
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
+  // What the user does meanwhile is kept: what is selected, a path that is being written, and an error.
+  const reads = useRef(0);
+  const refresh = useCallback(async () => {
+    const to = here.current, n = turn.current, k = ++reads.current, { sort, find } = looking.current;
+    if (!to) return;
+    try {
+      const l = await api.files(term, to, sort, cut.current ? find.trim() : "");
+      if (n !== turn.current || k !== reads.current || here.current !== to) return;
+      if (!find.trim()) cut.current = l.total > l.entries.length;
+      const before = shownRef.current, after = seen(l.entries, hiddenRef.current, looking.current.find).map((e) => e.name), left = new Set(l.entries.map((e) => e.name));
+      setEntries(l.entries); setTotal(l.total);
+      setPicked((p) => new Set([...p].filter((x) => left.has(x))));
+      setAt((i) => placeIn(before, after, i)); anchor.current = placeIn(before, after, anchor.current);
+    } catch (e) { if (n === turn.current && k === reads.current) fail(e); }
+  }, [term, fail]);
 
   useEffect(() => {
     void go(places.get(term) ?? "");
@@ -52,17 +74,17 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         if (i < 0) return [...all, x];
         return ended(all[i]) ? all : all.map((j, k) => (k === i ? x : j));
       });
-      if (x.up && ended(x) && x.to === here.current) void go(here.current);
+      if (x.up && ended(x) && x.to === here.current) void refresh();
     });
     return () => { off(); turn.current++; };
-  }, [term, go, fail]);
+  }, [term, go, refresh, fail]);
 
   const offer = useCallback(async (pick: string, to: string) => {
     if (!pick || !to) return;
     setErr("");
     try {
       const c = await api.compareFiles(term, to, pick);
-      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, dir: to }]);
+      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, all: c.names.length, dir: to }]);
       else await api.upload(term, to, pick, false);
     } catch (e) { fail(e); }
   }, [term, fail]);
@@ -71,7 +93,17 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     if (d.term === term && !document.querySelector("dialog[open]")) void offer(d.pick, here.current);
   }), [term, offer]);
 
-  const shown = useMemo(() => entries.filter((e) => hidden || !e.name.startsWith(".")), [entries, hidden]);
+  const shown = useMemo(() => seen(entries, hidden, find), [entries, hidden, find]);
+  const shownRef = useRef<string[]>([]);
+  shownRef.current = shown.map((e) => e.name);
+  const later = useRef(0);
+  useEffect(() => () => clearTimeout(later.current), []);
+  const look = (v: string) => {
+    setFind(v); setAt(0); anchor.current = 0;
+    clearTimeout(later.current);
+    if (cut.current) later.current = window.setTimeout(() => void refresh(), 300);
+  };
+  const arrange = (v: string) => { order = v; looking.current.sort = v; setSort(v); void (busy ? go(here.current) : refresh()); };
   const cur = shown[at];
   const names = shown.filter((e) => picked.has(e.name)).map((e) => e.name);
   const select = (i: number, how: "one" | "add" | "range") => {
@@ -89,7 +121,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const open = (e?: Entry) => { if (e?.dir) void go(joinPath(dir, e.name)); else if (e) get([e.name]); };
   const up = () => { const p = parentPath(dir); if (p !== dir) void go(p, dir.split("/").pop()); };
   // Shows what was done, unless the user has gone to another folder.
-  const again = (d: string, select = "") => { if (d === here.current) void go(d, select); };
+  const again = (d: string, select = "") => { if (d !== here.current) return; if (select) void go(d, select); else void refresh(); };
   const choose = (folder: boolean) => api.chooseFiles(folder).then((pick) => offer(pick, dir), fail);
   const key = (e: React.KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
@@ -137,6 +169,10 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
         <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
+      <div className="where">
+        <input type="search" value={find} disabled={!dir} aria-label={t("Find a name in the folder")} placeholder={t("Find a name in the folder")} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && find) { e.preventDefault(); e.stopPropagation(); look(""); } }} />
+        <select style={{ width: "auto" }} aria-label={t("Order")} value={sort} onChange={(e) => arrange(e.target.value)}><option value="name">{t("By name")}</option><option value="new">{t("Newest first")}</option><option value="large">{t("Largest first")}</option></select>
+      </div>
       {err && <p className="error" role="alert">{err}</p>}
       {err && !dir && <p className="note scp">{t("If the equipment only has SCP, files can be moved by their names.")}</p>}
       {total > entries.length && <p className="note" role="status">{t("Only {n} of {all} are shown.", { n: entries.length, all: total })}</p>}
@@ -145,35 +181,38 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
           <div key={e.name} id={`file-${i}`} data-i={i} role="option" aria-selected={picked.has(e.name)} className={`file${i === at ? " at" : ""}`} title={`${e.mode}  ${e.name}`}
             onClick={(ev) => select(i, ev.shiftKey ? "range" : ev.metaKey || ev.ctrlKey ? "add" : "one")} onDoubleClick={() => open(e)} onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); rowMenu(ev, i); }}>
             <Icon name={e.dir ? "folder" : "file"} /><span>{showHidden(e.name)}{e.link && " ↗"}</span><small>{e.dir ? "" : bytes(e.size)}</small><small>{e.modified ? new Date(e.modified).toLocaleDateString(locale()) : ""}</small></div>))}
-        {!busy && !err && !shown.length && <p className="note">{t("The folder is empty")}</p>}
+        {!busy && !err && !shown.length && <p className="note">{find.trim() ? t("Nothing found") : t("The folder is empty")}</p>}
         {busy && !entries.length && <p className="note">{t("Loading…")}</p>}
       </div>
       {jobs.length > 0 && <div className="jobs" aria-label={t("Transfers")}>
-        {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} />)}
-        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => { setJobs((a) => a.filter((x) => !ended(x))); if (jobs.some((x) => x.up && x.resume)) void go(here.current); }, fail)}>{t("Clear finished")}</button>}
+        {[...jobs].reverse().map((x) => <Job key={x.id} x={x} resume={resume} reveal={(x) => { setErr(""); api.showTransfer(x.id).catch(fail); }} />)}
+        {jobs.some(ended) && <button onClick={() => api.clearTransfers(term).then(() => { setJobs((a) => a.filter((x) => !ended(x))); if (jobs.some((x) => x.up && x.resume)) void refresh(); }, fail)}>{t("Clear finished")}</button>}
         {running && <small className="note">{t("Transfers stop if the connection is lost, and can go on when it is back.")}</small>}
       </div>}
       {menu && <ContextMenu at={menu} onClose={closeMenu} />}
-      {(ask?.k === "mkdir" || ask?.k === "rename" || ask?.k === "chmod") && <NameDialog key={ask.k} title={ask.k === "mkdir" ? t("New folder") : `${ask.k === "rename" ? t("Rename") : t("Permissions")}: ${ask.e.name}`}
-        label={ask.k === "chmod" ? t("Permissions, such as 644") : t("Name")} initial={ask.k === "mkdir" ? "" : ask.k === "rename" ? ask.e.name : ask.e.perm} pattern={ask.k === "chmod" ? /^[0-7]{3}$/ : /^(?!\.\.?$)[^/]+$/}
+      {(ask?.k === "mkdir" || ask?.k === "rename") && <NameDialog key={ask.k} title={ask.k === "mkdir" ? t("New folder") : `${t("Rename")}: ${ask.e.name}`}
+        label={t("Name")} initial={ask.k === "mkdir" ? "" : ask.e.name} pattern={/^(?!\.\.?$)[^/]+$/}
         onClose={() => setAsk(null)} onSubmit={async (v) => {
           if (ask.k === "mkdir") await api.makeFolder(term, ask.dir, v);
-          else if (ask.k === "rename") { if (v !== ask.e.name) await api.renameFile(term, ask.dir, ask.e.name, v); }
-          else await api.permissions(term, ask.dir, ask.e.name, parseInt(v, 8));
-          setAsk(null); again(ask.dir, ask.k === "chmod" ? ask.e.name : v);
+          else if (v !== ask.e.name) await api.renameFile(term, ask.dir, ask.e.name, v);
+          setAsk(null); again(ask.dir, v);
         }} />}
+      {ask?.k === "chmod" && <PermissionsDialog e={ask.e} onClose={() => setAsk(null)} onSubmit={async (v) => { await api.permissions(term, ask.dir, ask.e.name, parseInt(v, 8)); setAsk(null); again(ask.dir, ask.e.name); }} />}
       {ask?.k === "scp" && <ScpDialog title={title} term={term} onClose={() => setAsk(null)} />}
       {ask?.k === "delete" && <Modal title={ask.names.length === 1 ? t("Delete “{name}”?", { name: ask.names[0] }) : t("Delete {n} files and folders?", { n: ask.names.length })} submit={t("Delete")} danger onClose={() => setAsk(null)}
         onSubmit={async () => { try { await api.deleteFiles(term, ask.dir, ask.names); } finally { again(ask.dir); } setAsk(null); }}>
         <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><p className="mono">{showHidden(ask.dir)}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
-      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger onClose={answered}
-        onSubmit={async () => { await api.upload(term, first.dir, first.pick, true); answered(); }}>
-        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
+      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger also={first.names.length < first.all ? t("Send only the new ones") : undefined} onClose={answered}
+        onSubmit={async (fresh) => { await (fresh ? api.uploadNew(term, first.dir, first.pick) : api.upload(term, first.dir, first.pick, true)); answered(); }}>
+        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })} {t("If you cancel, nothing is sent.")}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
     </aside>
   );
 }
 
-function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
+/** Those that are to be seen: a filter also finds what begins with a dot only when that is shown. */
+const seen = (l: Entry[], hidden: boolean, find: string) => { const q = find.trim().toLowerCase(); return l.filter((e) => (hidden || !e.name.startsWith(".")) && e.name.toLowerCase().includes(q)); };
+
+function Job({ x, resume, reveal }: { x: Transfer; resume: (x: Transfer) => void; reveal: (x: Transfer) => void }) {
   const left = usePace(x.done, x.total, x.state === "running");
   const text = { waiting: t("Waiting"), running: "", done: t("Done"), failed: x.resume ? t("Stopped") : t("Failed"), cancelled: t("Cancelled") }[x.state];
   return (
@@ -183,6 +222,7 @@ function Job({ x, resume }: { x: Transfer; resume: (x: Transfer) => void }) {
       {x.state === "running" && <progress max={Math.max(1, x.total)} value={x.done} aria-label={x.name} />}
       <small>{x.state === "failed" ? terr(x.error) + (x.resume ? ` · ${bytes(x.done)} / ${bytes(x.total)}` : "") : `${text && !ended(x) ? `${text} · ` : ""}${ended(x) ? bytes(x.done) : amount(x.done, x.total, left)}${x.skipped ? ` · ${t("{n} links or special files left out", { n: x.skipped })}` : ""}`}</small>
       {x.resume && <button className="again" title={t("Goes on from where it stopped")} aria-label={`${t("Go on")}: ${x.name}`} onClick={() => resume(x)}>{t("Go on")}</button>}
+      {x.state === "done" && !x.up && <button className="again" aria-label={`${t("Show in folder")}: ${x.name}`} onClick={() => reveal(x)}>{t("Show in folder")}</button>}
       <small className="to">→ {showHidden(x.to)}</small>
     </div>
   );
@@ -205,4 +245,15 @@ function ScpDialog({ title, term, onClose }: { title: string; term: string; onCl
 function NameDialog({ title, label, initial, pattern, onClose, onSubmit }: { title: string; label: string; initial: string; pattern: RegExp; onClose: () => void; onSubmit: (v: string) => Promise<void> }) {
   const [v, setV] = useState(initial);
   return <Modal title={title} submit={t("Save")} disabled={!pattern.test(v)} onClose={onClose} onSubmit={() => onSubmit(v)}><Row label={label}><input data-first value={v} maxLength={255} spellCheck={false} autoCapitalize="off" onChange={(e) => setV(e.target.value)} /></Row></Modal>;
+}
+
+function PermissionsDialog({ e, onClose, onSubmit }: { e: Entry; onClose: () => void; onSubmit: (v: string) => Promise<void> }) {
+  const [v, setV] = useState(e.perm), what = [t("Read"), t("Write"), e.dir ? t("Open") : t("Run")];
+  return (
+    <Modal title={`${t("Permissions")}: ${e.name}`} submit={t("Save")} disabled={!/^[0-7]{3}$/.test(v)} onClose={onClose} onSubmit={() => onSubmit(v)}>
+      {[t("Owner"), t("Group"), t("Everyone else")].map((who, i) => <div key={who} className="field" role="group" aria-label={who}><span>{who}</span>
+        <div className="days">{BITS.map((bit, k) => <label key={bit}><input type="checkbox" data-first={i || k ? undefined : ""} aria-label={`${who}: ${what[k]}`} checked={allows(v, i, bit)} onChange={(x) => setV(allow(v, i, bit, x.target.checked))} />{what[k]}</label>)}</div></div>)}
+      <Row label={t("As a number")} hint={t("The same as above, for those who know it, such as 644.")}><input className="mono" inputMode="numeric" value={v} maxLength={3} spellCheck={false} onChange={(x) => setV(x.target.value)} /></Row>
+    </Modal>
+  );
 }
