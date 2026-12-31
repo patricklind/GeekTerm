@@ -203,3 +203,125 @@ func TestSyncAgainWithoutData(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// b comes back without having changed anything; the newest file of a is still on its way.
+func comesBack(t *testing.T, own bool) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	x := a.add(sessions.Session{Name: "s", Host: "one"})
+	a.start(dir, false)
+	b.start(dir, true)
+	if own {
+		e := b.get(x.ID)
+		e.Settings.LegacyAlgorithms = true
+		b.add(*e)
+	}
+	b.sync()
+	a.sync()
+	must(0, b.syn.Stop(ctx, false))
+	p := filepath.Join(dir, "GeekTerm", a.Sync.conf.Device+".gtsync")
+	old := must(os.ReadFile(p))
+	time.Sleep(3 * time.Millisecond)
+	e := a.get(x.ID)
+	e.Host = "two"
+	a.add(*e)
+	a.sync()
+	sent := must(os.ReadFile(p))
+	must(0, os.WriteFile(p, old, 0o600))
+	time.Sleep(3 * time.Millisecond)
+	b.start(dir, true)
+	must(0, os.WriteFile(p, sent, 0o600))
+	b.sync()
+	a.sync()
+	if h := a.get(x.ID).Host; h != "two" {
+		t.Error("a was reverted to", h)
+	}
+}
+func TestSyncComesBackEarly(t *testing.T)      { comesBack(t, true) }
+func TestSyncComesBackEarlyPlain(t *testing.T) { comesBack(t, false) }
+
+// a is only turned off and on; b deleted and changed something while it was off.
+func TestSyncOtherCameBack(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	set := sessions.Settings{LegacyAlgorithms: true}
+	x := a.add(sessions.Session{Name: "x", Host: "one", Settings: set})
+	y := a.add(sessions.Session{Name: "y", Host: "one", Settings: set})
+	a.start(dir, false)
+	b.start(dir, true)
+	a.sync()
+	must(0, b.syn.Stop(ctx, false))
+	e := b.get(x.ID)
+	e.Host = "two"
+	b.add(*e)
+	must(0, b.ss.Delete(ctx, []string{y.ID}))
+	time.Sleep(3 * time.Millisecond)
+	must(0, a.syn.Stop(ctx, false))
+	a.start(dir, true)
+	b.start(dir, true)
+	a.sync()
+	b.sync()
+	if b.get(y.ID) != nil || b.get(x.ID).Host != "two" {
+		t.Error("undone at b: deleted is back:", b.get(y.ID) != nil, "host:", b.get(x.ID).Host)
+	}
+}
+
+// An earlier version joined while nothing could be read: on, no join in the setting, nothing known. Then the update.
+func TestSyncUpdatedWhileWaiting(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	l := []Command{{Name: "a1", Text: "x"}, {Name: "a2", Text: "y"}}
+	must(0, a.sys.SaveCommands(ctx, l))
+	must(0, b.sys.SaveCommands(ctx, []Command{{Name: "b", Text: "z"}}))
+	a.start(dir, false)
+	p := filepath.Join(dir, "GeekTerm", a.Sync.conf.Device+".gtsync")
+	whole := must(os.ReadFile(p))
+	must(0, os.WriteFile(p, whole[:20], 0o600)) // not fetched completely
+	must(0, b.syn.Start(ctx, dir, syncPass, true))
+	b.Sync.conf.Join = false
+	must(0, os.WriteFile(p, whole, 0o600))
+	b.sync()
+	a.sync()
+	if n := len(must(a.sys.Commands(ctx))); n != 3 {
+		t.Error("commands of a are gone:", must(a.sys.Commands(ctx)))
+	}
+}
+
+// a starts it with nothing at all; b joins; a adds a command before it has looked.
+func TestSyncBeginsEmpty(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	must(0, b.sys.SaveCommands(ctx, []Command{{Name: "b1", Text: "z"}, {Name: "b2", Text: "zz"}}))
+	a.start(dir, false)
+	b.start(dir, true)
+	must(0, a.sys.SaveCommands(ctx, []Command{{Name: "a", Text: "x"}}))
+	a.sync()
+	b.sync()
+	if n := len(must(b.sys.Commands(ctx))); n != 3 {
+		t.Error("commands of b are gone:", must(b.sys.Commands(ctx)))
+	}
+}
+
+// The only computer; its file is not in the folder any more.
+func TestSyncAloneAgain(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	a.add(sessions.Session{Name: "x", Host: "one"})
+	a.start(dir, false)
+	must(0, a.syn.Stop(ctx, false))
+	l, _ := filepath.Glob(filepath.Join(dir, "GeekTerm", "*.gtsync"))
+	for _, p := range l {
+		must(0, os.Remove(p))
+	}
+	must(0, a.syn.Start(ctx, dir, syncPass, true))
+	for range 3 {
+		if err := a.syn.Now(ctx); err != nil {
+			t.Error(err)
+		}
+	}
+}

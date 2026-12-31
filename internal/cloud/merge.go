@@ -44,8 +44,8 @@ type Entry struct {
 // When this computer begins to take part, or does so again, nothing tells
 // when something here was changed. What others have changed since is then kept,
 // and join may put the two together. Some of what they have may still be on its
-// way, so what is made then counts as hardly newer than what it was made from,
-// and what nobody has sent yet as very old. Nothing here is deleted because
+// way, so what is made then counts as hardly newer than what is known, and what
+// nobody has sent yet as very old. Nothing here is deleted because
 // it is not there.
 func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Record, me string, now int64, begins bool, join func(key string, mine, theirs json.RawMessage) json.RawMessage) []Record {
 	newest := map[string]Record{}
@@ -56,11 +56,8 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 	}
 	stamp := func(key string) Record {
 		at := now
-		if _, ok := known[key]; begins && !ok {
-			at = 0
-		}
 		if begins {
-			at = max(at, newest[key].At+1)
+			at = newest[key].At + 1
 		}
 		return Record{Key: key, By: me, At: max(at, known[key].At+1)}
 	}

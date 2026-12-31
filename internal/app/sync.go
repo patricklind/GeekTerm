@@ -40,6 +40,9 @@ type syncConfig struct {
 	// Join is on until this computer has taken in what is in the folder.
 	// Before that, nothing here may count as newer than what is there.
 	Join bool `json:"join,omitempty"`
+	// Was is its name when it took part before, if what it knew then is still
+	// here. That is how it is named in there.
+	Was string `json:"was,omitempty"`
 }
 
 // SyncOther is another computer.
@@ -251,7 +254,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 			others[f.Device] = f
 		}
 	}
-	if s.conf.Join && (len(others) == 0 || errors.Is(bad, cloud.ErrFetch)) {
+	if s.conf.Join && (len(others) == 0 && s.conf.Was == "" || errors.Is(bad, cloud.ErrFetch)) {
 		return nil, false, cmp.Or(bad, cloud.ErrFetch)
 	}
 	all, w, need, err := s.merge(ctx, records)
@@ -260,7 +263,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	}
 	if s.conf.Join {
 		conf := s.conf
-		conf.Join = false
+		conf.Join, conf.Was = false, ""
 		if err := s.c.DB.SetSetting(ctx, syncKey, string(pack(conf))); err != nil {
 			return nil, true, err
 		}
@@ -313,11 +316,13 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		was[k] = e
 	}
 	me := s.conf.Device
-	local, err := localData(ctx, tx, known, me)
+	// Under another name everything with something of its own would seem changed.
+	local, err := localData(ctx, tx, known, cmp.Or(s.conf.Was, me))
 	if err != nil {
 		return nil, w, nil, err
 	}
-	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), s.conf.Join, joined)
+	begins := s.conf.Join || len(known) == 0 && len(others) > 0
+	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), begins, joined)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if e.Seen == nil && !e.Gone && local[k] == nil && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -489,6 +494,9 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 		// new one all the same, as the data may be a copy from a computer that
 		// still takes part.
 		was, err = syncConfig{}, clearKnown(ctx, s.c)
+	}
+	if err == nil && was.Device != "" {
+		err = s.c.DB.QueryRowContext(ctx, "SELECT COALESCE((SELECT ? FROM sync_records LIMIT 1), '')", was.Device).Scan(&conf.Was)
 	}
 	if err == nil {
 		err = s.c.DB.SetSetting(ctx, syncKey, string(pack(conf)))
