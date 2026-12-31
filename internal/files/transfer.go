@@ -570,6 +570,9 @@ func (m *Manager) collect(j *job, c *sftp.Client, from, to string, i fs.FileInfo
 	if err != nil {
 		return fmt.Errorf("%s: %w", path.Base(from), plain(err))
 	}
+	// Servers list files in any order. The same one each time also gives the
+	// same numbers to names that are alike.
+	slices.SortFunc(in, func(a, b fs.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
 	used := map[string]bool{}
 	for _, x := range in {
 		// Links could lead out of the folder, or around in a circle.
