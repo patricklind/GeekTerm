@@ -4,6 +4,7 @@ import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, message, type DataState, type Place, type SyncState } from "./api";
 import { locale, t } from "./i18n";
+import { day } from "./restore";
 import { Icon, Modal, Row } from "./ui";
 
 export const LEAST = 12;
@@ -53,20 +54,28 @@ export function SyncForm({ tell, same, off }: { tell: (c: SyncChoice) => void; /
   const [join, setJoin] = useState<boolean | null>(null), [err, setErr] = useState(""), [pw, setPw] = useState(""), [pair, setPair] = useState<NewPassword>({ a: "", b: "" }), [reuse, setReuse] = useState(!!same);
   const name = useId(), turn = useRef(0);
   useEffect(() => { api.syncPlaces().then((l) => setPlaces(l ?? []), () => setPlaces([])); }, []);
+  const [agree, setAgree] = useState(false), [moved, setMoved] = useState("");
   const look = useCallback((d: string) => {
     const n = ++turn.current;
-    setDir(d); setJoin(null); setErr("");
+    setDir(d); setJoin(null); setErr(""); setAgree(false); setMoved("");
     if (d) api.syncLook(d).then((j) => { if (n === turn.current) setJoin(j); }, (e) => { if (n === turn.current) setErr(message(e)); });
   }, []);
   const password = join ? pw : reuse && same ? same : pair.a;
   const ready = !!dir && join !== null && (join ? pw !== "" : reuse && same ? true : good(pair));
   useEffect(() => tell({ dir, join, password, ready }), [dir, join, password, ready]);
+  const aside = () => api.syncSetAside(dir).then((to) => { look(dir); setPw(""); setMoved(to); }, (e) => setErr(message(e)));
   const browse = () => api.syncPick().then((d) => { if (d) { setOwn(d); look(d); } }, (e) => setErr(message(e)));
   const below = <>
     {err && <p className="error" role="alert">{err} <button type="button" className="link" onClick={() => look(dir)}>{t("Try again")}</button></p>}
     {join === true && <><p role="status">{t("Another computer is synchronised here already. Type the password that was chosen there.")}</p>
       <Row label={t("Password for the synchronisation")}><input type="password" autoComplete="off" maxLength={256} value={pw} onChange={(e) => setPw(e.target.value)} /></Row>
-      <p className="note">{t("What this computer has is kept, and put together with what is there.")}</p></>}
+      <p className="note">{t("What this computer has is kept, and put together with what is there.")}</p>
+      <details className="fold"><summary>{t("Forgotten the password?")}</summary>
+        <p className="note">{t("Go to a computer that takes part already. Choose a new password there under File > Synchronise with Other Computers > Change password. The old one is not needed for that.")}</p>
+        <p className="note">{t("Is there no such computer left? Then nobody can open the files. They can be moved to a folder of their own, so that you can start again with what is on this computer. Computers that still take part will stop, and must join again.")}</p>
+        <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />{t("No computer that takes part is left")}</label>
+        <p><button type="button" className="danger" disabled={!agree} onClick={() => void aside()}>{t("Move the old files and start again")}</button></p></details></>}
+    {moved && <p className="note" role="status">{t("The old files are kept in {dir}.", { dir: moved })}</p>}
     {join === false && <><p role="status">{t("This is the first computer in this folder. Choose a password; the other computers will ask for it.")}</p>
       {same && <label className="agree"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} />{t("Use the same password as for the data on this computer")}</label>}
       {!(reuse && same) && <PasswordPair label={t("Password for the synchronisation")} v={pair} set={setPair} />}
@@ -140,8 +149,14 @@ export const Travels = () => <details className="fold"><summary>{t("What is sync
 
 // ---- this computer ----
 
-export function DataDialog({ onClose }: { onClose: () => void }) {
-  const [state, setState] = useState<DataState | null>(null), [page, setPage] = useState<"" | "on" | "off" | "password" | "old">(""), [err, setErr] = useState("");
+/** There is no way around the password. This says what still works, and what is lost. */
+export const Forgotten = () => <details className="fold"><summary>{t("Forgotten the password?")}</summary>
+  <p className="note">{t("GeekTerm still opens here, because the key is in the keychain of this computer. But nobody can find or change the password, not even the makers of GeekTerm. If the keychain is lost too, so is the data.")}</p>
+  <p className="note">{t("So bring what you have to safety now: turn on the synchronisation, which has a password of its own, or export the sessions. Then join from another computer, or import them there.")}</p>
+  <p className="note">{t("Backups and copies made so far can only be opened on this computer. Saved configurations, schedules and logs do not come along.")}</p></details>;
+
+export function DataDialog({ onClose, open }: { onClose: () => void; open: (action: string) => void }) {
+  const [state, setState] = useState<DataState | null>(null), [page, setPage] = useState<"" | "on" | "off" | "password" | "old" | "kept">(""), [kept, setKept] = useState(""), [err, setErr] = useState("");
   const [now, setNow] = useState(""), [pair, setPair] = useState<NewPassword>({ a: "", b: "" });
   const load = useCallback(() => api.data().then(setState, (e) => setErr(message(e))), []);
   useEffect(() => { void load(); return Events.On("changed", (e) => { if (e.data === "data") void load(); }); }, [load]);
@@ -164,18 +179,24 @@ export function DataDialog({ onClose }: { onClose: () => void }) {
       <PasswordPair first label={t("Password for the data")} v={pair} set={setPair} />
       <p className="note">{t("You are not asked for it each day: the key is in the keychain of this computer. The password is for a new computer, for a copy, or if the keychain is lost.")}</p>
       <Forget />
-      <p className="note">{t("Copies that GeekTerm made before an upgrade are deleted, as they are not encrypted.")}</p>
+      <p className="note">{t("Copies that GeekTerm made before an upgrade, or when a backup was put back, are deleted if they are not encrypted.")}</p>
     </Modal>);
   if (page === "off") return (
     <Modal key="off" title={t("Stop encrypting the data?")} onClose={back} danger submit={t("Stop encrypting")} disabled={!now} onSubmit={() => then(api.decryptData(now))}>
       <p>{t("Whoever can read the files of this computer, or a copy of them, can then read your sessions.")}</p>
       <Row label={t("Password for the data")}><input data-first="" type="password" autoComplete="off" maxLength={256} value={now} onChange={(e) => setNow(e.target.value)} /></Row>
+      <Forgotten />
     </Modal>);
   if (page === "password") return (
     <Modal key="password" title={t("New password for the data")} onClose={back} disabled={!now || !good(pair)} onSubmit={() => then(api.dataPassword(now, pair.a))}>
       <Row label={t("Password now")}><input data-first="" type="password" autoComplete="off" maxLength={256} value={now} onChange={(e) => setNow(e.target.value)} /></Row>
       <PasswordPair label={t("New password")} v={pair} set={setPair} />
       <p className="note">{t("Copies that you have made before keep the old password.")}</p>
+      <Forgotten />
+    </Modal>);
+  if (page === "kept") return (
+    <Modal key="kept" title={t("Delete the earlier data?")} onClose={back} danger submit={t("Delete")} onSubmit={() => then(api.deleteKept(kept))}>
+      <p>{t("A backup, or empty data, has taken the place of this data. It is deleted for good:")}</p><p className="mono finger">{state?.kept.find((k) => k.name === kept)?.dir}</p>
     </Modal>);
   if (page === "old") return (
     <Modal key="old" title={t("Delete the old data?")} onClose={back} danger submit={t("Delete")} onSubmit={() => then(api.deleteOldData())}>
@@ -199,6 +220,10 @@ export function DataDialog({ onClose }: { onClose: () => void }) {
           {!state.encrypted && <button type="button" className="primary" onClick={() => setPage("on")}>{t("Encrypt…")}</button>}</div>
         {state.encrypted && <div className="two"><button type="button" onClick={() => setPage("password")}>{t("Change password…")}</button><button type="button" onClick={() => setPage("off")}>{t("Stop encrypting…")}</button></div>}
         <Covers />
+        <h3>{t("Backup")}</h3>
+        {state.ready > 0 && <p role="status">{t("The backup from {date} is put back the next time GeekTerm starts. Quit GeekTerm, and open it again.", { date: day(state.ready) })} <button type="button" className="link" onClick={() => void api.cancelRestore().then(load, (e) => setErr(message(e)))}>{t("Do not put it back")}</button></p>}
+        <div className="two"><button type="button" onClick={() => open("backup")}>{t("Back up database…")}</button>{!state.ready && <button type="button" onClick={() => open("restore")}>{t("Put back a backup…")}</button>}</div>
+        {state.kept.map((k) => <p key={k.name}>{t("The data you had until {date} is kept.", { date: day(k.at) })} <button type="button" className="link" aria-label={`${t("Delete it…")} ${day(k.at)}`} onClick={() => { setKept(k.name); setPage("kept"); }}>{t("Delete it…")}</button></p>)}
       </>}
     </Modal>);
 }

@@ -133,11 +133,16 @@ export interface ScheduleEnd { name: string; changed: number; failed: number; sa
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
-/** What is needed before the data can be opened: "", "place", "drive" or "key". */
-export interface SetupState { need: string; dir: string; standard: string; language: string }
+/** What is needed before the data can be opened: "", "place", "drive", "key", or "repair" when it is there but does not open. */
+export interface SetupState { need: string; dir: string; standard: string; language: string; fixed: boolean; problem: string }
 export interface SetupResult { need: string; action: string }
 export interface PlaceChoice { dir: string; data: boolean; error: string }
-export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
+export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string; ready: number; kept: { name: string; dir: string; at: number }[]; restored: Restored | null }
+/** What uses a profile: the first ones, and how many there are. */
+export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"; name: string }[]; count: number }
+/** A backup that was chosen. password: it must be typed. */
+export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
+export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string }
 export interface Place { kind: string; name: string; path: string }
 export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 
@@ -168,7 +173,15 @@ export const api = {
   setupUse: (dir: string) => su<SetupResult>("Use", dir),
   setupAgain: () => su<SetupResult>("Again"),
   setupUnlock: (password: string) => su<SetupResult>("Unlock", password),
+  setupPickBackup: () => su<BackupInfo | null>("PickBackup"),
+  setupRestore: (password: string) => su<SetupResult>("Restore", password),
+  setupEmpty: () => su<SetupResult>("Empty"),
   data: () => da<DataState>("State"),
+  pickBackup: () => da<BackupInfo | null>("PickBackup"),
+  restore: (lock: string, password: string) => da<void>("Restore", lock, password),
+  cancelRestore: () => da<void>("CancelRestore"),
+  restoreSeen: () => da<void>("RestoreSeen"),
+  deleteKept: (name: string) => da<void>("DeleteKept", name),
   dataPick: () => da<PlaceChoice | null>("Pick"),
   moveData: (dir: string) => da<void>("Move", dir),
   deleteOldData: () => da<void>("DeleteOld"),
@@ -181,6 +194,8 @@ export const api = {
   syncPlaces: () => sy<Place[] | null>("Places"),
   syncPick: () => sy<string>("Pick"),
   syncLook: (dir: string) => sy<boolean>("Look", dir),
+  /** Moves files that nobody has the password for. Gives the folder they are in now. */
+  syncSetAside: (dir: string) => sy<string>("SetAside", dir),
   syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
   syncNow: () => sy<void>("Now"),
   syncRemake: () => sy<void>("Remake"),
@@ -201,10 +216,11 @@ export const api = {
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
   readImport: (from: "file" | "folder" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
-  export: (folder: string) => s<string>("Export", folder),
+  export: (folder: string, table: boolean) => s<string>("Export", folder, table),
 
   profiles: () => c<Profile[]>("List"),
   saveProfile: (p: Profile) => c<Profile>("Save", p),
+  profileUses: (id: string) => c<Uses>("Uses", id),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
   discardFromKeychain: (refs: string[]) => c<void>("DiscardFromKeychain", refs),
@@ -308,6 +324,8 @@ export const api = {
   defaultPreferences: () => y<Preferences>("DefaultPreferences"),
   pickLogDir: () => y<string>("PickLogDir"),
   lockState: () => y<LockState>("LockState"),
+  /** The line that starts GeekTerm without the lock, for this computer. */
+  forgetLock: () => y<string>("ForgetLockLine"),
   lockNow: () => y<void>("LockNow"),
   openLock: (password: string) => y<void>("Unlock", password),
   active: () => y<void>("Active"),

@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/zalando/go-keyring"
 )
 
@@ -311,5 +313,34 @@ func TestQuittingWaitsForRemovals(t *testing.T) {
 		if _, err := (credentials.Keychain{}).Resolve(ctx, ref); !errors.Is(err, keyring.ErrNotFound) {
 			t.Error("password", i, "is still in the keychain:", err)
 		}
+	}
+}
+
+// Everything that uses a profile is named, and until it is gone the profile stays.
+func TestProfileUses(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	c := must(NewCore(ctx, t.TempDir()))
+	defer c.Close()
+	s := NewCredentialService(c)
+	p := must(s.Save(ctx, credentials.Profile{Name: "P"}))
+	if x := must(s.Uses(ctx, p.ID)); x.Count != 0 || x.Items == nil {
+		t.Fatal(x)
+	}
+	must(0, NewSystemService(c).put(ctx, inventoriesKey, []Inventory{{ID: "i", Name: "NetBox", CredentialID: p.ID}}))
+	if err := s.Delete(ctx, p.ID); err == nil || err.Error() != "the profile is used by the server NetBox" {
+		t.Fatal(err)
+	}
+	must(NewSessionService(c).SaveFolder(ctx, sessions.Folder{Name: "Site", Settings: sessions.Settings{CredentialID: &p.ID}}))
+	for i := range 12 {
+		must(NewSessionService(c).Save(ctx, sessions.Session{Name: fmt.Sprintf("s%02d", i), Protocol: "ssh", Host: "h", Settings: sessions.Settings{LoginSteps: []sessions.LoginStep{{Wait: "x", Send: "password", CredentialID: p.ID}}}}))
+	}
+	x := must(s.Uses(ctx, p.ID))
+	if x.Count != 14 || len(x.Items) != 10 || x.Items[0] != (credentials.Use{Kind: "source", Name: "NetBox"}) || x.Items[1] != (credentials.Use{Kind: "folder", Name: "Site"}) || x.Items[2] != (credentials.Use{Kind: "session", Name: "s00"}) {
+		t.Fatal(x)
+	}
+	must(0, NewSystemService(c).put(ctx, inventoriesKey, []Inventory{}))
+	if err := s.Delete(ctx, p.ID); err == nil || err.Error() != "the profile is used by 13 sessions or folders" {
+		t.Fatal(err)
 	}
 }

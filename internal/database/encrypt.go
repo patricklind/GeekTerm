@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"runtime"
 	"sync"
@@ -226,6 +227,46 @@ func same(ctx context.Context, old *sql.Conn, path string, key []byte) error {
 		}
 	}
 	return nil
+}
+
+// ErrNotOurs means that a file is no database of GeekTerm.
+var ErrNotOurs = errors.New("this is not a backup from GeekTerm")
+
+// Look checks a file before it is used as the database: that all of it can be
+// read with the key, that it is from GeekTerm, and not from a newer version. It
+// does not change what is in it, but SQLite may write to it and beside it, so it
+// must be a copy.
+func Look(ctx context.Context, path string, key []byte) error {
+	src := &source{path: path}
+	if err := src.use(key); err != nil {
+		return err
+	}
+	defer src.drop()
+	db := &DB{DB: sql.OpenDB(src), Path: path, src: src}
+	defer db.DB.Close()
+	var res string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&res); err != nil {
+		return fmt.Errorf("the backup is damaged, or the key does not fit: %w", err)
+	}
+	if res != "ok" {
+		return fmt.Errorf("the backup is damaged: %s", res)
+	}
+	v, err := db.Version(ctx)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('sessions','folders','app_settings','audit_events')").Scan(&n); err != nil {
+		return err
+	}
+	if v < 1 || n != 4 {
+		return ErrNotOurs
+	}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err == nil && v > len(names) {
+		err = fmt.Errorf("%w (schema %d, supported %d)", ErrNewerSchema, v, len(names))
+	}
+	return err
 }
 
 func flush(path string) error {

@@ -179,3 +179,16 @@ func TestRemoveWhileItLocks(t *testing.T) {
 		t.Error("open")
 	}
 }
+
+func TestForgetLine(t *testing.T) {
+	for _, x := range [][3]string{
+		{"darwin", "/Applications/GeekTerm.app/Contents/MacOS/GeekTerm", "open -a '/Applications/GeekTerm.app' --args --forget-lock"},
+		{"darwin", "/Users/o'b/Geek $(x).app/Contents/MacOS/GeekTerm", `open -a '/Users/o'\''b/Geek $(x).app' --args --forget-lock`},
+		{"windows", `C:\Program Files\GeekTerm\GeekTerm.exe`, `"C:\Program Files\GeekTerm\GeekTerm.exe" --forget-lock`},
+		{"linux", "/opt/geek term", "'/opt/geek term' --forget-lock"},
+	} {
+		if got := forgetLine(x[0], x[1]); got != x[2] {
+			t.Error(got)
+		}
+	}
+}

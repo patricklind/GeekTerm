@@ -47,7 +47,7 @@ func TestLock(t *testing.T) {
 func TestKeeper(t *testing.T) {
 	keyring.MockInit()
 	ctx := context.Background()
-	k := Keeper{t.TempDir(), credentials.Keychain{}}
+	k := Keeper{Dir: t.TempDir(), Chain: credentials.Keychain{}}
 	key, _, err := k.Make(pw)
 	if err != nil {
 		t.Fatal(err)

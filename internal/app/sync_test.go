@@ -610,3 +610,28 @@ func TestSyncOffAndOn(t *testing.T) {
 		t.Error("something is still known")
 	}
 }
+
+func TestSyncSetAside(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	a.start(dir, false)
+	x := a.add(sessions.Session{Name: "of a", Host: "h"})
+	a.sync()
+	if _, err := a.syn.SetAside(ctx, dir); err == nil {
+		t.Fatal("moved while this computer takes part")
+	}
+	y := b.add(sessions.Session{Name: "of b", Host: "h"})
+	must(b.syn.SetAside(ctx, dir))
+	must(0, b.syn.Start(ctx, dir, "another long password", false))
+	if a.syn.Now(ctx) == nil || a.get(x.ID) == nil || b.get(y.ID) == nil {
+		t.Fatal("the other computer did not stop, or something is gone")
+	}
+	// And a comes along again with the new password.
+	must(0, a.syn.Stop(ctx, false))
+	must(0, a.syn.Start(ctx, dir, "another long password", true))
+	b.sync()
+	if a.get(y.ID) == nil || b.get(x.ID) == nil {
+		t.Fatal("not put together")
+	}
+}

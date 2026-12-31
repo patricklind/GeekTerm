@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -69,6 +70,113 @@ func tableText(b []byte) (text []byte, guessed bool, err error) {
 	return text, true, nil
 }
 
+// A spreadsheet takes a cell that begins with one of these for a formula, which
+// can start a program or send the table away.
+const formula = "=+-@\t\r\n＝＋－＠"
+
+// risky looks past what guard writes, so that unguard takes away only that.
+func risky(v string) bool {
+	v = strings.TrimLeft(v, "' ")
+	return v != "" && strings.ContainsRune(formula, []rune(v)[0])
+}
+
+// guard makes such a cell text, and unguard is the way back.
+func guard(v string) string {
+	if risky(v) {
+		return "'" + v
+	}
+	return v
+}
+
+func unguard(v string) string {
+	if strings.HasPrefix(v, "'") && risky(v) {
+		return v[1:]
+	}
+	return v
+}
+
+var tableHead = []string{"name", "host", "protocol", "port", "username", "folder", "description", "tags"}
+
+// Table writes sessions for a spreadsheet, with what readCSV understands. The
+// user name and the port may be those of a folder. Fields of one's own follow,
+// but not those that readCSV would take for something else, or for a password.
+func Table(ctx context.Context, st *sessions.Store, folderID string, comma rune) ([]byte, int, error) {
+	folders, all, err := below(ctx, st, folderID)
+	if err != nil {
+		return nil, 0, err
+	}
+	byID := map[string]*sessions.Folder{}
+	for i := range folders {
+		byID[folders[i].ID] = &folders[i]
+	}
+	var own []string
+	for _, s := range all {
+		for k := range s.Meta {
+			if k != sessions.InventoryField && strings.TrimSpace(k) != "" && columns[strings.ToLower(strings.TrimSpace(k))] == "" && !secretColumn.MatchString(k) && !slices.Contains(own, k) {
+				own = append(own, k)
+			}
+		}
+	}
+	slices.Sort(own)
+	var out bytes.Buffer
+	out.WriteString("\ufeff") // or a spreadsheet takes the letters for others
+	w := csv.NewWriter(&out)
+	w.Comma, w.UseCRLF = comma, true
+	write := func(row []string) error {
+		for i := range row {
+			row[i] = guard(row[i])
+		}
+		return w.Write(row)
+	}
+	if err := write(append(slices.Clone(tableHead), own...)); err != nil {
+		return nil, 0, err
+	}
+	for _, s := range all {
+		user, port, path := s.Settings.Username, s.Settings.Port, []string{}
+		f := byID[s.FolderID]
+		for n := 0; f != nil && n < maxDepth; n++ {
+			if user == nil {
+				user = f.Settings.Username
+			}
+			if port == nil {
+				port = f.Settings.Port
+			}
+			path = append(path, strings.ReplaceAll(f.Name, "/", "-")) // that is between folders
+			f = byID[f.ParentID]
+		}
+		slices.Reverse(path)
+		row := []string{s.Name, s.Host, s.Protocol, "", "", strings.Join(path, "/"), s.Description, strings.Join(s.Tags, " ")}
+		if port != nil {
+			row[3] = strconv.Itoa(*port)
+		}
+		if user != nil {
+			row[4] = *user
+		}
+		for _, k := range own {
+			row = append(row, s.Meta[k])
+		}
+		if err := write(row); err != nil {
+			return nil, 0, err
+		}
+	}
+	w.Flush()
+	return out.Bytes(), len(all), w.Error()
+}
+
+// isTable tells whether text without a name that says so is a table: its first
+// line names at least two columns, and one of them is the host.
+func isTable(b []byte) bool {
+	text, _, err := tableText(b)
+	if err != nil {
+		return false
+	}
+	first, _, _ := strings.Cut(string(text), "\n")
+	cells := strings.FieldsFunc(first, func(r rune) bool { return r == ',' || r == ';' || r == '\t' })
+	return len(cells) > 1 && slices.ContainsFunc(cells, func(c string) bool {
+		return columns[strings.ToLower(strings.Trim(c, " \"\r\ufeff"))] == "host"
+	})
+}
+
 // readCSV reads a table with a header. Columns it does not know become the
 // session's own fields.
 func readCSV(b []byte, name string) (*Plan, error) {
@@ -97,7 +205,7 @@ func readCSV(b []byte, name string) (*Plan, error) {
 	used := map[string]bool{}
 	named, address := false, false
 	for i := range head {
-		head[i] = strings.TrimSpace(head[i])
+		head[i] = unguard(strings.TrimSpace(head[i]))
 		switch h := strings.ToLower(head[i]); {
 		case columns[h] == "name":
 			named = true
@@ -142,7 +250,7 @@ func readCSV(b []byte, name string) (*Plan, error) {
 		bad, group := "", ""
 		var letters []string // to be looked at
 		for i, v := range row {
-			if v = strings.TrimSpace(v); v == "" || i >= len(head) || head[i] == "" {
+			if v = unguard(strings.TrimSpace(v)); v == "" || i >= len(head) || head[i] == "" {
 				continue
 			}
 			// Not from notes and the like, where a password can stand.

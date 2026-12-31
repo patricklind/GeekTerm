@@ -398,6 +398,38 @@ func (f *Folder) Remove(ctx context.Context) error {
 	return err
 }
 
+// SetAside moves a synchronisation that nobody can open any more to a folder of
+// its own next to it, so that a new one can begin. Nothing is deleted, and with
+// the files moved back it is there again. It gives the name of that folder.
+func SetAside(ctx context.Context, path string) (string, error) {
+	dir, err := Find(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	to := filepath.Join(dir, "earlier-"+time.Now().UTC().Format(asideTime))
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return "", err
+	}
+	data := func() error {
+		list, err := os.ReadDir(dir)
+		for _, e := range list {
+			if n := e.Name(); e.Type().IsRegular() && (strings.HasSuffix(n, ext) || strings.Contains(n, aside) || strings.HasSuffix(n, ext+".icloud")) {
+				err = errors.Join(err, os.Rename(filepath.Join(dir, n), filepath.Join(to, n)))
+			}
+		}
+		return err
+	}
+	// The key is moved after the rest, so that this can be done again if something
+	// went wrong. A computer that still took part may have written until then.
+	if err := data(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(filepath.Join(dir, KeyFile), filepath.Join(to, KeyFile)); err != nil {
+		return "", err
+	}
+	return to, data()
+}
+
 // Forget removes the file of one computer.
 func (f *Folder) Forget(device string) error {
 	if device == "" || filepath.Base(device) != device {

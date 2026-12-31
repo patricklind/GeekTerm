@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, message, type Effective, type Folder, type Left, type Preview } from "./api";
 import { t, terr } from "./i18n";
 import { folderPaths } from "./logic";
-import { Modal, Row } from "./ui";
+import { CopyButton, Modal, Row } from "./ui";
 
 /** Why something in the file did not come along. */
 const why = (what: string): string => ({
@@ -14,7 +14,7 @@ const why = (what: string): string => ({
   match: t("Match conditions that run a command or depend on the login are not used."),
   option: t("Settings that GeekTerm does not have."),
   key: t("Key files that are missing, or more than one for the same host."),
-  login: t("Credential profiles that do not exist here."),
+  login: t("Credential profiles that do not exist here. Make them with the same names first, and import again."),
   configCommand: t("A command for reading the configuration. Write it yourself."),
   noPager: t("Long output without pauses. Turn it on yourself."),
   maps: t("Keys of a session or folder. Add them yourself."),
@@ -41,6 +41,20 @@ function Notes({ list }: { list: Left[] }) {
     </details>))}</div>;
 }
 
+/** The columns that a table can have, as the file is written. */
+const EXAMPLE = "name,host,protocol,port,username,folder,description,tags\nsw1,192.0.2.1,ssh,22,admin,Copenhagen/Core,Main switch,cisco core";
+
+/** What a file with sessions is for, and what is not in it. */
+export function ExportDialog({ name, onClose, save }: { name?: string; onClose: () => void; save: (table: boolean) => Promise<string> }) {
+  const [table, setTable] = useState(false);
+  const way = (is: boolean, title: string, about: string) => <label className="agree"><input type="radio" name="export" checked={table === is} onChange={() => setTable(is)} /><span><b>{title}</b><br /><small>{about}</small></span></label>;
+  return <Modal title={name ? t("Export the folder “{name}”", { name }) : t("Export sessions")} submit={t("Choose where to save…")} onClose={onClose} onSubmit={async () => { if (await save(table)) onClose(); }}>
+    {way(false, t("A file for GeekTerm"), t("Sessions and folders with their settings, for import in GeekTerm on another computer."))}
+    {way(true, t("A table for a spreadsheet (CSV)"), t("Only name, address, protocol, port, user name, folder, description, tags and your own fields. It can be changed in Excel and imported again, but settings such as proxies and jump hosts are not in it."))}
+    <p className="note">{t("Passwords, credential profiles, login steps and commands are in neither of them. To move everything, use File > Synchronise with Other Computers, or a backup.")}</p>
+  </Modal>;
+}
+
 /** Where the sessions are. The files of a program say themselves what they are. */
 export function ImportFrom({ onClose, read }: { onClose: () => void; read: (v: Preview) => void }) {
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
@@ -58,6 +72,9 @@ export function ImportFrom({ onClose, read }: { onClose: () => void; read: (v: P
     <p>{t("Where are the sessions? You see what is found before anything is added. Passwords never come along.")}</p>
     {err && <p className="error" role="alert">{err}</p>}
     <div className="ways">{ways.map(([id, name, about]) => <button key={id} type="button" disabled={busy} onClick={() => from(id)}><b>{name}</b><small>{about}</small></button>)}</div>
+    <details className="fold"><summary>{t("How must a table look?")}</summary>
+      <p className="note">{t("The first line names the columns. Only host is needed. Put / between folders in folders. In Excel, choose Save As and “CSV UTF-8”.")}</p>
+      <pre className="mono finger">{EXAMPLE}</pre><CopyButton text={EXAMPLE} label={t("Copy the example")} /></details>
   </Modal>;
 }
 

@@ -126,7 +126,7 @@ func main() {
 		}
 		if forget {
 			if err := core.ForgetLock(ctx); err != nil {
-				return "", err
+				fatal(err) // the data is open, so there is nothing to repair
 			}
 		}
 		d.workspace.Load(ctx)

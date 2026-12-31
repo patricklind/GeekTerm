@@ -552,6 +552,27 @@ func (s *SyncService) Look(ctx context.Context, dir string) (bool, error) {
 	return err == nil, err
 }
 
+// SetAside makes room for a new synchronisation where the password of the old
+// one is lost. The user has agreed to it. The old files are kept beside it.
+func (s *SyncService) SetAside(ctx context.Context, dir string) (string, error) {
+	if s.c.Locked() {
+		return "", errLocked
+	}
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("choose a folder")
+	}
+	s.c.Sync.one.Lock()
+	defer s.c.Sync.one.Unlock()
+	if s.c.Sync.conf.ID != "" {
+		return "", errors.New("the synchronisation is on already")
+	}
+	to, err := cloud.SetAside(ctx, dir)
+	if err == nil {
+		_ = s.c.DB.Audit(ctx, "sync.aside", to)
+	}
+	return to, err
+}
+
 // Start turns it on. join says what the user has seen: that there is one to
 // take part in, or that there is none. A copy of the database is made first.
 func (s *SyncService) Start(ctx context.Context, dir, password string, join bool) error {
