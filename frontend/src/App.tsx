@@ -832,6 +832,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "disconnect": return pane && disconnect(pane);
       case "break": return pane?.term.sendBreak();
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
+      case "screen-reader": { const screenReader = !live.current.prefs.screenReader; return void api.changePreferences({ screenReader }).then(() => say(screenReader ? t("Screen readers can now read the terminals") : t("Support for screen readers is off")), fail); }
       case "local": return openLocal();
       case "backup": return void api.backup().then(async (p) => { if (p && (await api.data()).encrypted) say(t("The backup is encrypted. Keep the file {file} with it, and remember the password: both are needed to use it.", { file: p.split(/[\\/]/).pop()!.replace(/\.[^.]*$/, "") + ".key" })); if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
       case "import": return setDialog({ k: "import-from" });

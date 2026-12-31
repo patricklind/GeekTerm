@@ -191,6 +191,7 @@ dialog.steady form { height: min(640px, calc(100vh - 50px)); } dialog.steady .bo
 .row .hit { flex-wrap: nowrap; } .hit .name, .hit .host { flex: none; } .hit .where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; } .find small:not(.error) { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tabrow .add { flex: none; border: 0; border-radius: 0; background: none; color: var(--dim); padding: 0 10px; } .tabrow .add:hover { background: var(--raised); color: var(--text); }
 .row .dots { display: none; flex: none; min-height: 22px; width: 24px; padding: 0; margin-right: -4px; border: 0; background: none; } .row:hover .dots, .row.cursor .dots { display: inline-flex; } .row .dots:hover { background: var(--bg); } .row .dots:focus-visible { outline-offset: -2px; } .row .dots .icon { color: var(--text); stroke-width: 2.4; }
+.agree > span { display: flex; flex-direction: column; } .agree small { color: var(--dim); }
 /* Little room: a small window, or everything made larger. Nothing may be cut off, as the way back would be too. */
 @media (max-width: 700px) {
   .toolbar { flex-wrap: wrap; } .toolbar .anything { flex: 1 1 60px; max-width: 190px; }

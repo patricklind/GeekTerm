@@ -4,7 +4,7 @@ import type { Effective, Preferences, Settings } from "./api";
 // What decides which settings a terminal follows, without a screen to draw on.
 vi.mock("@wailsio/runtime", () => ({ Clipboard: {}, Stream: () => ({}) }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
-vi.mock("@xterm/xterm", () => ({ Terminal: class {} }));
+vi.mock("@xterm/xterm", () => ({ Terminal: class { static strings = {}; } }));
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
 vi.stubGlobal("navigator", { platform: "MacIntel" });
 vi.stubGlobal("document", { documentElement: {} });
@@ -62,4 +62,14 @@ test("the reason a connection ended is told along with it", () => {
   expect(state).toHaveBeenLastCalledWith("closed", "connection lost");
   x.ended("", false);
   expect(state).toHaveBeenLastCalledWith("closed", "");
+});
+
+test("a screen reader hears the name of the terminal in the language of the program", () => {
+  const { x } = make(), said = vi.fn();
+  Object.assign((x as unknown as { xterm: object }).xterm, { textarea: { setAttribute: said } });
+  setLanguage("da");
+  x.applySession({}, outer());
+  setLanguage("en");
+  x.applySession({}, outer());
+  expect(said.mock.calls).toEqual([["aria-label", "Skriv i terminalen"], ["aria-label", "Type in the terminal"]]);
 });

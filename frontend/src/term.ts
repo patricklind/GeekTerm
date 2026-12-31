@@ -193,7 +193,14 @@ export class Term {
     };
   }
 
+  /** What a screen reader calls the terminal, in the language of the program. */
+  private callIt() {
+    Object.assign(Terminal.strings, { promptLabel: t("Type in the terminal"), tooMuchOutput: t("Too much output to read aloud. Go to the lines to read them.") });
+    this.xterm.textarea?.setAttribute("aria-label", t("Type in the terminal"));
+  }
+
   apply(p: Preferences, isDark: boolean) {
+    this.callIt();
     this.globalPrefs = p;
     this.prefs = this.withSessionSettings(p);
     this.dark = isDark;
@@ -241,6 +248,7 @@ export class Term {
   mount() {
     if (!this.opened) {
       this.opened = true;
+      this.callIt();
       this.xterm.open(this.el);
       this.fit();
       // The text comes at once, and the session may keep more lines than the rest.
