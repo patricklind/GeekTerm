@@ -160,11 +160,27 @@ func (k Keeper) CanCopyTo(path string) error {
 	if err != nil {
 		return err
 	}
-	switch old, err := os.ReadFile(path); {
-	case errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(old, b):
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
-	case err != nil:
+	}
+	return k.same(path, b)
+}
+
+// same tells whether path is there and is a copy of the key b, and why not.
+func (k Keeper) same(path string, b []byte) error {
+	at, err := os.Stat(path)
+	if err != nil { // a link that goes nowhere, too
+		return fmt.Errorf("the file for the key cannot be read. Choose another name for the backup: %w", err)
+	}
+	if own, err := os.Stat(k.path()); err != nil || os.SameFile(at, own) {
+		return errors.Join(err, errors.New("the key of the data in use has the name that the key of the backup would get. Choose another name for the backup"))
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
 		return err
+	}
+	if bytes.Equal(old, b) {
+		return nil
 	}
 	return fmt.Errorf("there is another key in %s already, and an older backup may need it. Choose another name for the backup", path)
 }
@@ -178,7 +194,7 @@ func (k Keeper) CopyTo(path string) error {
 	// Not by renaming, which would replace one that came there meanwhile.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
-		return k.CanCopyTo(path)
+		return k.same(path, b)
 	}
 	if err != nil {
 		return err

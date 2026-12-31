@@ -239,4 +239,14 @@ func TestBackupKeepsOtherKeys(t *testing.T) {
 	if l, _ := os.ReadDir(to); len(l) != 4 {
 		t.Error("left something", l)
 	}
+	// A link that goes nowhere is no key, and the key in use is no copy: a new
+	// password or decrypting would change it.
+	if err := os.Symlink(at("gone"), at("link.key")); err == nil {
+		if c.backup(ctx, at("link.db")) == nil || read("link.db") != "" {
+			t.Error("a backup without its key")
+		}
+	}
+	if c.backup(ctx, filepath.Join(c.Dir, "geekterm.bak")) == nil {
+		t.Error("the key in use was taken for the key of the backup")
+	}
 }

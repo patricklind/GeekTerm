@@ -44,6 +44,19 @@ func tableText(b []byte) (text []byte, guessed bool, err error) {
 	if utf8.Valid(b) {
 		return b, false, nil
 	}
+	good, wrong := 0, 0
+	for rest := b; len(rest) > 0; {
+		r, n := utf8.DecodeRune(rest)
+		if n > 1 {
+			good++
+		} else if r == utf8.RuneError {
+			wrong++
+		}
+		rest = rest[n:]
+	}
+	if good > wrong { // a few bytes are damaged, or two files were put together
+		return nil, false, errors.New("the table is mostly UTF-8, but not all of it. Save it as “CSV UTF-8” and choose it again")
+	}
 	for _, c := range b {
 		r := rune(c)
 		if c >= 0x80 && c < 0xa0 {
@@ -132,7 +145,9 @@ func readCSV(b []byte, name string) (*Plan, error) {
 			if v = strings.TrimSpace(v); v == "" || i >= len(head) || head[i] == "" {
 				continue
 			}
-			if guessed && head[i][0] == '=' && strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf }) {
+			// Not from notes and the like, where a password can stand.
+			shows := head[i] == "=name" || head[i] == "=folder" || head[i] == "=host"
+			if guessed && shows && strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf }) {
 				letters = append(letters, v)
 			}
 			switch head[i] {

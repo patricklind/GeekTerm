@@ -69,18 +69,36 @@ func TestSyncMendsItsOwnFile(t *testing.T) {
 	if len(kept()) != 5 {
 		t.Fatal(kept())
 	}
-	// It does not go on for ever.
-	must(0, os.WriteFile(p, flipped, 0o600))
-	if err := a.syn.Now(ctx); err == nil || !strings.Contains(err.Error(), "several times") || len(kept()) != 5 {
-		t.Fatal(err, kept())
+	// The last ones are kept, and what is not from this computer. It goes on sending.
+	others := []string{fileOf(dir, b) + ".damaged-20260101-000000.000", p + ".damaged-mine"}
+	for _, o := range others {
+		must(0, os.WriteFile(o, nil, 0o600))
 	}
-	if a.get(x.ID) == nil {
-		t.Fatal("deleted something")
+	for i := range 3 {
+		must(0, os.WriteFile(p, []byte("bad"), 0o600))
+		cmds(a, "c", "n"+string(rune('0'+i)))
+		a.sync()
+		b.sync()
+		if names(b) != names(a) {
+			t.Fatal("it does not send any more", names(a), names(b))
+		}
 	}
-	for _, l := range kept() {
-		must(0, os.Remove(l))
+	for _, o := range others {
+		if _, err := os.Stat(o); err != nil {
+			t.Error("not its own to delete", err)
+		}
 	}
-	a.sync()
+	must(0, os.Remove(others[1]))
+	l := kept()
+	if len(l) != 5 || string(must(os.ReadFile(l[4]))) != "bad" {
+		t.Fatal(l)
+	}
+	// Those of one computer do not count for another.
+	must(0, os.WriteFile(fileOf(dir, b), []byte("bad"), 0o600))
+	b.sync()
+	if _, err := os.Stat(others[0]); err != nil {
+		t.Error(err)
+	}
 	// Another key or a newer version is not damage.
 	must(0, b.syn.Stop(ctx, false))
 	for _, l := range must(filepath.Glob(filepath.Join(dir, cloud.Name, "*.gtsync"))) {
@@ -99,66 +117,6 @@ func TestSyncMendsItsOwnFile(t *testing.T) {
 		t.Error("files are left")
 	}
 }
-
-// Commands, keys and notes that only b had stay when a newer list, made before
-// b joined, comes after it.
-func joinsEarly(t *testing.T, again bool) {
-	keyring.MockInit()
-	ctx, dir := context.Background(), t.TempDir()
-	a, b, c := newMachine(t), newMachine(t), newMachine(t)
-	cmds(a, "v1", "dropped")
-	must(0, a.sys.SaveScratchpad(ctx, "one"))
-	a.start(dir, false)
-	c.start(dir, true)
-	a.sync()
-	if again {
-		b.start(dir, true)
-		a.sync()
-		c.sync()
-		must(0, b.syn.Stop(ctx, false))
-		cmds(b, "v1", "dropped", "b")
-	} else {
-		cmds(b, "b")
-	}
-	time.Sleep(3 * time.Millisecond)
-	cmds(a, "v2")
-	must(0, a.sys.SaveScratchpad(ctx, "two"))
-	a.sync() // c is off since
-	must(0, b.sys.SaveScratchpad(ctx, "notes of b"))
-	at := fileOf(dir, a)
-	must(0, os.Rename(at, at+"-late"))
-	time.Sleep(3 * time.Millisecond)
-	b.start(dir, true)
-	b.sync()
-	b.sync()
-	must(0, os.Rename(at+"-late", at))
-	for range 3 {
-		b.sync()
-		a.sync()
-		c.sync()
-	}
-	for n, m := range map[string]*machine{"a": a, "b": b, "c": c} {
-		if names(m) != "v2,b," {
-			t.Error(n, names(m))
-		}
-		if p := must(m.sys.Scratchpad(ctx)); p != "two\n\nnotes of b" {
-			t.Errorf("%s %q", n, p)
-		}
-	}
-	// What is removed afterwards does not come back.
-	time.Sleep(3 * time.Millisecond)
-	cmds(a, "v2")
-	for range 2 {
-		a.sync()
-		b.sync()
-		c.sync()
-	}
-	if names(a) != "v2," || names(b) != "v2," || names(c) != "v2," {
-		t.Error("it came back", names(a), names(b), names(c))
-	}
-}
-func TestSyncJoinsEarlyKeepsItsOwn(t *testing.T)     { joinsEarly(t, false) }
-func TestSyncComesBackEarlyKeepsItsOwn(t *testing.T) { joinsEarly(t, true) }
 
 // a deletes a profile while b, which a does not know yet, has begun to use it.
 func TestSyncKeepsAProfileThatIsUsed(t *testing.T) {
@@ -218,4 +176,127 @@ func TestSyncKeepsAProfileThatIsUsed(t *testing.T) {
 	if _, err := b.Profiles.Get(ctx, used.ID); err == nil {
 		t.Error("it came back")
 	}
+}
+
+// The file of another computer is damaged as well. That is no reason not to
+// write the new one.
+func TestSyncMendsBesideAnotherDamagedFile(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	x := a.add(sessions.Session{Name: "s", Host: "one"})
+	a.start(dir, false)
+	a.mendAfter(0)
+	other := filepath.Join(dir, cloud.Name, "other.gtsync")
+	must(0, os.WriteFile(other, []byte("bad"), 0o600))
+	must(0, os.WriteFile(fileOf(dir, a), []byte("bad"), 0o600))
+	for range 2 {
+		if err := a.syn.Now(ctx); !errors.Is(err, cloud.ErrDamaged) || !strings.Contains(err.Error(), "other.gtsync") || strings.Contains(err.Error(), a.Sync.conf.Device) {
+			t.Error(err)
+		}
+	}
+	must(0, os.Remove(other))
+	b := newMachine(t)
+	b.start(dir, true)
+	if b.get(x.ID) == nil {
+		t.Error("nothing was written")
+	}
+}
+
+// The database is put back from a backup, and the newer file of this computer
+// is only half there. Only a person can tell that it is not on its way.
+func TestSyncAsksBeforeItMendsWhatItHasNotRead(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	a.add(sessions.Session{Name: "old", Host: "h"})
+	a.start(dir, false)
+	bak := filepath.Join(t.TempDir(), "geekterm.db")
+	must(0, a.DB.Backup(ctx, bak))
+	x := a.add(sessions.Session{Name: "newer", Host: "h"})
+	a.sync()
+	p := fileOf(dir, a)
+	whole := must(os.ReadFile(p))
+	must(0, os.WriteFile(p, whole[:len(whole)/2], 0o600))
+	a.Close()
+
+	again := func() *machine {
+		d := t.TempDir()
+		must(0, os.WriteFile(filepath.Join(d, dbName), must(os.ReadFile(bak)), 0o600))
+		c := must(NewCore(ctx, d))
+		t.Cleanup(func() { c.Close() })
+		m := &machine{c, t, NewSessionService(c), NewSystemService(c), NewSyncService(c)}
+		m.mendAfter(0)
+		return m
+	}
+	r := again()
+	for range 3 {
+		if err := r.syn.Now(ctx); !errors.Is(err, cloud.ErrDamaged) || !r.syn.State().Damaged {
+			t.Fatal("it did not wait", err)
+		}
+	}
+	must(0, os.WriteFile(p, whole, 0o600)) // it was on its way
+	r.sync()
+	if r.get(x.ID) == nil || r.syn.State().Damaged {
+		t.Fatal("what the file had is not here")
+	}
+	r.Close()
+
+	must(0, os.WriteFile(p, whole[:len(whole)/2], 0o600))
+	r = again()
+	// Nor does it write over it because of a computer that has left.
+	r.besideOneThatLeft(t)
+	must(0, r.syn.Remake(ctx))
+	if l, _ := filepath.Glob(p + ".damaged-*"); len(l) != 1 || r.syn.State().Damaged {
+		t.Error("not made again, or not kept", l)
+	}
+	r.sync()
+
+	// Turning it off does not write over a damaged file either.
+	must(0, os.WriteFile(p, []byte("bad"), 0o600))
+	r.mendAfter(time.Hour)
+	must(0, r.syn.Stop(ctx, false))
+	if l, _ := filepath.Glob(p + ".damaged-*"); len(l) != 2 {
+		t.Error("written over", l)
+	}
+}
+
+// A folder can have any name.
+func TestSyncMendsInAFolderWithBrackets(t *testing.T) {
+	keyring.MockInit()
+	dir := filepath.Join(t.TempDir(), "a[b")
+	must(0, os.Mkdir(dir, 0o700))
+	a := newMachine(t)
+	a.start(dir, false)
+	a.mendAfter(0)
+	for range 7 {
+		must(0, os.WriteFile(fileOf(dir, a), []byte("bad"), 0o600))
+		a.sync()
+	}
+	n := 0
+	for _, e := range must(os.ReadDir(filepath.Join(dir, cloud.Name))) {
+		if strings.Contains(e.Name(), ".damaged-") {
+			n++
+		}
+	}
+	if n != 5 {
+		t.Error(n)
+	}
+}
+
+// besideOneThatLeft looks while the file of a computer that has left is there as well.
+func (m *machine) besideOneThatLeft(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	m.Sync.one.Lock()
+	must(0, m.Sync.open(ctx))
+	f, me := m.Sync.folder, m.Sync.conf.Device
+	m.Sync.one.Unlock()
+	at := filepath.Join(f.Dir, me+".gtsync")
+	before := must(os.ReadFile(at))
+	must(0, f.Write(ctx, &cloud.File{Device: "gone", Left: true, At: 1}))
+	if err := m.syn.Now(ctx); !errors.Is(err, cloud.ErrDamaged) || string(must(os.ReadFile(at))) != string(before) {
+		t.Error("written over", err)
+	}
+	must(0, f.Forget("gone"))
 }

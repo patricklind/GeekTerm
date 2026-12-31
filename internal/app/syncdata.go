@@ -368,59 +368,6 @@ func joined(key string, mine, theirs json.RawMessage) json.RawMessage {
 	return nil
 }
 
-// ownList is what this computer had for itself when it began to take part in
-// the synchronisation ID. See cloud.PutBack. It is not sent.
-type ownList struct {
-	ID   string      `json:"id"`
-	List []cloud.Own `json:"list"`
-}
-
-func readOwn(ctx context.Context, tx *sql.Tx, id string) ([]cloud.Own, error) {
-	v, err := readSetting(ctx, tx, syncOwn)
-	var x ownList
-	if err != nil || v == "" || json.Unmarshal([]byte(v), &x) != nil || x.ID != id {
-		return nil, err
-	}
-	return x.List, nil
-}
-
-// ownAtBegin adds what is here and was not when this computer took part before.
-// What it had then stays in the list if it still has it.
-func ownAtBegin(own []cloud.Own, known map[string]cloud.Entry, local map[string]json.RawMessage, now int64) (out []cloud.Own) {
-	for _, o := range own {
-		if o.Value = common(o.Key, o.Value, local[o.Key], true); o.Value != nil {
-			out = append(out, o)
-		}
-	}
-	for _, key := range []string{"commands", "keys", "scratchpad"} {
-		if v := common(key, local[key], known[key].Seen, false); v != nil {
-			out = append(out, cloud.Own{Key: key, Value: v, At: now})
-		}
-	}
-	return out
-}
-
-// common gives what of v is also in o, or what is not. nil is nothing.
-func common(key string, v, o json.RawMessage, in bool) json.RawMessage {
-	if key == "scratchpad" {
-		var a, b string
-		_, _ = json.Unmarshal(v, &a), json.Unmarshal(o, &b)
-		if a == "" || strings.Contains(b, a) != in {
-			return nil
-		}
-		return v
-	}
-	var a, b []json.RawMessage
-	_, _ = json.Unmarshal(v, &a), json.Unmarshal(o, &b)
-	a = slices.DeleteFunc(a, func(x json.RawMessage) bool {
-		return slices.ContainsFunc(b, func(y json.RawMessage) bool { return bytes.Equal(x, y) }) != in
-	})
-	if len(a) == 0 {
-		return nil
-	}
-	return pack(a)
-}
-
 func checkWhole(key string, v json.RawMessage) error {
 	switch key {
 	case "commands":

@@ -569,6 +569,20 @@ func TestCSVInOtherLetters(t *testing.T) {
 	if b, _ := json.Marshal(p); strings.Contains(string(b), "hemmelig") {
 		t.Error("a password was read")
 	}
+	// A password can stand in a note.
+	if p, err = read("host;notes;user;tags\n10.0.0.1;login hemmelig\xe6;hemmelig\xe6;hemmelig\xe6\n"); err != nil || !has(p, HasCharset, "x") {
+		t.Fatal(err, p)
+	}
+	if b, _ := json.Marshal(p.Left); strings.Contains(string(b), "hemmelig") {
+		t.Error("a note is shown", string(b))
+	}
+	// One bad byte does not make a whole table Windows-1252.
+	if _, err = read("host,name\n10.0.0.1,K\xc3\xb8ge\n10.0.0.2,\xc3\x85rhus\n10.0.0.3,x\xff\n"); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
+		t.Error(err)
+	}
+	if p, err = read("host,name\n10.0.0.1,K\xf8ge \xc3\xb8 \xe6\n"); err != nil || len(p.Sessions) != 1 { // mostly not
+		t.Error(err)
+	}
 	// It is said also when no session has such letters.
 	if p, err = read("host;bem\xe6rkning\n10.0.0.1;\n"); err != nil || !has(p, HasCharset, "x") {
 		t.Fatal(err, p)

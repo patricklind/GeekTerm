@@ -29,8 +29,9 @@ const (
 	magic   = "GTSYNC1\n"
 	version = 1
 
-	aside    = ext + ".damaged-" // and the time
-	maxAside = 5
+	aside     = ext + ".damaged-" // and the time
+	asideTime = "20060102-150405.000"
+	maxAside  = 5 // of each computer
 
 	maxFile = 64 << 20  // as it is stored
 	maxOpen = 512 << 20 // unpacked
@@ -338,16 +339,28 @@ func (f *Folder) Damaged(device string) (since time.Duration, is bool) {
 // SetAside gives the damaged file of a computer another name, so that a new one
 // can be written. Nothing reads it any more, but it can still be looked into.
 func (f *Folder) SetAside(device string) (name string, err error) {
-	if l, _ := filepath.Glob(filepath.Join(f.Dir, "*"+aside+"*")); len(l) >= maxAside {
-		return "", errors.New("the file of this computer has been damaged several times. Find out why, and delete the damaged files in the folder")
-	}
 	from := filepath.Join(f.Dir, device+ext)
-	name = device + aside + time.Now().UTC().Format("20060102-150405.000")
+	name = device + aside + time.Now().UTC().Format(asideTime)
 	to := filepath.Join(f.Dir, name)
 	if _, err := os.Lstat(to); err == nil {
 		return "", fs.ErrExist
 	}
-	return name, os.Rename(from, to)
+	if err := os.Rename(from, to); err != nil {
+		return "", err
+	}
+	// Only the last ones of this computer stay.
+	dir, _ := os.ReadDir(f.Dir)
+	var old []string
+	for _, e := range dir { // by name, and so by time
+		at, mine := strings.CutPrefix(e.Name(), device+aside)
+		if _, err := time.Parse(asideTime, at); mine && err == nil && e.Type().IsRegular() {
+			old = append(old, e.Name())
+		}
+	}
+	for _, n := range old[:max(0, len(old)-maxAside)] {
+		_ = os.Remove(filepath.Join(f.Dir, n))
+	}
+	return name, nil
 }
 
 // Remove deletes the files of this synchronisation, and nothing else.
