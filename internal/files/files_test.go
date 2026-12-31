@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/testssh"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -133,6 +134,12 @@ func TestBrowse(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s was accepted", what)
 		}
+	}
+	if err := b.Mkdir(ctx, "t", l.Path, "new"); err == nil || err.Error() != "the name is in use" {
+		t.Error(err)
+	}
+	if err := plain(&sftp.StatusError{Code: 4}); !strings.Contains(err.Error(), "does not say why") {
+		t.Error(err)
 	}
 	if read(t, b.far, "d.txt") != "keep" {
 		t.Error("replaced")
