@@ -345,6 +345,25 @@ func (s *WorkspaceService) Give(ctx context.Context, to uint, at *Spot, parcel s
 	return s.w.give(id, to, at, parcel)
 }
 
+// Open opens an empty window.
+func (s *WorkspaceService) Open(ctx context.Context) error {
+	id, err := caller(ctx)
+	if err != nil {
+		return err
+	}
+	return s.w.fresh(id)
+}
+
+func (w *Workspace) fresh(from uint) error {
+	if w.c.Locked() {
+		return errLocked
+	}
+	w.making.Lock()
+	defer w.making.Unlock()
+	w.Desk.New(from, nil)
+	return nil
+}
+
 func (w *Workspace) give(from, to uint, at *Spot, parcel string) error {
 	if len(parcel) > maxLayout || !json.Valid([]byte(parcel)) {
 		return errors.New("the layout is not valid")
