@@ -26,7 +26,7 @@ import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
-import { around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Layout, type Quick, type Status } from "./logic";
+import { around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
@@ -37,6 +37,7 @@ import { ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
+import { shortcut, withKey } from "./shortcuts";
 import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, type MenuAt } from "./ui";
 
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string }
@@ -122,7 +123,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     clearTimeout(soon.current);
     soon.current = window.setTimeout(() => { const all = words.current.join(". "); setSpoken((old) => (old === all ? `${all}\u00a0` : all)); words.current = []; }, 250);
   }, []);
-  const search = useRef<HTMLInputElement>(null);
+  const search = useRef<HTMLInputElement>(null), inFolder = useRef(""); // the folder in use in the session list
   const work = useRef<HTMLDivElement>(null);
 
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && osDark);
@@ -741,14 +742,20 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     if (!n) return dropAll(ids);
     setConfirm({ title: t("Close {n} terminals?", { n: ids.length }), submit: t("Close"), danger: true, body: <><p>{t("{n} of them are connected.", { n })}</p><p className="note">{ids.map((id) => panes[id]?.title).join(", ")}</p></>, run: () => dropAll(ids) });
   };
+  /** All of the tab, also when it is split. */
+  const closeTab = (x: Tab) => { const mine = leaves(x.layout); if (mine.length > 1) closeMany(mine); else close(x.focus); };
+  const newMenu = (el: Element) => {
+    const r = el.getBoundingClientRect(), item = (a: string, label: string) => ({ label, key: shortcut(a), run: () => run(a) });
+    setMenu({ x: r.left, y: r.bottom, items: [item("quick", t("Quick connect")), item("new-session", t("New session")), item("local", t("Local terminal")), item("search", t("Search sessions")), ...(tree.recent.length ? [null, ...tree.recent.slice(0, 6).map((i) => ({ label: i.name, run: () => openItems([i]) }))] : [])] });
+  };
   const editText = (p: Pane) => ("sessionId" in p.term.spec ? t("Edit session…") : t("Save as session…"));
   const tabMenu = (at: { clientX: number; clientY: number }, x: Tab) => {
     const p = panes[x.focus], mine = leaves(x.layout), others = tabs.filter((y) => y !== x).flatMap((y) => leaves(y.layout));
     if (p) setMenu({ x: at.clientX, y: at.clientY, items: [
-      { label: t("Reconnect"), run: () => reconnect(p) }, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
+      { label: t("Reconnect"), key: x.id === current ? shortcut("reconnect") : "", run: () => reconnect(p) }, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Open another"), run: () => addTab(create(p.term.spec, p.title, p.detail, p.plain)) },
       { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
       { label: t("Move tab left"), off: tabs.indexOf(x) <= 0, run: () => moveTab(x.id, tabs.indexOf(x) - 1) }, { label: t("Move tab right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => moveTab(x.id, tabs.indexOf(x) + 1) }, { label: t("Join with the tab to the left"), off: tabs.indexOf(x) <= 0, run: () => join(x.id, tabs[tabs.indexOf(x) - 1].id) }, { label: t("Join with the tab to the right"), off: tabs.indexOf(x) === tabs.length - 1, run: () => join(x.id, tabs[tabs.indexOf(x) + 1].id) }, placeItem(x.layout, x.focus, mine.length > 1 ? t("{n} terminals", { n: mine.length }) : p.title), windowItem(at, x.layout, x.focus), null,
-      { label: t("Close tab"), run: () => (mine.length > 1 ? closeMany(mine) : close(x.focus)) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
+      { label: t("Close tab"), run: () => closeTab(x) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
   };
 
   // ---- menu commands ----
@@ -763,7 +770,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const turn = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
     const zoom = (n: number) => { const p = live.current.prefs; api.changePreferences({ fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
     switch (a) {
-      case "new-folder": return act.editFolder(null, "");
+      case "new-folder": return act.editFolder(null, inFolder.current);
       case "edit-session": return pane && editPane(pane);
       case "copy-coloured": return pane?.term.copyColoured();
       case "mark": return pane && (markable(pane) ? mark(pane) : say(t("Select a text in the terminal first"), true));
@@ -775,7 +782,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         const next = areas[(at + 1) % areas.length];
         return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
       }
-      case "new-session": return setDialog({ k: "session", v: newSession("") });
+      case "new-session": return setDialog({ k: "session", v: newSession(inFolder.current) });
       case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "inventory": case "schedules": case "startup": case "settings": return setDialog({ k: a });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
@@ -930,13 +937,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     e.preventDefault();
     if (prefs.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: t("Copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Clear"), run: () => p.term.xterm.clear() },
+      { label: t("Copy"), key: shortcut("copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), key: shortcut("paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Find"), key: shortcut("find"), run: () => { p.term.focus(); run("find"); } }, { label: t("Clear"), key: shortcut("clear"), run: () => p.term.xterm.clear() },
       { label: t("Highlight the selected text"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), run: () => setMarked([]) }] : []), { label: t("Send Break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
-      { label: p.log === "off" ? t("Start log") : t("Stop log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
+      { label: p.log === "off" ? t("Start log") : t("Stop log"), key: shortcut("log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
       ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
       { label: t("File through the terminal…"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
-      { label: t("Files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
-      { label: t("Split right"), run: () => splitPane("row") }, { label: t("Split down"), run: () => splitPane("col") }, ...(tab && leaves(tab.layout).length > 1 ? [{ label: t("Move and arrange…"), run: () => placeMenu(e, p) }] : []), null, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), run: () => close(p.id) }] });
+      { label: t("Files"), key: shortcut("files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      { label: t("Split right"), key: shortcut("split-right"), run: () => splitPane("row") }, { label: t("Split down"), key: shortcut("split-down"), run: () => splitPane("col") }, ...(tab && leaves(tab.layout).length > 1 ? [{ label: t("Move and arrange…"), run: () => placeMenu(e, p) }] : []), null, { label: t("Disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), key: shortcut("close"), run: () => close(p.id) }] });
   };
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -974,26 +981,26 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   return (
     <div className="app">
       <header className="toolbar">
-        <button title={t("Toggle session list")} aria-label={t("Toggle session list")} aria-pressed={sideShown} onClick={() => run("sidebar")}><Icon name="sidebar" /></button>
-        <button title={t("New session")} onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
-        <button title={t("New folder")} onClick={() => act.editFolder(null, "")}><Icon name="folder" />{t("New folder")}</button>
-        <button title={t("Quick connect")} onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
-        <button title={t("Local terminal")} onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
+        <button title={withKey(t("Toggle session list"), "sidebar")} aria-label={t("Toggle session list")} aria-pressed={sideShown} onClick={() => run("sidebar")}><Icon name="sidebar" /></button>
+        <button title={withKey(t("New session"), "new-session")} onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
+        <button title={t("New folder")} aria-label={t("New folder")} onClick={() => run("new-folder")}><Icon name="folder" /></button>
+        <button title={withKey(t("Quick connect"), "quick")} onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
+        <button title={withKey(t("Local terminal"), "local")} onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
         <span className="grow" />
-        <button className="anything" title={`${t("Command palette")} (${mac ? "⇧⌘P" : "Ctrl+Shift+A"})`} onClick={() => run("palette")}><Icon name="search" />{t("Find anything")}</button>
+        <button className="anything" title={withKey(t("Command palette"), "palette")} onClick={() => run("palette")}><Icon name="search" />{t("Find anything")}</button>
         <span className="grow" />
-        <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : t("Files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
+        <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : withKey(t("Files"), "files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
         <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>
         <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>
         <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" />{t("Configs")}</button>
         <button title={t("Network tools")} aria-pressed={network} onClick={() => run("network")}><Icon name="net" />{t("Network")}</button>
-        <button disabled={!pane} title={t("Split right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
-        <button disabled={!pane} title={t("Split down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
-        <button title={t("Settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
+        <button disabled={!pane} title={withKey(t("Split right"), "split-right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
+        <button disabled={!pane} title={withKey(t("Split down"), "split-down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
+        <button title={withKey(t("Settings"), "settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
       </header>
       <main ref={whole}>
         <div className={`side${tight ? " over" : ""}`} hidden={!sideShown} style={{ width: side.width }} onKeyDown={(e) => { if (tight && e.key === "Escape" && !e.defaultPrevented && !(e.target as HTMLInputElement).value) setPeek(false); }}
-          onBlur={(e) => { if (tight && (e.relatedTarget as Element | null)?.closest(".work, .dock")) setPeek(false); }}><Sidebar lang={prefs.language} tree={tree} version={version} act={act} on={openIds} searchRef={search} /></div>{sideShown && !tight && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} min={180} max={sideMax} step={20} unit={t("pixels")} onPointerDown={resizeSide} set={(width) => setSide((s) => ({ ...s, width }))} />}
+          onBlur={(e) => { if (tight && (e.relatedTarget as Element | null)?.closest(".work, .dock")) setPeek(false); }}><Sidebar lang={prefs.language} tree={tree} version={version} act={act} on={openIds} searchRef={search} place={inFolder} /></div>{sideShown && !tight && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} min={180} max={sideMax} step={20} unit={t("pixels")} onPointerDown={resizeSide} set={(width) => setSide((s) => ({ ...s, width }))} />}
         <section className="work" onPointerDown={() => { if (peek) setPeek(false); }}>
           {tabs.length > 0 && <div className="tabrow"><div className="tabbar" role="tablist" aria-label={t("Open terminals")} data-scroll="x" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>{tabs.map((x) => {
             const p = panes[x.focus], all = leaves(x.layout), on = x.id === current, how = worst(all.flatMap((id) => (panes[id] ? [status(panes[id])] : []))), news = marks(all);
@@ -1001,7 +1008,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
             const key = (e: React.KeyboardEvent) => {
               if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { const r = e.currentTarget.getBoundingClientRect(); e.preventDefault(); return tabMenu({ clientX: r.left, clientY: r.bottom }, x); }
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return pick(); }
-              if (e.key === "Delete") { e.preventDefault(); return close(x.focus); }
+              if (e.key === "Delete") { e.preventDefault(); return closeTab(x); }
               const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
               const list = [...e.currentTarget.closest(".tabbar")!.querySelectorAll<HTMLElement>("[role=tab]")];
               if (e.key === "Home" || e.key === "End") { e.preventDefault(); return list.at(e.key === "Home" ? 0 : -1)?.focus(); }
@@ -1010,11 +1017,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
             };
             return p && <div key={x.id} role="none" className={`tab${on ? " on" : ""}`} title={`${p.title}${p.detail && p.detail !== p.title ? ` · ${p.detail}` : ""} · ${stateText[how]}`}
               onAnimationEnd={(e) => { if (e.target === e.currentTarget) e.currentTarget.style.animation = "none"; } /* or it plays again when the tab is moved */}
-              onPointerDown={(e) => carry(e, { k: "tab", id: x.id }, all.length > 1 ? `${p.title} +${all.length - 1}` : p.title)} onContextMenu={(e) => { e.preventDefault(); tabMenu(e, x); }} onAuxClick={(e) => e.button === 1 && close(x.focus)}>
+              onPointerDown={(e) => carry(e, { k: "tab", id: x.id }, all.length > 1 ? `${p.title} +${all.length - 1}` : p.title)} onContextMenu={(e) => { e.preventDefault(); tabMenu(e, x); }} onAuxClick={(e) => e.button === 1 && closeTab(x)}>
               <div role="tab" tabIndex={on ? 0 : -1} aria-selected={on} aria-controls="panes" className="name" onClick={pick} onKeyDown={key}>
                 <i key={how} onAnimationEnd={(e) => { e.currentTarget.style.animation = "none"; }} className={`dot ${how}`} role="img" aria-label={stateText[how]} /><span>{p.title}</span>{news && <em key={news} className={`mark ${news}`} role="img" aria-label={markText[news]} title={markText[news]}>{markSign[news]}</em>}{all.length > 1 && <small role="img" aria-label={t("{n} terminals", { n: all.length })}>{all.length}</small>}</div>
-              <button tabIndex={-1} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(x.focus)}><Icon name="close" /></button></div>;
-          })}</div>{Object.keys(panes).length > 1 && <button className="all" title={t("Open terminals")} onClick={() => run("open-list")}><Icon name="list" />{t("{n} open", { n: Object.keys(panes).length })}{waitsNow > 0 && <b> · {t("{n} waiting", { n: waitsNow })}</b>}</button>}</div>}
+              <button tabIndex={-1} title={all.length > 1 ? t("Close tab") : t("Close terminal")} aria-label={`${all.length > 1 ? t("Close tab") : t("Close terminal")}: ${p.title}`} onClick={() => closeTab(x)}><Icon name="close" /></button></div>;
+          })}</div><button className="add" title={t("New connection")} aria-label={t("New connection")} aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget)}><Icon name="plus" /></button>{Object.keys(panes).length > 1 && <button className="all" title={t("Open terminals")} onClick={() => run("open-list")}><Icon name="list" />{t("{n} open", { n: Object.keys(panes).length })}{waitsNow > 0 && <b> · {t("{n} waiting", { n: waitsNow })}</b>}</button>}</div>}
           <div className={`panes${find > 0 ? " finding" : ""}`} id="panes" role="tabpanel" aria-label={pane?.title ?? "GeekTerm"} ref={work}>
             {/* In the order they were made, so that moving a tab moves no terminal in the page. */}
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, own]) => ({ l, id, own }))).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map(({ l, id, own }) => {
@@ -1071,13 +1078,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={after} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}
       {dialog?.k === "commands" && <CommandsDialog initial={commands} onClose={() => setDialog(null)} />}
       {dialog?.k === "fill" && <FillDialog command={dialog.v} go={(v) => { const { v: c, scope } = dialog; setDialog(null); sendCommand(c.text, c.enter, c.confirm, scope, v); }} onClose={() => setDialog(null)} />}
-      {dialog?.k === "palette" && <Palette commands={receivers("pane") ? offered : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
+      {dialog?.k === "palette" && <Palette idle={!count} recent={tree.recent} folders={tree.folders} commands={receivers("pane") ? offered : []} panes={tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id] ? [{ id, title: panes[id].title, detail: panes[id].detail }] : []))}
         menu={after} command={(c) => { setDialog(null); sendSaved(c, "pane"); }} show={(id) => { setDialog(null); show(id); }} open={(i) => { setDialog(null); openItems([i]); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "modem" && <MoveDialog term={dialog.pane.run} title={dialog.pane.title} text={(x) => { dialog.pane.term.paste(x).catch(fail); }} onClose={() => setDialog(null)} />}
       {dialog?.k === "report" && <ReportDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "update" && <UpdateDialog x={renewal} ask={prefs.updates === "ask"} open={after} onClose={() => setDialog(null)} />}
       {dialog?.k === "template" && <SaveTemplateDialog from={dialog.v} onClose={() => setDialog(null)} done={() => say(t("The template was saved."))} />}
-      {dialog?.k === "templates" && <TemplatesDialog use={(x) => setDialog({ k: "session", v: { ...newSession(""), ...x.session }, from: x.id })} onClose={() => setDialog(null)} />}
+      {dialog?.k === "templates" && <TemplatesDialog use={(x) => setDialog({ k: "session", v: { ...newSession(inFolder.current), ...x.session, folderId: x.session.folderId || inFolder.current }, from: x.id })} onClose={() => setDialog(null)} />}
       {dialog?.k === "tftp" && <TftpDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "highlight" && <HighlightDialog prefs={saved} onClose={() => setDialog(null)} />}
       {dialog?.k === "layouts" && <LayoutsDialog now={tabs.length ? layoutNow() : ""} open={openLayout} onClose={() => setDialog(null)} />}
@@ -1086,7 +1093,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       {dialog?.k === "schemes" && <SchemesDialog initial={dialog.v} now={isDark ? prefs.darkScheme : prefs.lightScheme} onClose={() => setDialog(null)} />}
       {dialog?.k === "key-map" && <MappingDialog initial={keyList} onClose={() => setDialog(null)} />}
       {dialog?.k === "quick" && <QuickDialog recent={tree.recent} onClose={() => setDialog(null)} onConnect={openQuick} open={(i) => openItems([i])} />}
-      {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}
+      {ask && <QuestionDialog key={`${ask.pane}:${ask.id}`} q={ask.q} name={panes[ask.pane]?.title ?? ""} reply={(ok, v, remember) => { panes[ask.pane]?.term.reply(ask.id, ok, v, remember); setAsks((a) => a.filter((x) => x !== ask)); }} />}
       {confirm && <Modal key={confirm.title} describe title={confirm.title} submit={confirm.submit} danger={confirm.danger} onClose={() => { confirm.cancel?.(); setConfirm(null); }} onSubmit={async () => { await confirm.run(); setConfirm(null); }}>{confirm.body}</Modal>}
     </div>
   );
@@ -1095,16 +1102,18 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
 function FindBar({ term, again, onClose }: { term: Term; again: number; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.select(), [again]);
-  const [q, setQ] = useState(""), [regex, setRegex] = useState(false), [bad, setBad] = useState(false);
+  const [q, setQ] = useState(""), [regex, setRegex] = useState(false), [bad, setBad] = useState(false), [hits, setHits] = useState<Hits | null>(null);
   const go = (back: boolean, text = q, re = regex) => {
-    if (re) { try { new RegExp(text); } catch { return setBad(true); } }
-    setBad(!!text && !term.find(text, back, re));
+    if (re) { try { new RegExp(text); } catch { setHits(null); return setBad(true); } }
+    const ok = term.find(text, back, re);
+    setBad(!!text && !ok);
+    setHits(ok ? term.hits(text, re) : null);
   };
   useEffect(() => () => term.search.clearDecorations(), [term]);
   return (
     <div className="find" role="search" onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "Enter" && e.target === input.current) go(!e.shiftKey); }}>
       <input ref={input} value={q} className={bad ? "bad" : ""} aria-invalid={bad} aria-label={t("Find")} placeholder={t("Find")} spellCheck={false} onChange={(e) => { setQ(e.target.value); go(true, e.target.value); }} />
-      <small role="status">{bad ? t("No matches") : ""}</small>
+      <small role="status" className={bad ? "error" : ""}>{bad ? t("No matches") : hits?.n ? t("{i} of {n}", { i: hits.at || "–", n: `${hits.n}${hits.more ? "+" : ""}` }) : ""}</small>
       <button aria-pressed={regex} title={t("Regular expression")} aria-label={t("Regular expression")} onClick={() => { setRegex(!regex); go(true, q, !regex); }}>.*</button>
       <button onClick={() => go(true)}>{t("Previous")}</button><button onClick={() => go(false)}>{t("Next")}</button><button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>

@@ -347,6 +347,7 @@ const da: Record<string, string> = {
   "Save as session…": "Gem som session…",
   "Open another": "Åbn en til",
   "Close tab": "Luk fane",
+  "New connection": "Ny forbindelse", "1 result": "1 resultat", "{n} results": "{n} resultater", "{i} of {n}": "{i} af {n}", "For the terminal {name}": "Til terminalen {name}",
   "Close the other tabs": "Luk de andre faner",
   "Width of the session list": "Bredde på sessionslisten",
   "Width of the panel": "Bredde på panelet",

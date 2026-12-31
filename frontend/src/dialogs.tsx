@@ -4,7 +4,7 @@ import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { credentialUsernameHint, folderPaths, parseQuick, type Quick, keyText } from "./logic";
+import { credentialUsernameHint, folderPaths, parseQuick, showHidden, splitAddress, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 
@@ -263,6 +263,11 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
   const up = (p: Partial<Session>) => setX((o) => ({ ...o, ...p }));
   const set: Setter = (p) => setX((o) => ({ ...o, settings: { ...o.settings, ...p } }));
   const ssh = x.protocol === "ssh", plain = x.protocol === "telnet" || x.protocol === "tcp", tls = x.protocol === "telnets", net = ssh || plain || tls, serial = x.protocol === "serial";
+  // admin@sw1:2222 is written in one go, and belongs in three fields.
+  const apart = (o: Session): Session => {
+    const q = o.protocol === "serial" || o.protocol === "local" ? null : splitAddress(o.host);
+    return !q || (q.user && o.protocol !== "ssh") ? o : { ...o, host: q.host, settings: { ...o.settings, ...(q.port && { port: q.port }), ...(q.user && { username: q.user }) } };
+  };
   const [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState(from);
   useEffect(() => { if (!initial.id) api.templates().then(setTemplates, fail); }, []);
   // Each kind keeps its own address, so passing "Serial" in the list loses nothing.
@@ -289,10 +294,10 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
   const viaJump = net && (x.settings.jumpHostId ?? inh?.jumpHostId) ? t("This session also uses a jump host. Set the proxy on the first jump host instead.") : undefined;
   // A new session is most often wanted at once, one that is changed is not.
   const save = async (also: boolean) => {
-    const settings = { ...x.settings };
+    const y = apart(x), settings = { ...y.settings };
     if (!ssh && settings.key === "?") delete settings.key; // the row is not shown
     if (net) checkChosen(settings);
-    const made = await api.saveSession({ ...x, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
+    const made = await api.saveSession({ ...y, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...settings, forwards: settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
     if (!x.id !== also) connect(made);
@@ -302,32 +307,33 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
+  const named = (n: number) => tabs.find(([i]) => i === n)?.[1];
   return <>
-    <Modal title={x.id ? t("Edit session") : t("New session")} submit={x.id ? t("Save") : t("Save and connect")} also={x.id ? t("Save and connect") : t("Save")} guard onPage={setTab} onClose={onClose} onSubmit={save} wide>
+    <Modal title={x.id ? t("Edit session") : t("New session")} className="steady" submit={x.id ? t("Save") : t("Save and connect")} also={x.id ? t("Save and connect") : t("Save")} guard onPage={setTab} onClose={onClose} onSubmit={save} wide>
       {err && <p className="error" role="alert">{err}</p>}
       <Pages tabs={tabs} at={tab} set={setTab} />
-      <div data-page={0} hidden={tab !== 0}>
+      <div data-page={0} role="tabpanel" aria-label={named(0)} hidden={tab !== 0}>
         {!x.id && templates.length > 0 && <Row label={t("Template")}><select value={template} onChange={(e) => begin(e.target.value)}><option value="">{t("(none)")}</option>{templates.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Row>}
-        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH2</option><option value="telnet">Telnet</option><option value="telnets">Telnet over TLS</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
+        <Row label={t("Protocol")}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH</option><option value="telnet">Telnet</option><option value="telnets">Telnet over TLS</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
-        {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} spellCheck={false} autoCapitalize="off" />
+        {net && <Row label={t("Host")}><div className="split"><input data-first="" required value={x.host} onChange={(e) => up({ host: e.target.value })} onBlur={() => setX(apart)} spellCheck={false} autoCapitalize="off" />
           <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={tls ? "992" : plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
         {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
         {net && <BasicSettings key={`basic${template}`} login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
       </div>
-      <div key={`1${template}`} data-page={1} hidden={tab !== 1}>
+      <div key={`1${template}`} data-page={1} role="tabpanel" aria-label={named(1)} hidden={tab !== 1}>
         <Row label={t("Description")}><textarea rows={3} value={x.description} onChange={(e) => up({ description: e.target.value })} /></Row>
         <Row label={t("Tags")}><input value={tags} placeholder={t("comma separated")} onChange={(e) => setTags(e.target.value)} /></Row>
         {META.map((k) => <Row key={k} label={t(META_LABEL[k])}><input value={x.meta[k] ?? ""} onChange={(e) => up({ meta: { ...x.meta, [k]: e.target.value } })} /></Row>)}
         <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
-      <div key={`4${template}`} data-page={4} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
-      <div key={`3${template}`} data-page={3} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
-      <div key={`5${template}`} data-page={5} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
-      <div key={`2${template}`} data-page={2} hidden={tab !== 2}>
+      <div key={`4${template}`} data-page={4} role="tabpanel" aria-label={named(4)} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
+      <div key={`3${template}`} data-page={3} role="tabpanel" aria-label={named(3)} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
+      <div key={`5${template}`} data-page={5} role="tabpanel" aria-label={named(5)} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
+      <div key={`2${template}`} data-page={2} role="tabpanel" aria-label={named(2)} hidden={tab !== 2}>
       {net && <>
         {!x.settings.proxyCommand && <ProxySettings s={x.settings} set={set} inh={inh} profiles={profiles} note={viaJump} />}
         {!x.settings.proxy && <Row label={t("Proxy command")} hint={(x.settings.proxyCommand && viaJump) || t("A program on this computer that makes the connection. %h is the host and %p the port. It runs without a shell. Do not write passwords here.")}><input className="mono" value={x.settings.proxyCommand ?? ""} placeholder="cloudflared access ssh --hostname %h" onChange={(e) => set({ proxyCommand: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>}
@@ -586,12 +592,15 @@ export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item
   );
 }
 
-export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean, values?: string[], remember?: boolean) => void }) {
+export function QuestionDialog({ q, name, reply }: { q: Question; /** What the terminal is called. */ name: string; reply: (ok: boolean, values?: string[], remember?: boolean) => void }) {
   const [keep, setKeep] = useState(false);
   const [v, setV] = useState<string[]>(() => (q.fields ?? [{}]).map(() => ""));
   const no = () => reply(false);
+  // The question may come from a jump host, so the address is not left out.
+  const whose = name && !q.host.includes(name) && <p className="note">{t("For the terminal {name}", { name: showHidden(name) })}</p>;
   if (q.kind === "auth") return (
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
+      {whose}
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{terr(q.text)}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
       {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
@@ -609,6 +618,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
     {q.certificate.why && <p className="note">{t("This computer does not trust it by itself: {why}", { why: q.certificate.why })}</p>}</>;
   if (q.kind === "hostkey") return (
     <Modal title={t("Unknown host key")} submit={t("Trust and connect")} describe cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true)} wide>
+      {whose}
       <p>{t("You are connecting to {host} for the first time. Compare the fingerprint with one you trust.", { host: q.host })}</p>
       {cert}
       <p className="mono finger">{q.fingerprint}</p>
@@ -616,6 +626,7 @@ export function QuestionDialog({ q, reply }: { q: Question; reply: (ok: boolean,
   );
   return (
     <Modal title={t("The host key has changed")} submit={t("Replace key and connect")} describe danger disabled={v[0].trim() !== q.host} cancel={t("Disconnect")} onClose={no} onSubmit={() => reply(true, v)} wide>
+      {whose}
       <p>{t("{host} presented a different key than last time. Someone may be intercepting the connection, or the device was replaced or reinstalled. Do not continue until you know which.", { host: q.host })}</p>
       <dl><dt>{t("Recorded")}</dt>{q.recorded?.map((r) => <dd key={r} className="mono">{r}</dd>)}<dt>{t("Presented")}</dt><dd className="mono">{q.fingerprint}</dd></dl>
       {cert}

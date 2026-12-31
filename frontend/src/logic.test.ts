@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, type Layout } from "./logic";
+import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -261,4 +261,27 @@ test("how a network can be divided", () => {
   expect(divisions(32, 32)).toEqual([]);
   expect(divisions(48, 128).at(-1)).toEqual({ bits: 64, parts: 65536n, hosts: 2n ** 64n });
   expect(divisions(64, 128)).toHaveLength(64);
+});
+
+test("an address with more than the host is taken apart", () => {
+  expect(splitAddress("admin@sw1:2222")).toEqual({ user: "admin", host: "sw1", port: 2222 });
+  expect(splitAddress(" ssh -p 2022 a@b ")).toEqual({ user: "a", host: "b", port: 2022 });
+  expect(splitAddress("ssh sw1")).toEqual({ user: "", host: "sw1", port: 0 });
+  for (const plain of ["", "sw1", "10.0.0.1", "2001:db8::1", "user@", "h:99999", "ssh"]) expect(splitAddress(plain)).toBeNull();
+});
+
+test("a folder counts the sessions below it", () => {
+  const f = (id: string, parentId: string, sessionCount: number) => ({ id, parentId, name: id, settings: {}, sessionCount });
+  expect([...countAll([f("a", "", 0), f("b", "a", 2), f("c", "b", 3), f("d", "", 1)])]).toEqual([["a", 5], ["b", 5], ["c", 3], ["d", 1]]);
+  expect(countAll([f("a", "b", 1), f("b", "a", 1)]).size).toBe(2); // a loop ends
+});
+
+test("hits are counted, and the marked one is found", () => {
+  const lines = [{ row: 0, text: "up up" }, { row: 1, text: "0123456789up" }, { row: 3, text: "UP" }];
+  expect(countHits(lines, 10, /up/gi)).toEqual({ n: 4, at: 0, more: false });
+  expect(countHits(lines, 10, /up/gi, { x: 3, y: 0 }).at).toBe(2);
+  expect(countHits(lines, 10, /up/gi, { x: 0, y: 2 }).at).toBe(3); // on the second row of a long line
+  expect(countHits(lines, 10, /up/gi, undefined, 2)).toEqual({ n: 2, at: 0, more: true });
+  expect(countHits(lines, 10, /x*/g).n).toBe(0);
+  expect(countHits(lines, 10, /up/gi, undefined, 9, 0).more).toBe(true);
 });

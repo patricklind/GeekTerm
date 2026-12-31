@@ -250,6 +250,30 @@ export function parseQuick(s: string): Quick | null {
   return target.port && port < 1 ? null : { user, host, port };
 }
 
+/** An address that says more than the host, such as admin@sw1:2222, taken apart for the fields it belongs in. */
+export function splitAddress(s: string): Quick | null {
+  const q = /[@:]|^ssh\s/.test(s.trim()) ? parseQuick(s) : null;
+  return q && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
+}
+
+// ---- find in the terminal ----
+export interface Hits { n: number; at: number; more: boolean }
+/** Counts what is found, and which of them starts at the marked place. Lines are whole, with the row they begin on. */
+export function countHits(lines: Iterable<{ row: number; text: string }>, cols: number, find: RegExp, mark?: { x: number; y: number }, most = 1000, until = Infinity): Hits {
+  let n = 0, at = 0;
+  for (const { row, text } of lines) {
+    if (Date.now() > until) return { n, at, more: true };
+    for (const m of text.matchAll(find)) {
+      if (!m[0]) continue;
+      if (n >= most) return { n, at, more: true };
+      n++;
+      const y = row + Math.floor(m.index / cols), x = m.index % cols;
+      if (mark && (y < mark.y || (y === mark.y && x <= mark.x))) at = n;
+    }
+  }
+  return { n, at, more: false };
+}
+
 // ---- paste ----
 /** Drops control characters that could act as keystrokes when pasted. */
 export const cleanPaste = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
@@ -368,6 +392,13 @@ export function flatten(tree: Tree, open: Set<string>, names: { fav: string; rec
     list("", tree.rootCount, 0);
   }
   return out;
+}
+
+/** How many sessions each folder has, with those in the folders below it. */
+export function countAll(folders: Folder[]): Map<string, number> {
+  const by = new Map(folders.map((f) => [f.id, f])), sum = new Map(folders.map((f) => [f.id, 0]));
+  for (const f of folders) for (let at: Folder | undefined = f, n = 0; at && n < 64; at = by.get(at.parentId), n++) sum.set(at.id, sum.get(at.id)! + f.sessionCount);
+  return sum;
 }
 
 /** "Parent / Child" labels for folder menus. */
