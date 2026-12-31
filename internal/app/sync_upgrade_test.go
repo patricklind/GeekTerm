@@ -13,7 +13,7 @@ import (
 	"github.com/geekterm/geekterm/internal/sessions"
 )
 
-func size(n int) *int { return &n }
+func fontSize(n int) *int { return &n }
 
 // asBefore makes a computer look as if it had used a version without terminal
 // settings until now: they are neither in its sessions nor in what it has seen.
@@ -69,11 +69,11 @@ func has19(s sessions.Settings) bool { return s.FontSize != nil && *s.FontSize =
 func TestSyncUpgradeKeepsTerminalSettings(t *testing.T) {
 	keyring.MockInit()
 	dir, a := t.TempDir(), newMachine(t)
-	f, err := a.Sessions.SaveFolder(context.Background(), sessions.Folder{Name: "ops", Settings: sessions.Settings{FontSize: size(19)}})
+	f, err := a.Sessions.SaveFolder(context.Background(), sessions.Folder{Name: "ops", Settings: sessions.Settings{FontSize: fontSize(19)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: size(19)}})
+	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: fontSize(19)}})
 	a.start(dir, false)
 	b := newMachine(t)
 	b.start(dir, true)
@@ -110,7 +110,7 @@ func TestSyncUpgradeIsNoChange(t *testing.T) {
 func TestSyncClearedTerminalSettingIsClearedEverywhere(t *testing.T) {
 	keyring.MockInit()
 	dir, a := t.TempDir(), newMachine(t)
-	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: size(19)}})
+	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: fontSize(19)}})
 	a.start(dir, false)
 	b := newMachine(t)
 	b.start(dir, true)
@@ -128,11 +128,11 @@ func TestSyncClearedTerminalSettingIsClearedEverywhere(t *testing.T) {
 func TestSyncOlderClientConverges(t *testing.T) {
 	keyring.MockInit()
 	ctx, dir, a := context.Background(), t.TempDir(), newMachine(t)
-	f, err := a.Sessions.SaveFolder(ctx, sessions.Folder{Name: "ops", Settings: sessions.Settings{FontSize: size(19)}})
+	f, err := a.Sessions.SaveFolder(ctx, sessions.Folder{Name: "ops", Settings: sessions.Settings{FontSize: fontSize(19)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: size(19)}})
+	s := a.add(sessions.Session{Name: "r", Host: "r.example", Settings: sessions.Settings{FontSize: fontSize(19)}})
 	a.start(dir, false)
 	b := newMachine(t)
 	b.start(dir, true)
