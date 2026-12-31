@@ -15,6 +15,7 @@
 - A password typed in a credential profile is removed from the keychain again if you cancel the profile.
 - Backup: a backup of an encrypted database never replaces another key, and is not reported as done without its own.
 - Synchronisation: a damaged file of this computer is made again from its own data, and the damaged one is kept. If GeekTerm cannot tell whether the file is still being fetched, it asks in the synchronisation window.
+- Synchronisation: after an old backup is put back, GeekTerm waits for its own file instead of writing an older one over it. Turning it off and on leaves no unused files.
 - Synchronisation: a time in the future no longer wins over a change that has not been sent, and the window tells when the clocks of two computers are not alike.
 - Synchronisation: a login profile that is deleted on another computer is kept, with its password, if something here uses it.
 - Import: a CSV file that is not UTF-8 is read as Windows-1252, and the preview shows the names to check. One that is mostly UTF-8 is refused.
