@@ -18,6 +18,10 @@ type Record struct {
 // latest leaves room for a change after it, also when a clock is far ahead.
 const latest = math.MaxInt64 / 2
 
+// ahead is how far in the future a time may be before the clock it comes from,
+// or the one here, must be wrong.
+const ahead = 10 * 60 * 1000
+
 func (r Record) valid() bool {
 	return r.Key != "" && r.By != "" && r.At > 0 && r.At < latest && (r.Gone || json.Valid(r.Value))
 }
@@ -82,6 +86,12 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 			continue
 		}
 		r := stamp(k)
+		// A time that cannot be right does not decide over what was changed here
+		// and is not sent yet. This only keeps something: a deletion here does
+		// not count for more than it did.
+		if o, there := newest[k]; there && !begins && o.At > now+ahead && o.newer(r) {
+			r.At = o.At + 1
+		}
 		r.Value = v
 		known[k] = Entry{r, v}
 	}
