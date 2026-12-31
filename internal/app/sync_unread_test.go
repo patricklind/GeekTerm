@@ -118,6 +118,8 @@ func TestSyncAsksWhenItsOwnFileDoesNotCome(t *testing.T) {
 func TestSyncLooksTwiceWhenThePlaceholderIsGone(t *testing.T) {
 	ctx := context.Background()
 	r, b, _, _, dir := restored(t)
+	r.Sync.stop() // the first look of the program itself may come in between
+	<-r.Sync.done
 	p := fileOf(dir, r)
 	unread(t, p, "placeholder")
 	_ = r.syn.Now(ctx)

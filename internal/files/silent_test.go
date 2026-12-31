@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -202,7 +203,10 @@ func TestQuitWhileAnUploadWaitsForTheSweep(t *testing.T) {
 		}
 		lock := b.sweep("here")
 		if lock.TryRLock() {
-			t.Fatal("the lock is free, so this tests nothing")
+			b.Manager.mu.Lock()
+			left := slices.Clone(b.Left)
+			b.Manager.mu.Unlock()
+			t.Fatalf("the lock is free, so this tests nothing: cancel %v, %+v, left %+v", cancel, b.Transfers("t"), left)
 		}
 		if cancel {
 			b.Cancel(b.Transfers("t")[1].ID)

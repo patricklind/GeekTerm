@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,5 +127,34 @@ func TestSyncFormerFiles(t *testing.T) {
 	must(0, json.Unmarshal(pack(syncConfig{ID: "i", Former: []syncFormer{{"d", 1}}}), &c))
 	if len(c.Former) != 1 || c.Former[0].Device != "d" {
 		t.Error(c)
+	}
+}
+
+// A copy of the file that says this computer left, from a clock that is ahead,
+// is its newest file until it has written a newer one.
+func TestSyncWritesOnceBesideACopyFromTheFuture(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	a.add(sessions.Session{Name: "s", Host: "h"})
+	a.start(dir, false)
+	p := fileOf(dir, a)
+	own := must(os.ReadFile(p))
+	a.Sync.one.Lock()
+	f := a.Sync.folder
+	must(0, f.Write(ctx, &cloud.File{Device: a.Sync.conf.Device, Name: "c", At: time.Now().Add(time.Hour).UnixMilli(), Left: true}))
+	a.Sync.one.Unlock()
+	must(0, os.Rename(p, strings.TrimSuffix(p, ".gtsync")+" 2.gtsync"))
+	must(0, os.WriteFile(p, own, 0o600))
+	a.sync()
+	before := must(os.ReadFile(p))
+	if string(before) == string(own) {
+		t.Fatal("it did not say that it takes part")
+	}
+	for range 3 {
+		a.sync()
+	}
+	if string(must(os.ReadFile(p))) != string(before) {
+		t.Error("it writes its file at every look")
 	}
 }
