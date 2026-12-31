@@ -297,6 +297,21 @@ func TestLabTransfers(t *testing.T) {
 	})
 }
 
+// readAnyCase reads a file that Kermit may have given a name in capitals, which
+// is the same name on macOS but not on Linux.
+func readAnyCase(dir, name string) ([]byte, error) {
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if strings.EqualFold(f.Name(), name) {
+			return os.ReadFile(filepath.Join(dir, f.Name()))
+		}
+	}
+	return nil, fmt.Errorf("%s is not among %v", name, files)
+}
+
 // Two Kermit programs that others wrote. The small server has one of them.
 func TestLabKermit(t *testing.T) {
 	programs := map[string]struct{ get, put string }{
@@ -339,7 +354,7 @@ func TestLabKermit(t *testing.T) {
 			}
 			x.ended("done")
 			s.until("END0")
-			if got, err := os.ReadFile(filepath.Join(in, name)); err != nil || !bytes.Equal(got, body) {
+			if got, err := readAnyCase(in, name); err != nil || !bytes.Equal(got, body) {
 				t.Fatalf("%s received: %d bytes, %v", name, len(got), err)
 			}
 			t.Log(name, up, time.Since(began)-up)
@@ -362,7 +377,7 @@ func TestLabKermit(t *testing.T) {
 			t.Errorf("%+v", e)
 		}
 		s.until("END0")
-		if got, _ := os.ReadFile(filepath.Join(in, "run.cfg")); !bytes.Equal(got, text) {
+		if got, _ := readAnyCase(in, "run.cfg"); !bytes.Equal(got, text) {
 			t.Errorf("%q", got)
 		}
 	})
@@ -453,7 +468,7 @@ func (x *lab) stopAll() {
 // Stopped here: the program there ends, and the shell works.
 func TestLabStop(t *testing.T) {
 	each(t, []string{modem.Z, modem.Y}, func(x *lab, s *screen, id string) {
-		s.run("head -c 50000000 /dev/zero > big")
+		s.run("truncate -s 2000000000 big") // so much that no computer is done before the stop
 		s.start(map[string]string{modem.Z: "sz big", modem.Y: "sz --ymodem big"}[id])
 		x.modem.receive(s.term, id, "", x.t.TempDir())
 		time.Sleep(700 * time.Millisecond)

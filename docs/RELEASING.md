@@ -46,4 +46,18 @@ Without the reviewer nobody is asked, and **the merge publishes the release** on
 
 Pushing a tag alone does not dispatch the release workflow. An explicitly authorized prerelease uses the same successful main build and helper-tag dispatch. A version with a suffix such as `0.5.0-test` is published as a prerelease without a signed update manifest.
 
-If the build of a tag fails for a reason outside the code, run it again under Actions. If the code is wrong, correct it and use the next number; a tag is never moved.
+## When something goes wrong
+
+The build of `main` and the release each keep one issue on GitHub while they fail, and close it when a later run is good. The check of a pull request says whether merging it publishes a version.
+
+- **The build of `main` failed:** nothing was tagged. If the reason is outside the code, run the failed jobs again under Actions. If not, correct it in a new pull request; the version can stay, as it has no tag.
+- **The version has a tag but no release:** run the failed Release run again, or the job `tag` of the build that made the tag. This works for as long as GitHub keeps its files, 90 days. A later merge cannot do it, and its job `tag` fails and says so.
+- **The release is a draft or has no files:** the job `tag` fails and says so. Look at it by hand.
+- **The code of a version with a tag is wrong:** correct it and use the next number; a tag is never moved.
+- **"What was published is whole" failed:** the release is out. Compare its files with those of the build at once, and warn people if they differ.
+
+Builds of `main` run side by side, but their versions are tagged in the order they were merged. The packaging jobs use no cache, and the key is given only to the finished signing program.
+
+## The website
+
+`jekyll-gh-pages.yml` publishes the website from the whole project. Under Settings > Pages the source must be **GitHub Actions**. With "Deploy from a branch" GitHub also builds `docs/`, which has no front page, and the last one to finish wins.

@@ -42,9 +42,10 @@ func TestFlowControl(t *testing.T) {
 				t.Fatal(err)
 			}
 			time.Sleep(50 * time.Millisecond)
-			if _, err := c.Write([]byte("x")); err != nil {
-				t.Fatal(err)
-			}
+			// Linux holds the writer back too, and macOS only what it wrote.
+			wrote := make(chan error, 2)
+			write := func(s string) { _, err := c.Write([]byte(s)); wrote <- err }
+			go write("x")
 			b, come := make([]byte, 1), make(chan error, 1)
 			go func() { _, err := io.ReadFull(far, b); come <- err }()
 			select {
@@ -56,11 +57,14 @@ func TestFlowControl(t *testing.T) {
 					t.Error(b, err)
 				}
 			}
+			if err := <-wrote; err != nil {
+				t.Fatal(err)
+			}
 			far.Write([]byte{0x13}) // a transfer is not held back by an older pause
 			time.Sleep(50 * time.Millisecond)
 			c.(Binary).Binary(true)
 			is(false, false)
-			c.Write([]byte("y"))
+			go write("y")
 			go func() { _, err := io.ReadFull(far, b); come <- err }()
 			select {
 			case err := <-come:

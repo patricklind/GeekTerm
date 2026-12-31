@@ -101,12 +101,15 @@ jobs:
           awk -v v="$version" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
           sh packaging/release/notes.sh "$version" files > page.md
+      # Made first, so that nothing else runs where the key can be read.
+      - name: The program that signs
+        run: go build -o "$RUNNER_TEMP/sign-release" ./packaging/release
       - name: Sign for updates
         if: ${{ !contains(inputs.release_tag, '-') }}
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-        run: go run ./packaging/release sign "${RELEASE_TAG#v}" files notes.md
+        run: '"$RUNNER_TEMP/sign-release" sign "${RELEASE_TAG#v}" files notes.md'
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: files/*
@@ -119,3 +122,33 @@ jobs:
           (cd files && sha256sum -- * > SHA256SUMS)
           case $version in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$RELEASE_TAG" --verify-tag $pre --title "GeekTerm $version" --notes-file page.md files/*
+      # From the outside, as those who download see it.
+      - name: What was published is whole
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release download "$RELEASE_TAG" --dir published
+          diff <(ls files) <(ls published)
+          cd published
+          sha256sum --check --strict SHA256SUMS
+          for f in *; do
+            [ "$f" = SHA256SUMS ] || gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" > /dev/null
+          done
+          echo "$RELEASE_TAG is out: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  # The run is started by the build and not by a person, so GitHub tells nobody.
+  report:
+    if: always()
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, issues: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.release_tag }} was not published
+          RESULT: ${{ needs.release.result }}
+        run: sh packaging/release/report.sh "$TITLE" "$RESULT"
