@@ -75,7 +75,8 @@ type syncer struct {
 	folder *cloud.Folder
 	fresh  bool // the first time since the start
 	whole  time.Time
-	mend   time.Duration // shorter in tests
+	mend   time.Duration    // shorter in tests
+	now    func() time.Time // wrong in tests
 
 	mu    sync.Mutex
 	state SyncState
@@ -87,7 +88,7 @@ type syncer struct {
 }
 
 func newSyncer(c *Core) *syncer {
-	return &syncer{c: c, mend: syncMend, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
+	return &syncer{c: c, mend: syncMend, now: time.Now, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
 		state: SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}}
 }
 
@@ -344,7 +345,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		return nil, w, nil, err
 	}
 	begins := s.conf.Join || len(known) == 0 && len(others) > 0
-	now := time.Now().UnixMilli()
+	now := s.now().UnixMilli()
 	todo := cloud.Merge(known, local, others, me, now, begins, joined)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
