@@ -300,3 +300,116 @@ func (m *machine) besideOneThatLeft(t *testing.T) {
 	}
 	must(0, f.Forget("gone"))
 }
+
+// restored is a computer whose database was put back from before x was made,
+// and whose own file, which has x, is only half there. b takes part too.
+func restored(t *testing.T) (r, b *machine, x *sessions.Session, whole []byte, dir string) {
+	t.Helper()
+	keyring.MockInit()
+	ctx := context.Background()
+	dir = t.TempDir()
+	a := newMachine(t)
+	b = newMachine(t)
+	a.add(sessions.Session{Name: "old", Host: "h"})
+	a.start(dir, false)
+	b.start(dir, true)
+	a.sync()
+	bak := filepath.Join(t.TempDir(), "geekterm.db")
+	must(0, a.DB.Backup(ctx, bak))
+	x = a.add(sessions.Session{Name: "newer", Host: "h"})
+	a.sync() // b has not looked yet
+	p := fileOf(dir, a)
+	whole = must(os.ReadFile(p))
+	must(0, os.WriteFile(p, whole[:len(whole)/2], 0o600))
+	a.Close()
+	d := t.TempDir()
+	must(0, os.Rename(bak, filepath.Join(d, dbName)))
+	c := must(NewCore(ctx, d))
+	t.Cleanup(func() { c.Close() })
+	r = &machine{c, t, NewSessionService(c), NewSystemService(c), NewSyncService(c)}
+	r.mendAfter(0)
+	return
+}
+
+func half(t *testing.T, r *machine, dir string, whole []byte) {
+	t.Helper()
+	if got := must(os.ReadFile(fileOf(dir, r))); string(got) != string(whole[:len(whole)/2]) {
+		t.Error("the file that is on its way was written over")
+	}
+	if l := must(filepath.Glob(fileOf(dir, r) + ".damaged-*")); len(l) != 0 {
+		t.Error("set aside", l)
+	}
+}
+
+// Also with others there only the user can tell that the file is damaged. What
+// the others change comes in meanwhile.
+func TestSyncAsksAlsoWithOthersThere(t *testing.T) {
+	ctx := context.Background()
+	r, b, x, whole, dir := restored(t)
+	y := b.add(sessions.Session{Name: "of b", Host: "h"})
+	_ = b.syn.Now(ctx) // says that the file of r is damaged
+	for range 2 {
+		if err := r.syn.Now(ctx); !errors.Is(err, cloud.ErrDamaged) || !r.syn.State().Damaged {
+			t.Error("it does not ask", err)
+		}
+	}
+	half(t, r, dir, whole)
+	if r.get(y.ID) == nil {
+		t.Error("nothing comes from the others")
+	}
+	must(0, os.WriteFile(fileOf(dir, r), whole, 0o600))
+	rounds(2, r, b)
+	if r.get(x.ID) == nil || b.get(x.ID) == nil || r.syn.State().Damaged {
+		t.Error("what was only in the file is gone")
+	}
+}
+
+func TestSyncMakesItAgainWhenAskedWithOthersThere(t *testing.T) {
+	ctx := context.Background()
+	r, b, _, _, dir := restored(t)
+	z := r.add(sessions.Session{Name: "of r", Host: "h"})
+	_ = r.syn.Now(ctx)
+	must(0, r.syn.Remake(ctx))
+	if l := must(filepath.Glob(fileOf(dir, r) + ".damaged-*")); len(l) != 1 || r.syn.State().Damaged {
+		t.Error(l)
+	}
+	b.sync()
+	if b.get(z.ID) == nil {
+		t.Error("nothing is sent")
+	}
+}
+
+// Turned off, it leaves the file as it is. Turned on again, it waits for it.
+func TestSyncOffLeavesWhatItHasNotRead(t *testing.T) {
+	for _, comes := range []bool{true, false} {
+		ctx := context.Background()
+		r, b, x, whole, dir := restored(t)
+		p, of := fileOf(dir, r), fileOf(dir, b)
+		must(0, b.syn.Stop(ctx, false))
+		must(0, os.Remove(of)) // r is the only one
+		must(0, r.syn.Stop(ctx, false))
+		if got := must(os.ReadFile(p)); string(got) != string(whole[:len(whole)/2]) {
+			t.Fatal("written over")
+		}
+		if l := must(filepath.Glob(p + ".damaged-*")); len(l) != 0 {
+			t.Fatal("set aside", l)
+		}
+		must(0, r.syn.Start(ctx, dir, syncPass, true))
+		if !r.syn.State().Damaged {
+			t.Fatal("it does not ask")
+		}
+		if comes {
+			must(0, os.WriteFile(p, whole, 0o600))
+			r.sync()
+		} else {
+			must(0, r.syn.Remake(ctx))
+		}
+		if s := r.syn.State(); (r.get(x.ID) != nil) != comes || s.Error != "" || s.Damaged {
+			t.Error(comes, r.get(x.ID), s)
+		}
+		r.sync()
+		if _, err := os.Stat(fileOf(dir, r)); err != nil {
+			t.Error("it does not take part", err)
+		}
+	}
+}

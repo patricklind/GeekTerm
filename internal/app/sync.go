@@ -244,14 +244,15 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	}
 	files, news, bad := s.folder.Read(ctx)
 	// The file of this computer is damaged. If it was whole since the start, what
-	// was in it is here, and it is made again after a while. Otherwise the data
-	// may be older, such as from a backup, and the file on its way: then only the
-	// user can tell. Other computers do not have to wait for that: they have read
-	// the file, as a rule. Nothing here is changed, and the file is kept.
-	since, broken := s.folder.Damaged(s.conf.Device)
+	// was in it is here, and it is made again: after a while, or at once when other
+	// computers wait for it. Otherwise the data may be older, such as from a
+	// backup, and the file on its way: then only the user can tell. What the others
+	// change is read meanwhile. Nothing here is changed, and the file is kept.
+	own := cmp.Or(s.conf.Was, s.conf.Device) // it comes back: the file it had before
+	since, broken := s.folder.Damaged(own)
 	alone := !slices.ContainsFunc(files, func(f *cloud.File) bool { return f.Device != s.conf.Device && !f.Left })
-	if broken && (!alone || s.remake || s.had && since >= s.mend) {
-		if err := s.setAside(ctx); err != nil {
+	if broken && (s.remake || s.had && (!alone || since >= s.mend)) {
+		if err := s.setAside(ctx, own); err != nil {
 			return nil, false, err
 		}
 		files, news, bad = s.folder.Read(ctx)
@@ -259,6 +260,9 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	}
 	s.show(func(x *SyncState) { x.Damaged = broken })
 	dirty = dirty || s.renew
+	if broken && s.conf.Join { // it cannot begin without knowing what it had
+		return nil, false, bad
+	}
 	if files == nil && bad != nil && !s.renew { // others may be damaged as well
 		return nil, false, bad
 	}
@@ -315,8 +319,8 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 }
 
 // setAside keeps the damaged file of this computer under another name.
-func (s *syncer) setAside(ctx context.Context) error {
-	name, err := s.folder.SetAside(s.conf.Device)
+func (s *syncer) setAside(ctx context.Context, device string) error {
+	name, err := s.folder.SetAside(device)
 	if err != nil {
 		return err
 	}
@@ -738,7 +742,10 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 		return nil // it never got as far as taking part
 	}
 	if _, broken := f.Damaged(s.conf.Device); broken {
-		if err := s.setAside(ctx); err != nil {
+		if !s.had { // it may be newer than what is here, and on its way
+			return cloud.ErrDamaged
+		}
+		if err := s.setAside(ctx, s.conf.Device); err != nil {
 			return err
 		}
 	}
