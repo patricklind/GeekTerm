@@ -10,7 +10,7 @@
 - When a computer joins the synchronisation, or comes back to it, before the files of all others have arrived, commands that only it had can be left out of the list again when a newer list comes. A copy of the data is made when it joins.
 - If the clock of a computer is wrong, an older change can win over a newer one in the synchronisation.
 - The key chosen for a session is synchronised as one choice for all computers. A key file must be at the same place in the home folder on each of them, and a key in an agent must be there too.
-- If an older version of GeekTerm changes a session at the same time as a terminal setting is taken away from it on another computer, the setting can come back.
+- If an older version of GeekTerm changes a session or folder, and a computer hears of that before it hears of an earlier change of a terminal setting on another computer, the setting from before can come back. Update all computers to avoid it.
 - A session with a password in the keychain needs that password on every computer. The synchronisation window lists what is missing.
 - Encryption, the first steps and a chosen folder have not been tried on Windows; there they are compiled and checked only.
 - An encrypted database is written more carefully and without a write-ahead log, so saving many sessions at once takes longer.
