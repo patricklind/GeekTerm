@@ -35,7 +35,7 @@ export interface SidebarActions {
 }
 
 /** Rendered again only when something in it has changed; lang is there for that. */
-export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef, place }: { /** The folder that is in use here, for what is made next. */ place: React.RefObject<string>; lang: string; on: Map<string, Status>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
+export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, searchRef, place }: { /** The folder that is in use here, for what is made next. */ place: React.RefObject<string>; lang: string; on: Map<string, Status>; tree: Tree; version: number; act: SidebarActions; searchRef: React.RefObject<HTMLInputElement | null> }) {
   const [starts, setStarts] = useState(new Set<string>()); // open by themselves when GeekTerm starts
   useEffect(() => {
     const load = () => void api.startup().then((l) => setStarts(new Set(l.map((x) => x.id))), () => {});
@@ -79,7 +79,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
 
   const rows: Row[] = useMemo(() => hits
     ? hits.map((h, index) => ({ kind: "session", key: `$hits:${h.id}`, list: "$hits", index, depth: 0 }))
-    : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits]);
+    : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits, lang]);
 
   const counts = useMemo(() => countAll(tree.folders), [tree]);
   const paths = useMemo(() => new Map(folderPaths(tree.folders).map((f) => [f.id, f.path])), [tree]);

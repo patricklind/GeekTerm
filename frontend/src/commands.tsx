@@ -126,7 +126,16 @@ const COLOURS: [Colour, string][] = [["red", "Red"], ["yellow", "Yellow"], ["gre
 const broken = (p: string) => { try { new RegExp(p); return ""; } catch { return t("Not a valid regular expression"); } };
 
 /** What is saved. A pattern that was only looked at as a text is still that pattern. */
-const patternOf = (h: { text: string | null; pattern: string }) => (h.text === null || h.text === (textOf(h.pattern) ?? h.pattern) ? h.pattern : literal(h.text));
+export const patternOf = (h: { text: string | null; pattern: string }) => (h.text === null || h.text === (textOf(h.pattern) ?? h.pattern) ? h.pattern : literal(h.text));
+
+/** What the rules that come with GeekTerm find, in words. They are as in internal/app/services.go. */
+export const FINDS: Record<string, string> = {
+  [String.raw`\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`]: "Faults, such as “error”, “failed” and “down”",
+  [String.raw`\b(warnings?|disabled|deprecated|flapping)\b`]: "Warnings, such as “warning” and “disabled”",
+  [String.raw`\b(up|ok|connected|established|success(ful)?|enabled)\b`]: "What works, such as “up”, “ok” and “connected”",
+  [String.raw`\b(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?\b`]: "IP addresses",
+  [String.raw`\b(GigabitEthernet|TenGigabitEthernet|TenGigE|FastEthernet|HundredGigE|Ethernet|Port-channel|Loopback|Vlan|Gi|Te|Fa|Eth|Po|Lo|Vl|[gx]e-|ae)\d+([/.:]\d+)*\b`]: "Names of interfaces, such as GigabitEthernet",
+};
 
 export function HighlightDialog({ prefs, onClose }: { prefs: Preferences; onClose: () => void }) {
   // A text is saved as the pattern that finds just that, which older versions know too.
@@ -136,8 +145,9 @@ export function HighlightDialog({ prefs, onClose }: { prefs: Preferences; onClos
     <Modal title={t("Highlighting")} wide guard onClose={onClose} onSubmit={async () => { await api.changePreferences({ highlight: on, highlights: list.map(({ text, ...h }) => ({ ...h, pattern: patternOf({ ...h, text }) })) }); onClose(); }}>
       <Row label={t("Colour words in terminals")}><input data-first="" type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /></Row>
       <p className="note">{t("Write the word or text to colour. The first rule that matches decides the colour.")}</p>
-      <ul className="list rules">{list.map((h, i) => { const name = h.text ?? h.pattern; return <li key={i} style={{ flexWrap: "wrap" }}>
-        <input className="mono" style={{ flex: "1 1 150px", width: 0 }} required aria-label={h.text === null ? t("Pattern") : t("Text")} value={name} spellCheck={false} ref={(el) => el?.setCustomValidity(h.text === null ? broken(h.pattern) : "")} onChange={(e) => up(i, h.text === null ? { pattern: e.target.value } : { text: e.target.value })} />
+      <ul className="list rules">{list.map((h, i) => { const finds = h.text === null && FINDS[h.pattern] ? t(FINDS[h.pattern]) : "", name = finds || (h.text ?? h.pattern); return <li key={i} style={{ flexWrap: "wrap" }}>
+        {finds && <b style={{ flex: "1 0 100%" }}>{finds}</b>}
+        <input className="mono" style={{ flex: "1 1 150px", width: 0 }} required aria-label={finds || (h.text === null ? t("Pattern") : t("Text"))} value={h.text ?? h.pattern} spellCheck={false} ref={(el) => el?.setCustomValidity(h.text === null ? broken(h.pattern) : "")} onChange={(e) => up(i, h.text === null ? { pattern: e.target.value } : { text: e.target.value })} />
         <select style={{ width: 120 }} aria-label={t("What is written")} value={h.text === null ? "pattern" : "text"} onChange={(e) => up(i, e.target.value === "text" ? { text: textOf(h.pattern) ?? h.pattern } : { text: null, pattern: patternOf(h) })}><option value="text">{t("Text")}</option><option value="pattern">{t("Pattern (advanced)")}</option></select>
         <select style={{ width: 100 }} aria-label={t("Colour")} value={h.color} onChange={(e) => up(i, { color: e.target.value as Colour })}>{COLOURS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
         <button type="button" aria-pressed={h.case} title={t("Match case")} aria-label={t("Match case")} onClick={() => up(i, { case: !h.case })}>Aa</button>
