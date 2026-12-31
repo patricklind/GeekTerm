@@ -93,7 +93,7 @@ The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opene
 
 ## Release
 
-Follow the [versioning rules](VERSION.md) and [release guide](docs/RELEASING.md). For an authorized release, GitHub Actions publishes artifacts from the successful build on `main`.
+Follow the [versioning rules](VERSION.md) and [release guide](docs/RELEASING.md). GitHub Actions prepares the next version, and publishes it from the successful build of `main` when a person has merged it. [How GitHub tests, merges and publishes](docs/CI-CD.md) explains the whole way.
 
 ## 1Password
 
