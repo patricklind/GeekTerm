@@ -2,11 +2,11 @@ package nettools
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strings"
@@ -29,7 +29,9 @@ func direct(ctx context.Context, dial Dial, server, name, kind string) ([]string
 		return nil, errors.New("the name is not valid")
 	}
 	q := dnsmessage.Question{Name: n, Type: types[kind], Class: dnsmessage.ClassINET}
-	id := uint16(rand.Uint32())
+	var number [2]byte
+	rand.Read(number[:]) // never fails
+	id := binary.BigEndian.Uint16(number[:])
 	msg, err := (&dnsmessage.Message{Header: dnsmessage.Header{ID: id, RecursionDesired: true}, Questions: []dnsmessage.Question{q}}).Pack()
 	if err != nil {
 		return nil, errors.New("the name is not valid")
