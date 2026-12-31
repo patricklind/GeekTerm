@@ -201,3 +201,42 @@ func TestKeyFileMissing(t *testing.T) {
 		t.Fatal("changed")
 	}
 }
+
+// The key of an older backup is never replaced, and without room for the key
+// nothing is written.
+func TestBackupKeepsOtherKeys(t *testing.T) {
+	keyring.MockInit()
+	ctx, to := context.Background(), t.TempDir()
+	c := must(NewCore(ctx, t.TempDir()))
+	defer c.Close()
+	must(0, NewDataService(c, Home{Dir: c.Dir}).Encrypt(ctx, "a long test password"))
+	at := func(n string) string { return filepath.Join(to, n) }
+	read := func(n string) string { b, _ := os.ReadFile(at(n)); return string(b) }
+	mine := string(must(os.ReadFile(filepath.Join(c.Dir, "geekterm.key"))))
+
+	must(0, c.backup(ctx, at("new.db")))
+	if read("new.key") != mine || read("new.db") == "" {
+		t.Fatal("no backup, or no key")
+	}
+	must(0, c.backup(ctx, at("new.db"))) // the same key is no other key
+
+	must(0, os.WriteFile(at("old.key"), []byte("the only key"), 0o600))
+	must(0, os.WriteFile(at("old.db"), []byte("the older backup"), 0o600))
+	for _, n := range []string{"old.db", "old.bak", "old"} {
+		if err := c.backup(ctx, at(n)); err == nil || !strings.Contains(err.Error(), at("old.key")) {
+			t.Error(n, err)
+		}
+	}
+	if read("old.key") != "the only key" || read("old.db") != "the older backup" {
+		t.Error("the older backup or its key was replaced")
+	}
+	// Its key would take the place of the backup itself.
+	for _, n := range []string{"x.key", "x.KEY"} {
+		if c.backup(ctx, at(n)) == nil {
+			t.Error(n)
+		}
+	}
+	if l, _ := os.ReadDir(to); len(l) != 4 {
+		t.Error("left something", l)
+	}
+}

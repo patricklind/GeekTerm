@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -152,13 +153,41 @@ func (k Keeper) Forget() error {
 	return errors.Join(os.Remove(k.path()), k.Chain.Delete(f.Ref))
 }
 
-// CopyTo writes the file beside a copy of the database.
+// CanCopyTo tells whether CopyTo would write to path. Another key that is there
+// may be the only one to an older backup.
+func (k Keeper) CanCopyTo(path string) error {
+	b, err := os.ReadFile(k.path())
+	if err != nil {
+		return err
+	}
+	switch old, err := os.ReadFile(path); {
+	case errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(old, b):
+		return nil
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("there is another key in %s already, and an older backup may need it. Choose another name for the backup", path)
+}
+
+// CopyTo writes the file beside a copy of the database. It never replaces one.
 func (k Keeper) CopyTo(path string) error {
 	b, err := os.ReadFile(k.path())
 	if err != nil {
 		return err
 	}
-	return WriteFile(path, b)
+	// Not by renaming, which would replace one that came there meanwhile.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return k.CanCopyTo(path)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 
 // ToChain and FromChain keep a key in the keychain, which holds text.
