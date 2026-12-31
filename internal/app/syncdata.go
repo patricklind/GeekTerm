@@ -94,7 +94,8 @@ func lostTerminal(e cloud.Entry, local json.RawMessage) bool {
 
 // lastTerminal finds, for each session and folder, the terminal settings in the
 // newest record that tells about them. An older version may have sent a newer
-// record without them. None in it means that they were cleared.
+// record without them. None in it means that they were cleared. Those that cannot
+// be used here are left out: older ones must not be sent instead of them.
 func lastTerminal(records []cloud.Record) map[string]sessions.Settings {
 	newest := map[string]cloud.Record{}
 	out := map[string]sessions.Settings{}
@@ -105,15 +106,13 @@ func lastTerminal(records []cloud.Record) map[string]sessions.Settings {
 		var x struct {
 			Settings sessions.Settings `json:"settings"`
 		}
-		if json.Unmarshal(r.Value, &x) != nil {
-			continue
-		}
+		err := json.Unmarshal(r.Value, &x)
 		only := sessions.Folder{ID: uuid.Nil.String(), Name: "x"}
 		only.Settings.PreserveTerminalSettingsFrom(x.Settings)
-		if only.Check() != nil {
-			continue // from a newer version
-		}
 		newest[r.Key], out[r.Key] = r, only.Settings
+		if err != nil || only.Check() != nil { // from a newer version
+			delete(out, r.Key)
+		}
 	}
 	return out
 }

@@ -127,21 +127,90 @@ func TestSyncUnusableRecordIsNotSeen(t *testing.T) {
 	}
 }
 
-// The folder of a session that is sent on stays, also when it is unknown here.
+// sent is a record as this computer sends it on.
+func (m *machine) sent(key string) (by, v string) {
+	m.t.Helper()
+	must(0, m.DB.QueryRow("SELECT device, value FROM sync_records WHERE key=?", key).Scan(&by, &v))
+	return
+}
+
+// The folder of a session or folder that is sent on stays, also when it is
+// unknown here.
 func TestSyncPreservedKeepsItsFolder(t *testing.T) {
 	keyring.MockInit()
 	dir, a := t.TempDir(), newMachine(t)
 	s := a.add(sessions.Session{Name: "r", Host: "one", Settings: sessions.Settings{FontSize: fontSize(19)}})
+	f := must(a.Sessions.SaveFolder(context.Background(), sessions.Folder{Name: "ops", Settings: sessions.Settings{FontSize: fontSize(19)}}))
 	a.start(dir, false)
 	far := "7d3c0c0e-0000-4000-8000-000000000002"
-	a.older("old", cloud.Record{Key: "session/" + s.ID, Value: pack(sessions.Session{ID: s.ID, Name: "r", Protocol: "ssh", Host: "two", FolderID: far})})
+	a.older("old",
+		cloud.Record{Key: "session/" + s.ID, Value: pack(sessions.Session{ID: s.ID, Name: "r", Protocol: "ssh", Host: "two", FolderID: far})},
+		cloud.Record{Key: "folder/" + f.ID, Value: pack(sessions.Folder{ID: f.ID, Name: "ops2", ParentID: far})})
 	a.sync()
 	a.sync()
-	var by, v string
-	must(0, a.DB.QueryRow("SELECT device, value FROM sync_records WHERE key=?", "session/"+s.ID).Scan(&by, &v))
+	by, v := a.sent("session/" + s.ID)
 	var x sentSession
 	must(0, json.Unmarshal([]byte(v), &x))
 	if by == "old" || x.FolderID != far || !has19(x.Settings) || a.get(s.ID).Host != "two" {
 		t.Error(by, v)
+	}
+	by, v = a.sent("folder/" + f.ID)
+	var g sentFolder
+	must(0, json.Unmarshal([]byte(v), &g))
+	if by == "old" || g.ParentID != far || !has19(g.Settings) || a.folder(f.ID).Name != "ops2" {
+		t.Error(by, v)
+	}
+}
+
+// A computer that comes back with another change does not bring back its old
+// terminal settings together with it.
+func TestSyncReturningKeepsTheirTerminalSettings(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	s := a.add(sessions.Session{Name: "r", Host: "one", Settings: sessions.Settings{FontSize: fontSize(19)}})
+	a.start(dir, false)
+	b.start(dir, true)
+	a.sync()
+	if a.Sync.conf.Device > b.Sync.conf.Device {
+		a, b = b, a // the one with the higher name wins when the time is the same
+	}
+	must(0, a.syn.Stop(ctx, false))
+	must(0, b.syn.Stop(ctx, false))
+	x, y := a.get(s.ID), b.get(s.ID)
+	x.Settings.FontSize, y.Host = fontSize(20), "changed"
+	a.add(*x)
+	b.add(*y)
+	a.start(dir, true)
+	a.older("old", cloud.Record{Key: "session/" + s.ID, Value: pack(sessions.Session{ID: s.ID, Name: "r2", Protocol: "ssh", Host: "one"})})
+	b.start(dir, true)
+	for range 2 {
+		a.sync()
+		b.sync()
+	}
+	for n, m := range map[string]*machine{"a": a, "b": b} {
+		if g := m.get(s.ID); g.Settings.FontSize == nil || *g.Settings.FontSize != 20 {
+			t.Error(n, "has the old terminal setting:", string(pack(g)))
+		}
+	}
+}
+
+// Terminal settings of a newer version, which cannot be used here, are not
+// replaced by the older ones that are here.
+func TestSyncNewerTerminalSettingsAreNotReplaced(t *testing.T) {
+	keyring.MockInit()
+	dir, a := t.TempDir(), newMachine(t)
+	s := a.add(sessions.Session{Name: "r", Host: "one", Settings: sessions.Settings{FontSize: fontSize(19)}})
+	a.start(dir, false)
+	style := "from-a-newer-version"
+	z := sentSession{Session: *a.get(s.ID), TerminalSettingsVersion: 1}
+	z.Settings.FontSize, z.Settings.CursorStyle = fontSize(20), &style
+	key := "session/" + s.ID
+	a.older("newer", cloud.Record{Key: key, Value: pack(z)})
+	a.older("old", cloud.Record{Key: key, Value: pack(sessions.Session{ID: s.ID, Name: "r", Protocol: "ssh", Host: "two"})})
+	a.sync()
+	a.sync()
+	if by, v := a.sent(key); by != "old" || knowsTerminal(json.RawMessage(v)) || a.get(s.ID).Host != "two" {
+		t.Error("something else was sent on:", by, v)
 	}
 }

@@ -325,7 +325,8 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		}
 	}
 	// Where terminal settings may be told about. What is here counts from when it
-	// was changed. At the same time, the record that was known goes first.
+	// was changed. At the same time, the record that was known goes first, and
+	// when this computer begins, what the others say too, as in Merge.
 	records := slices.Clone(others)
 	for k, v := range local {
 		e := was[k]
@@ -334,8 +335,8 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		}
 		r := cloud.Record{Key: k, Value: v, At: e.At}
 		if !bytes.Equal(e.Seen, v) {
-			if r.At, r.By = e.At+1, me; !begins {
-				r.At = max(now, r.At)
+			if r.At = e.At + 1; !begins {
+				r.At, r.By = max(now, r.At), me
 			}
 		}
 		records = append(records, r)
@@ -364,7 +365,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			continue
 		}
 		// Hardly newer: a real change may still be on its way.
-		e.Record = cloud.Record{Key: key, Value: samePlace(local[key], e.Value), At: e.At + 1, By: me}
+		e.Record = cloud.Record{Key: key, Value: samePlace(key, local[key], e.Value), At: e.At + 1, By: me}
 		known[key] = e
 	}
 	for k, e := range known {
@@ -393,11 +394,19 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	return sorted(known), w, missing(local, me), nil
 }
 
-// samePlace keeps the folder that a session came with, when that folder cannot
-// be used here. The others may have it.
-func samePlace(mine, came json.RawMessage) json.RawMessage {
+// samePlace keeps the folder that a session or folder came with, when that folder
+// cannot be used here. The others may have it.
+func samePlace(key string, mine, came json.RawMessage) json.RawMessage {
+	if strings.HasPrefix(key, "folder/") {
+		var x, y sentFolder
+		if json.Unmarshal(mine, &x) != nil || json.Unmarshal(came, &y) != nil || x.ParentID == y.ParentID {
+			return mine
+		}
+		x.ParentID = y.ParentID
+		return pack(x)
+	}
 	var x, y sentSession
-	if json.Unmarshal(mine, &x) != nil || json.Unmarshal(came, &y) != nil || x.Protocol == "" || x.FolderID == y.FolderID {
+	if json.Unmarshal(mine, &x) != nil || json.Unmarshal(came, &y) != nil || x.FolderID == y.FolderID {
 		return mine
 	}
 	x.FolderID = y.FolderID
