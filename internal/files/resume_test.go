@@ -268,8 +268,14 @@ func TestCancelAfterGoingOn(t *testing.T) {
 	t.Error("half a file is left", names(b.far))
 }
 
-// The interface may ask to go on as soon as it hears that it can.
+// The interface may ask to go on as soon as it hears that it can, whether the
+// transfer or the terminal is first to notice that the connection is lost.
 func TestGoOnAtOnce(t *testing.T) {
+	t.Run("terminal first", func(t *testing.T) { goOnAtOnce(t, false) })
+	t.Run("transfer first", func(t *testing.T) { goOnAtOnce(t, true) })
+}
+
+func goOnAtOnce(t *testing.T, transferFirst bool) {
 	b, all := places(t)
 	write(t, make([]byte, 64<<20), b.far, "f")
 	var asked atomic.Bool
@@ -289,8 +295,22 @@ func TestGoOnAtOnce(t *testing.T) {
 	b.Download("t", b.dir, []string{"f"}, b.near)
 	for b.Transfers("t")[0].Done < 1<<20 {
 	}
-	all["t"].Close()
-	b.End("t")
+	b.Transfers("t2") // is shown now
+	if transferFirst {
+		all["t"].Close()
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+			b.Manager.mu.Lock()
+			over := ended(b.jobs[0].t.State)
+			b.Manager.mu.Unlock()
+			if over {
+				break
+			}
+		}
+		b.End("t")
+	} else {
+		b.End("t")
+		all["t"].Close()
+	}
 	b.Transfers("t2")
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if l := b.Transfers("t2"); len(l) == 1 && l[0].State == "done" {

@@ -10,6 +10,10 @@
 - Synchronisation: what you change and delete while it is turned off is kept when you turn it on again.
 - Synchronisation: keeping the terminal settings of a session that an older version has saved no longer undoes a later change, and a terminal setting that you clear stays cleared.
 - Synchronisation: when an older version of GeekTerm changes a session or folder, a computer that was behind no longer brings back a terminal setting that was changed or cleared elsewhere, and the session keeps its folder. A session that cannot be used on this computer is tried again after an update.
+- Telnet: text and file transfers are no longer damaged when the server throws output away. The byte after its mark was lost.
+- SFTP: the files of a folder are downloaded in the order of their names.
+- Scripts: a script that uses too much memory is stopped with the right message, also when it ends on a busy computer before the limit was noticed.
+- SFTP: a transfer that a lost connection stopped is offered to another open terminal at the same place at once, also when the transfer noticed the loss first.
 
 ## 0.13.0
 

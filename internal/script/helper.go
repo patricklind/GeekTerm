@@ -226,6 +226,7 @@ func help(in io.Reader, out io.Writer) {
 			c.Text = strings.ToValidUTF8(c.Text[:maxText], "")
 		}
 	}
+	look() // guard may not have had its turn on a busy computer
 	r.tell(c)
 }
 
@@ -233,12 +234,16 @@ func help(in io.Reader, out io.Writer) {
 // allocation, but a large one takes longer to fill than this takes to look.
 func guard() {
 	runtime.LockOSThread()
-	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
 	for range time.Tick(5 * time.Millisecond) {
-		metrics.Read(s)
-		if s[0].Value.Uint64()-s[1].Value.Uint64() > maxMemory {
-			os.Exit(exitMemory)
-		}
+		look()
+	}
+}
+
+func look() {
+	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(s)
+	if s[0].Value.Uint64()-s[1].Value.Uint64() > maxMemory {
+		os.Exit(exitMemory)
 	}
 }
 
