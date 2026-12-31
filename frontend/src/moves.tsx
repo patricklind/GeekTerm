@@ -1,10 +1,12 @@
 // Files without a file server at the other end: through the terminal itself,
 // and with the TFTP server.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Events } from "@wailsio/runtime";
 import { api, message, type Move, type TftpEvent, type TftpState } from "./api";
+import { stripKey } from "./areas";
 import { t, terr } from "./i18n";
 import { bytes, showHidden } from "./logic";
+import { shortcut } from "./shortcuts";
 import { Icon, Modal, Row, usePace } from "./ui";
 
 /** Those that run now, by terminal. ended is told of each when it is over. */
@@ -18,29 +20,38 @@ export function useMoves(ended: (m: Move) => void): Record<string, Move> {
   return all;
 }
 
+/** Buttons under a terminal, which one key reaches from it. back gives the keyboard to the terminal again. */
+function Strip({ back, children }: { back: () => void; children: ReactNode }) {
+  const key = (e: React.KeyboardEvent) => { const all = [...e.currentTarget.querySelectorAll("button")]; stripKey(e, all, all.indexOf(e.target as HTMLButtonElement), back); };
+  return <div className="moving" role="group" aria-label={t("File through the terminal")} title={reach()} onKeyDown={key}>{children}</div>;
+}
+/** How the keyboard gets to those buttons. */
+export const reach = () => t("{key} goes to the buttons under the terminal", { key: shortcut("next-area") });
+
 /** What is shown under a terminal that has given its connection to a file. */
-export function MoveStrip({ m, onError }: { m: Move; onError: (e: unknown) => void }) {
+export function MoveStrip({ m, back, onError }: { m: Move; back: () => void; onError: (e: unknown) => void }) {
   const left = usePace(m.done, m.size, !!m.name);
   const part = m.size > 0 ? Math.min(100, Math.floor(m.done / m.size * 100)) : -1;
   const what = !m.name ? t("Waiting for the other end…") : m.up ? t("Sending {name}", { name: showHidden(m.name) }) : t("Receiving {name}", { name: showHidden(m.name) });
   return (
-    <div className="moving" role="group" aria-label={t("File through the terminal")}>
+    <Strip back={back}>
       <span className="clip">{what}</span>
       {m.name && part >= 0 && <progress max={100} value={part} aria-label={what} />}
       {m.name && <small>{bytes(m.done)}{part >= 0 && ` · ${part} %`}{left && ` · ${left}`}</small>}
       <span className="grow" /><small>{t("Typing is not sent meanwhile.")}</small>
       <button onClick={() => void api.stopMove(m.id).catch(onError)}>{t("Cancel")}</button>
-    </div>
+    </Strip>
   );
 }
 
+export const offerText = (dir: string) => (dir === "receive" ? t("The other end wants to send files (Zmodem).") : t("The other end waits for files (Zmodem)."));
 /** The other end has started a transfer by itself. */
-export function OfferStrip({ dir, yes, no }: { dir: "send" | "receive"; yes: () => void; no: () => void }) {
+export function OfferStrip({ dir, back, yes, no }: { dir: "send" | "receive"; back: () => void; yes: () => void; no: () => void }) {
   return (
-    <div className="moving" role="group" aria-label={t("File through the terminal")}>
-      <span>{dir === "receive" ? t("The other end wants to send files (Zmodem).") : t("The other end waits for files (Zmodem).")}</span><span className="grow" />
+    <Strip back={back}>
+      <span>{offerText(dir)}</span><span className="grow" />
       <button className="primary" onClick={yes}>{dir === "receive" ? t("Choose a folder…") : t("Choose files…")}</button><button onClick={no}>{t("No")}</button>
-    </div>
+    </Strip>
   );
 }
 

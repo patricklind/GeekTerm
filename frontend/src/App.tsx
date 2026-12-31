@@ -19,7 +19,8 @@ import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scra
 import { DataDialog, SyncDialog } from "./data";
 import { Welcome } from "./welcome";
 import { FilesPanel } from "./files";
-import { MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { nextArea } from "./areas";
 import { NetPanel } from "./nettools";
 import { ReportDialog } from "./report";
 import { UpdateDialog } from "./update";
@@ -247,7 +248,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       term: (run) => patch({ run, offer: "" }),
       moved: () => { const here = live.current.panes[id]; drop(id); if (here && !ticket) hear(t("{name} is in the other window", { name: title })); },
       stayed: () => say(t("{name} stayed here, as the other window did not take it", { name: title }), true),
-      offer: (offer) => { patch({ offer }); hear(`${title}: ${t("Waiting for you")}`); },
+      offer: (offer) => { patch({ offer }); if (offer) hear(`${title}: ${offerText(offer)} ${reach()}`); },
       look: (scheme, kind, own, charset) => { mine = own; patch({ scheme, kind, keys: own, charset }); },
       waiting: (again, next) => { patch({ again, next }); if (next) hear(`${title}: ${t("Connects again by itself")}`); },
       key: (e) => {
@@ -743,6 +744,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     if (!yes) { patchPane(p.id, { offer: "" }); p.term.focus(); return void api.refuseMove(p.run).catch(fail); }
     (p.offer === "send" ? api.sendMove(p.run, "zmodem") : api.receiveMove(p.run, "zmodem", "")).then((on) => { if (on) { patchPane(p.id, { offer: "" }); p.term.focus(); } }, fail);
   };
+  // When the button that was pressed goes with its strip, the terminal gets the focus.
+  const strip = !!tab && !!(panes[tab.focus]?.offer || moves[panes[tab.focus]?.run]);
+  useEffect(() => { if (!strip && document.activeElement === document.body) focusTerm(); }, [strip]);
   const tftpOn = useTftp();
 
   const toggleDock = (d: Dock) => { if (dock === d) focusTerm(); setDock(dock === d ? "" : d); };
@@ -796,11 +800,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "mark": return pane && (markable(pane) ? mark(pane) : say(t("Select a text in the terminal first"), true));
       case "unmark": return setMarked([]);
       case "next-area": {
-        const areas = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".cmdbar input", ".dock [data-area]", ".toasts button", ".toolbar button"].map((s) => document.querySelector<HTMLElement>(s)).filter((el) => el && el.offsetParent);
-        const box = (el: Element | null) => el?.closest(".sidebar, .panes, .cmdbar, .dock, .toasts, .toolbar"), at = areas.findIndex((el) => box(el) === box(document.activeElement));
+        const next = nextArea((s) => document.querySelector<HTMLElement>(s), document.activeElement);
         // Of several panes, the one that was used last.
-        const next = areas[(at + 1) % areas.length];
-        return next?.closest(".panes") ? pane?.term.focus() : next?.focus();
+        return next?.matches(".xterm-helper-textarea") ? pane?.term.focus() : next?.focus();
       }
       case "new-session": return setDialog({ k: "session", v: newSession(inFolder.current) });
       case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "inventory": case "schedules": case "startup": case "settings": return setDialog({ k: a });
@@ -1056,7 +1058,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
                   <button tabIndex={-1} title={all ? t("Show all") : t("Show alone")} aria-label={`${all ? t("Show all") : t("Show alone")}: ${p.title}`} onClick={() => enlarge(id)}><Icon name={all ? "less" : "more"} /></button>
                   <button tabIndex={-1} title={t("Close terminal")} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(id)}><Icon name="close" /></button></div>}
                 {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}
-                {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
+                {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} back={() => p.term.focus()} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} back={() => p.term.focus()} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
                 {p.state === "closed" && p.again && <RetryStrip next={p.next} now={() => { p.term.focus(); p.term.connect(); }} stop={() => { p.term.focus(); p.term.disconnect(); }} />}
                 {p.state === "closed" && !p.again && <div className="ended"><button className="primary" onClick={() => { p.term.focus(); p.term.reconnect(); }}>{t("Connect")}</button>{!("local" in p.term.spec) && <button onClick={() => editPane(p)}>{editText(p)}</button>}<button onClick={() => drop(p.id)}>{t("Close")}</button></div>}</div>;
             })}
