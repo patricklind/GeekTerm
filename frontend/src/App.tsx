@@ -26,13 +26,13 @@ import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
 import { setLanguage, t, terr } from "./i18n";
-import { around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
+import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
 import { useChanges } from "./send";
 import { ScriptsPanel, useRuns } from "./scripts";
-import { Term, type LogState, type Mark, type Question, type Retry, type Spec, type State } from "./term";
+import { Term, type LogState, type Mark, type Retry, type Spec, type State } from "./term";
 import { ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
@@ -84,7 +84,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const [current, setCurrent] = useState("");
   const [dialog, setDialog] = useState<Dialog>(fresh ? { k: "welcome" } : null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [asks, setAsks] = useState<{ pane: string; id: number; q: Question }[]>([]);
+  const [asks, setAsks] = useState<Ask[]>([]);
   const [commands, setCommands] = useState<Command[]>([]);
   const [gear, setGear] = useState<Equipment[]>([]);
   const [owned, setOwned] = useState(0); // counts changes to the user's own colours
@@ -208,6 +208,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   // ---- panes and tabs ----
   const create = (spec: Spec, title: string, detail: string, plain = false, id = uid(), idle = false, ticket = ""): Pane => {
     let mine: KeyMap[] = []; // keys of the session itself
+    let asked = 0; // the last question
     const patch = (x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
     const term: Term = new Term(spec, live.current.prefs, live.current.isDark, {
       state: (state) => {
@@ -219,7 +220,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) reloadSoon();
       },
-      question: (qid, q) => { setAsks((a) => [...a, { pane: id, id: qid, q }]); hear(`${title}: ${t("Waiting for you")}`); away(`${id} ${qid}`); },
+      question: (qid, q) => {
+        // It comes again when the terminal comes back from a move.
+        setAsks((a) => putAsk(a, { pane: id, id: qid, q }));
+        if (qid === asked) return;
+        asked = qid;
+        hear(`${title}: ${t("Waiting for you")}`); away(`${id} ${qid}`);
+      },
       withdrawn: (qid) => setAsks((a) => a.filter((x) => x.pane !== id || x.id !== qid)),
       mark: (mark) => patch({ mark }),
       lost: () => away(`${id} lost`),
