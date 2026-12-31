@@ -62,7 +62,7 @@ func TestFar(t *testing.T) {
 		}
 		return 127
 	}})
-	cl, err := ssh.Dial("tcp", srv.Addr, &ssh.ClientConfig{User: "a", Auth: []ssh.AuthMethod{ssh.Password("pw")}, HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	cl, err := ssh.Dial("tcp", srv.Addr, &ssh.ClientConfig{User: "a", Auth: []ssh.AuthMethod{ssh.Password("pw")}, HostKeyCallback: ssh.FixedHostKey(srv.Key.PublicKey())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestFarStopsWhileOpening(t *testing.T) {
 			asked <- n
 		}
 	}()
-	cl, err := ssh.Dial("tcp", l.Addr().String(), &ssh.ClientConfig{User: "a", HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	cl, err := ssh.Dial("tcp", l.Addr().String(), &ssh.ClientConfig{User: "a", HostKeyCallback: ssh.FixedHostKey(signer.PublicKey())})
 	if err != nil {
 		t.Fatal(err)
 	}
