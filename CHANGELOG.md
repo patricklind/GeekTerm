@@ -2,7 +2,22 @@
 
 ## Unreleased
 
+### Improvements
+- New session, New folder and a session made from a template start in the folder that is in use in the session list.
+- An address such as `admin@sw1:2222` or `ssh -p 2222 admin@sw1` in the host field of a session is divided into host, port and user name.
+- Search puts whole words and whole addresses first: `sw1` finds `core-sw1` before `acc-sw10`, and `10.0.0.1` comes before `10.0.0.10`. The results show their folder.
+- Typing in the session list searches it. A folder shows how many sessions there are in it and in the folders below it.
+- The command palette starts with open terminals and the sessions used last, leaves out commands that need a terminal when none is open, and waits for the sessions when Enter is pressed early.
+- Shortcuts are shown in the command palette, the context menus and the tooltips of the toolbar.
+- A + button beside the tabs opens a connection. Find in terminal shows which match is marked, and how many there are, and is in the context menu.
+- Questions about a login and a host key name the terminal they are for.
+- The session editor keeps its size when the page is changed, and its pages are named for screen readers. The panel buttons keep their labels in a window of the normal size.
+- Duplicate opens the copy, so its name and address can be changed.
+
 ### Fixes
+- The close button, the middle mouse button and Delete on a split tab close the whole tab, after a question when a terminal is connected. They closed one terminal of it.
+- An address with a password in it, such as `admin:secret@sw1`, is refused in Quick connect, as it is on the command line. The password became a part of the user name, which is shown and saved.
+- Enter in an empty search field no longer connects to a session that is not shown as chosen.
 - SFTP: every byte of a partial download is checked before it goes on, not 32 samples, and a download can go on after GeekTerm was killed. A file is named `.part` until it is whole, so a beginning is never taken for the file.
 - Files through the terminal: a sender that sends much more than the size it gave is stopped, and receiving stops before the disk is full.
 - Scripts run in a process of their own and are stopped at 512 MB of memory, without affecting the terminals.

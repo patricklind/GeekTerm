@@ -1,5 +1,8 @@
 # Known issues
 
+- Shortcuts in menus, tooltips and the command palette are the ones of GeekTerm. Keys you have chosen yourself under Keys are not shown there.
+- The number of matches in Find in terminal is from the last search; output that arrives later is counted at the next one. With a pattern, lines longer than 10,000 characters are not counted, and a costly pattern can still make the window wait.
+- In dialogs a screen reader may read the explanation below a field as a part of its name.
 - Each open tab uses about 13 MB on macOS, so 100 tabs use about 1.5 GB. Most of it is in the web view of the system.
 - The import from OpenSSH uses `Match` with `host`, `originalhost`, `user`, `localuser` and `all`. Conditions that run a command or depend on the login (`exec`, `final`, `canonical`, `localnetwork` and others) are left out. It takes one key per host, and reads `Include` with at most two wildcard folders. What it leaves out is listed.
 - The import from PuTTY was tried with files made by the tests after PuTTY's settings, not with ones from PuTTY itself, and its reading of the Windows registry is compiled but not tried. Colours, fonts, X11 and other choices of the terminal do not come along. The user name and password for a proxy must be entered again. A session that used a program on this computer as its proxy comes along without it, and is listed; one whose proxy or jump host cannot be used is left out.

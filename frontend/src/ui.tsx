@@ -98,10 +98,10 @@ function Named({ label, children }: { label: string; children: ReactNode }) {
 /** Tabs in a dialog: the arrow keys move between them. */
 export function Pages({ tabs, at, set }: { tabs: [number, string, boolean?][]; at: number; set: (n: number) => void }) {
   const key = (e: React.KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0, end = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
+    if (!step && end < 0) return;
     e.preventDefault();
-    const n = (tabs.findIndex(([i]) => i === at) + step + tabs.length) % tabs.length;
+    const n = step ? (tabs.findIndex(([i]) => i === at) + step + tabs.length) % tabs.length : end;
     set(tabs[n][0]);
     e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")[n].focus();
   };
@@ -164,7 +164,7 @@ export function Row({ label, hint, k, children }: { label: string; hint?: string
   return <label className="field"><span>{label}</span><div>{children}{hint && <small>{hint}</small>}</div></label>;
 }
 
-export interface MenuItem { label: string; run: () => void; danger?: boolean; off?: boolean }
+export interface MenuItem { label: string; run: () => void; danger?: boolean; off?: boolean; /** The key that does the same. */ key?: string }
 export interface MenuAt { x: number; y: number; items: (MenuItem | null)[] }
 export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -196,7 +196,7 @@ export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }
   return (
     <div className="menu" role="menu" ref={ref} onKeyDown={key}>
       {at.items.map((m, i) => m
-        ? <button key={i} role="menuitem" disabled={m.off} className={m.danger ? "danger" : ""} onClick={() => { onClose(); m.run(); }}>{m.label}</button>
+        ? <button key={i} role="menuitem" disabled={m.off} className={m.danger ? "danger" : ""} onClick={() => { onClose(); m.run(); }}>{m.label}{m.key && <kbd aria-hidden="true">{m.key}</kbd>}</button>
         : <hr key={i} />)}
     </div>
   );

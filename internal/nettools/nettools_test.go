@@ -2,7 +2,9 @@ package nettools
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -213,15 +215,19 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// DNS fallback needs the same port on both transports. A free TCP port may
-// already be in use or reserved for UDP, so try another pair in that case.
+// DNS fallback needs the same port on both transports. Windows reserves whole
+// blocks of ports for one of them, and hands out free ports in order, so the
+// next ones can all be in such a block. Ports at random are not.
 func dnsListeners(t *testing.T) (net.PacketConn, net.Listener) {
 	t.Helper()
 	var lastErr error
-	for range 16 {
-		stream, err := net.Listen("tcp4", "127.0.0.1:0")
+	for range 64 {
+		var b [2]byte
+		rand.Read(b[:])
+		stream, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", 20000+int(binary.BigEndian.Uint16(b[:]))%29000))
 		if err != nil {
-			t.Fatal(err)
+			lastErr = err
+			continue
 		}
 		packet, err := net.ListenPacket("udp4", stream.Addr().String())
 		if err == nil {

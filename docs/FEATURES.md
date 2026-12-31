@@ -59,7 +59,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
 |  | Cursor, line height, spacing, bell, bold and contrast | Partly | In the settings, for the whole application; checked in the interface test, not each one by hand | 2 |
 |  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
-|  | Find in terminal | Partly | Includes regular expressions | 1 |
+|  | Find in terminal | Partly | Includes regular expressions, and shows which match is marked out of how many (counts to 1,000) | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
 |  | Copy on select | Partly | Enabled by default; settled terminal selections replace the system clipboard. Can be turned off in Settings. Not yet verified in the packaged app | 1 |
 |  | Paste with middle or right click | Done | Settings, off by default; tried in the interface test only | 2 |
@@ -76,7 +76,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 | Logging | Session log to file, start on connect | Done | Also from the menu | 2 |
 |  | Name substitution, daily rotation, pause and resume | Done |  | 2 |
 |  | Custom text on connect, disconnect and each line | Done |  | 2 |
-| Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions | 1 |
+| Sessions | Nested folders, drag and drop, search | Done | Tried with 100,000 sessions. Whole words come first, and results show their folder | 1 |
 |  | Quick Connect | Done |  | 1 |
 |  | Connect bar with autocomplete | Done | Quick Connect offers saved sessions while typing, and understands a pasted `ssh` command with a port and user name | 1 |
 |  | Open several sessions or a folder in tabs | Done | At most 100 from a folder | 2 |
