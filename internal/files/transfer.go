@@ -64,7 +64,19 @@ type ResumeItem struct {
 	Short   bool      `json:"short,omitempty"` // it ended too early, and is not here
 }
 
-const resumeRecordVersion = 1
+// Version 1 knows nothing of short files, and would end as if they had come.
+// So a list with one has version 2, which older programs leave alone.
+const (
+	resumeRecordVersion = 1
+	resumeShortVersion  = 2
+)
+
+func recordVersion(items []ResumeItem) int {
+	if slices.ContainsFunc(items, func(x ResumeItem) bool { return x.Short }) {
+		return resumeShortVersion
+	}
+	return resumeRecordVersion
+}
 
 type job struct {
 	t      Transfer // guarded by Manager.mu, as is all but run and rest
@@ -348,12 +360,14 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 		var sweep *sync.RWMutex
 		if j.t.Up && j.place != "" {
 			sweep = m.sweep(j.place)
-			sweep.RLock()
+			err = enter(ctx, sweep)
 		}
-		m.update(j, true, func(t *Transfer) { t.State = "running" })
-		err = j.run(j, c)
-		if sweep != nil {
-			sweep.RUnlock()
+		if err == nil {
+			m.update(j, true, func(t *Transfer) { t.State = "running" })
+			err = j.run(j, c)
+			if sweep != nil {
+				sweep.RUnlock()
+			}
 		}
 	}
 	resume := false
@@ -1219,6 +1233,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return here(err)
 	}
 	defer src.Close()
+	began := time.Now()
 	i, err := src.Stat()
 	if err != nil {
 		return here(err)
@@ -1247,7 +1262,9 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 	if _, err := src.Seek(from, io.SeekStart); err != nil {
 		return here(err)
 	}
-	sum := newTally() // of what the server has from us
+	// Of the first n bytes as they are here. What the server has of them from
+	// before a loss was only compared in samples: see same.
+	sum := newTally()
 	if err := sum.read(j.ctx, io.NewSectionReader(src, 0, from)); err != nil {
 		return err
 	}
@@ -1276,7 +1293,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return at, err
 	}, &meter{m: m, j: j, r: src, sum: sum})
 	if err == nil {
-		err = sent(j.ctx, src, i, n, sum)
+		err = sent(j.ctx, src, i, began, n, sum)
 	}
 	lost := err != nil && r.stopped(j, err)
 	if r.got = 0; lost {
@@ -1305,8 +1322,13 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 
 // sent tells whether the first n bytes, which have been sent, are what the
 // file has. It may have become longer meanwhile, as a log does. The whole of
-// it is only read again when it has been written to.
-func sent(ctx context.Context, src *os.File, was fs.FileInfo, n int64, sum *tally) error {
+// it is only read again when its time or size has moved, or when the time is so
+// new that it need not move: some disks count in steps of two seconds.
+//
+// A file that was replaced by a rename is still the old one here. That is sent
+// whole, as it was at the start, so it is right to call it done. A change
+// through a memory map may not move the time, and is then not seen.
+func sent(ctx context.Context, src *os.File, was fs.FileInfo, began time.Time, n int64, sum *tally) error {
 	if n < was.Size() {
 		return errShrunk
 	}
@@ -1314,7 +1336,7 @@ func sent(ctx context.Context, src *os.File, was fs.FileInfo, n int64, sum *tall
 	if err != nil {
 		return here(err)
 	}
-	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) {
+	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) && began.Sub(was.ModTime()) > 3*time.Second {
 		return nil
 	}
 	again := newTally()

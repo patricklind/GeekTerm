@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -155,5 +156,70 @@ func TestUploadThatShrinksIntoALink(t *testing.T) {
 	}
 	if x := b.last(t); x.State != "failed" || !strings.Contains(x.Error, "the file on the server is incomplete now: the file ") {
 		t.Errorf("%+v", x)
+	}
+}
+
+// sending uploads a new file, and calls change when its first piece arrives.
+func sending(t *testing.T, from string, change func()) (Transfer, []byte) {
+	t.Helper()
+	h := sftp.InMemHandler()
+	var once sync.Once
+	h.FilePut = atFirst{h.FilePut, func() { once.Do(change) }}
+	m := piped(t, h)
+	c := m.open["t"].c
+	if err := m.Upload("t", "/", m.Pick([]string{from}), false); err != nil {
+		t.Fatal(err)
+	}
+	x := finished(t, m)
+	f, err := c.Open("/f")
+	if err != nil {
+		return x, nil
+	}
+	defer f.Close()
+	body, _ := io.ReadAll(f)
+	return x, body
+}
+
+// Some disks keep times of two seconds, so a file that has just been written
+// can change without a new time.
+func TestUploadOfAFileWhoseTimeStands(t *testing.T) {
+	data := make([]byte, 6<<20)
+	rand.Read(data)
+	from := write(t, data, t.TempDir(), "f")
+	was := time.Now().Truncate(2 * time.Second)
+	if err := os.Chtimes(from, was, was); err != nil {
+		t.Fatal(err)
+	}
+	x, body := sending(t, from, func() {
+		f, err := os.OpenFile(from, os.O_RDWR, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		_, _ = f.WriteAt([]byte("changed"), 10)
+		_, _ = f.WriteAt([]byte("changed"), 5<<20)
+		_ = os.Chtimes(from, was, was)
+	})
+	if x.State != "failed" || !strings.HasSuffix(x.Error, errOther.Error()) || body != nil {
+		t.Errorf("%+v, %d bytes", x, len(body))
+	}
+}
+
+// A program that saves by a rename leaves the file that is being sent as it
+// was. What arrives is all of one version, the one from the start.
+func TestUploadOfAFileThatIsReplaced(t *testing.T) {
+	data := make([]byte, 6<<20)
+	rand.Read(data)
+	from := write(t, data, t.TempDir(), "f")
+	var not error
+	x, body := sending(t, from, func() {
+		not = errors.Join(os.WriteFile(from+".new", []byte("another version"), 0o644), os.Rename(from+".new", from))
+	})
+	if not != nil {
+		t.Skip("an open file cannot be replaced here:", not)
+	}
+	if x.State != "done" || !bytes.Equal(body, data) {
+		t.Errorf("%+v, %d bytes", x, len(body))
 	}
 }

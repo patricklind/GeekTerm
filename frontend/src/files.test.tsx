@@ -14,11 +14,12 @@ vi.mock("react", async (original) => {
   };
   return { ...(await original<object>()), useState, useRef: (v: unknown) => hooks.kept[cell(() => ({ current: v }))], useMemo: (f: () => unknown) => f(), useCallback: (f: unknown) => f, useEffect: (f: () => void) => { cell(() => f() ?? null); } };
 });
-vi.mock("@wailsio/runtime", () => ({ Events: { On: () => () => {} } }));
+const events = vi.hoisted(() => ({}) as Record<string, (e: unknown) => void>);
+vi.mock("@wailsio/runtime", () => ({ Events: { On: (n: string, f: (e: unknown) => void) => { events[n] = f; return () => {}; } } }));
 vi.mock("./ui", () => ({ Modal: "modal", ContextMenu: "menu", Icon: "icon", Row: "row", amount: () => "", usePace: () => 0 }));
-const api = vi.hoisted(() => ({ files: vi.fn(), transfers: vi.fn(async () => []), deleteFiles: vi.fn(async () => {}), renameFile: vi.fn(async () => {}), permissions: vi.fn(async () => {}), makeFolder: vi.fn(async () => {}), download: vi.fn(async () => true) }));
+const api = vi.hoisted(() => ({ files: vi.fn(), transfers: vi.fn(async () => []), deleteFiles: vi.fn(async () => {}), renameFile: vi.fn(async () => {}), permissions: vi.fn(async () => {}), makeFolder: vi.fn(async () => {}), download: vi.fn(async () => true), chooseFiles: vi.fn(), compareFiles: vi.fn(), upload: vi.fn(async () => {}) }));
 vi.mock("./api", () => ({ api, message: String }));
-vi.stubGlobal("document", { documentElement: {} });
+vi.stubGlobal("document", { documentElement: {}, querySelector: () => null });
 
 const { FilesPanel } = await import("./files");
 const { setLanguage } = await import("./i18n");
@@ -110,4 +111,57 @@ test("that some are missing is told outside the list, where it is seen", async (
   const note = (all: El[]) => all.some((e) => e.type === "p" && text(e).includes("Only 2 of 7000 are shown."));
   expect(note(draw())).toBe(true);
   expect(note(parts(list().props.children))).toBe(false);
+});
+
+const later = <T,>() => { let done!: (v: T) => void; return { wait: new Promise<T>((r) => { done = r; }), done }; };
+const uploadMenu = () => {
+  draw().find((e) => e.type === "button" && text(e) === "Upload")!.props.onClick({ clientX: 0, clientY: 0 });
+  return draw().find((e) => e.type === "menu")!.props.at.items as { run: () => void }[];
+};
+
+test("files go to the folder that was shown when they were asked for", async () => {
+  const pick = later<string>();
+  api.chooseFiles.mockReturnValueOnce(pick.wait);
+  api.compareFiles.mockResolvedValue({ inUse: [] });
+  openSub();
+  const items = uploadMenu();
+  await other(); // while the menu is open
+  draw();
+  items[0].run();
+  pick.done("p");
+  await settle();
+  expect(api.compareFiles.mock.calls).toEqual([[`t${term}`, "/old", "p"]]);
+  expect(api.upload.mock.calls).toEqual([[`t${term}`, "/old", "p", false]]);
+});
+
+test("files that are dropped go to the folder they were dropped on", async () => {
+  const same = later<unknown>();
+  api.compareFiles.mockReturnValueOnce(same.wait);
+  openSub();
+  events.dropped({ data: { term: `t${term}`, pick: "p" } });
+  await other();
+  draw();
+  same.done({ inUse: [] });
+  await settle();
+  expect(api.upload.mock.calls).toEqual([[`t${term}`, "/old", "p", false]]);
+});
+
+test("the question whether to replace waits for the window that is open", async () => {
+  const one = later<unknown>(), two = later<unknown>();
+  api.compareFiles.mockReturnValueOnce(one.wait).mockReturnValueOnce(two.wait);
+  for (const pick of ["p1", "p2"]) events.dropped({ data: { term: `t${term}`, pick } });
+  press("Delete");
+  const title = modal()!.props.title;
+  one.done({ inUse: ["first"] });
+  two.done({ inUse: ["second"] });
+  await settle();
+  expect(modal()!.props.title).toBe(title);
+  modal()!.props.onClose();
+  expect(text(modal()!.props.children)).toContain("first");
+  await modal()!.props.onSubmit();
+  expect(text(modal()!.props.children)).toContain("second");
+  modal()!.props.onClose();
+  expect(modal()).toBeUndefined();
+  expect(api.deleteFiles).not.toHaveBeenCalled();
+  expect(api.upload.mock.calls).toEqual([[`t${term}`, "/old", "p1", true]]);
 });

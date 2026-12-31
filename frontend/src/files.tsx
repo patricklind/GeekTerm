@@ -7,7 +7,9 @@ import { bytes, joinPath, parentPath, showHidden } from "./logic";
 import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./ui";
 
 // What a window asks about. It keeps the folder, as another one can come in behind it.
-type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "replace"; pick: string; names: string[]; dir: string } | { k: "scp" } | null;
+type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "scp" } | null;
+// Files to send, of which some are on the server already.
+type Offer = { pick: string; names: string[]; dir: string };
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
 // Where each terminal's panel was, for when it is shown again.
 const places = new Map<string, string>();
@@ -17,6 +19,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const [picked, setPicked] = useState<Set<string>>(new Set()), [at, setAt] = useState(0);
   const [busy, setBusy] = useState(true), [err, setErr] = useState(""), [ask, setAsk] = useState<Ask>(null), [menu, setMenu] = useState<MenuAt | null>(null);
   const [jobs, setJobs] = useState<Transfer[]>([]), [hidden, setHidden] = useState(false);
+  const [offers, setOffers] = useState<Offer[]>([]); // asked about one by one, when no other window is open
   const turn = useRef(0), list = useRef<HTMLDivElement>(null), anchor = useRef(0), here = useRef(dir);
   here.current = dir;
   const fail = useCallback((e: unknown) => setErr(message(e)), []);
@@ -54,19 +57,18 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     return () => { off(); turn.current++; };
   }, [term, go, fail]);
 
-  const offer = useCallback(async (pick: string) => {
-    const to = here.current;
+  const offer = useCallback(async (pick: string, to: string) => {
     if (!pick || !to) return;
     setErr("");
     try {
       const c = await api.compareFiles(term, to, pick);
-      if (c.inUse.length) setAsk({ k: "replace", pick, names: c.inUse, dir: to });
+      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, dir: to }]);
       else await api.upload(term, to, pick, false);
     } catch (e) { fail(e); }
   }, [term, fail]);
   useEffect(() => Events.On("dropped", (e) => {
     const d = e.data as { term: string; pick: string };
-    if (d.term === term && !document.querySelector("dialog[open]")) void offer(d.pick);
+    if (d.term === term && !document.querySelector("dialog[open]")) void offer(d.pick, here.current);
   }), [term, offer]);
 
   const shown = useMemo(() => entries.filter((e) => hidden || !e.name.startsWith(".")), [entries, hidden]);
@@ -88,7 +90,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
   const up = () => { const p = parentPath(dir); if (p !== dir) void go(p, dir.split("/").pop()); };
   // Shows what was done, unless the user has gone to another folder.
   const again = (d: string, select = "") => { if (d === here.current) void go(d, select); };
-  const choose = (folder: boolean) => api.chooseFiles(folder).then(offer, fail);
+  const choose = (folder: boolean) => api.chooseFiles(folder).then((pick) => offer(pick, dir), fail);
   const key = (e: React.KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15, Home: -1e9, End: 1e9 }[e.key];
     if (step) select(Math.min(shown.length - 1, Math.max(0, at + step)), e.shiftKey ? "range" : "one");
@@ -110,6 +112,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       { label: t("Rename…"), off: all.length > 1, run: () => setAsk({ k: "rename", dir, e }) }, { label: t("Permissions…"), off: all.length > 1 || e.link, run: () => setAsk({ k: "chmod", dir, e }) }, null,
       { label: t("Delete…"), danger: true, run: () => setAsk({ k: "delete", dir, names: all }) }] });
   };
+  const first = offers[0], answered = () => setOffers((all) => all.filter((x) => x !== first));
   const closeMenu = useCallback(() => setMenu(null), []);
   const running = jobs.some((x) => !ended(x));
   // Shown as waiting at once; what comes after a finished one is ignored otherwise.
@@ -163,9 +166,9 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       {ask?.k === "delete" && <Modal title={ask.names.length === 1 ? t("Delete “{name}”?", { name: ask.names[0] }) : t("Delete {n} files and folders?", { n: ask.names.length })} submit={t("Delete")} danger onClose={() => setAsk(null)}
         onSubmit={async () => { try { await api.deleteFiles(term, ask.dir, ask.names); } finally { again(ask.dir); } setAsk(null); }}>
         <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><p className="mono">{showHidden(ask.dir)}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
-      {ask?.k === "replace" && <Modal title={t("Replace {n} on the server?", { n: ask.names.length })} submit={t("Replace")} danger onClose={() => setAsk(null)}
-        onSubmit={async () => { await api.upload(term, ask.dir, ask.pick, true); setAsk(null); }}>
-        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: ask.dir })}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
+      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger onClose={answered}
+        onSubmit={async () => { await api.upload(term, first.dir, first.pick, true); answered(); }}>
+        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
     </aside>
   );
 }
