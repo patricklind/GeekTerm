@@ -355,17 +355,57 @@ func (s *CredentialService) Save(ctx context.Context, p credentials.Profile) (*c
 	return &p, nil
 }
 
+// ProfileUses is what must be changed before a profile can be deleted.
+type ProfileUses struct {
+	Items []credentials.Use `json:"items"`
+	Count int               `json:"count"`
+}
+
+func (s *CredentialService) Uses(ctx context.Context, id string) (x ProfileUses, err error) {
+	const most = 10
+	if x.Items, err = s.others(ctx, id); err != nil {
+		return
+	}
+	x.Count = len(x.Items)
+	x.Items = x.Items[:min(most, len(x.Items))]
+	list, n, err := s.c.Profiles.Uses(ctx, id, most-len(x.Items))
+	x.Items, x.Count = append(x.Items, list...), x.Count+n
+	return
+}
+
+// others are the proxies and the servers with equipment that use a profile.
+func (s *CredentialService) others(ctx context.Context, id string) ([]credentials.Use, error) {
+	out := []credentials.Use{}
+	proxies, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range proxies {
+		if p.CredentialID == id {
+			out = append(out, credentials.Use{Kind: "proxy", Name: p.Name})
+		}
+	}
+	sources, err := setting[Inventory](ctx, s.c, inventoriesKey)
+	for _, x := range sources {
+		if x.CredentialID == id {
+			out = append(out, credentials.Use{Kind: "source", Name: x.Name})
+		}
+	}
+	return out, err
+}
+
 func (s *CredentialService) Delete(ctx context.Context, id string) error {
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
-	list, err := setting[sessions.Proxy](ctx, s.c, "proxies")
+	others, err := s.others(ctx, id)
 	if err != nil {
 		return err
 	}
-	for _, p := range list {
-		if p.CredentialID == id {
-			return fmt.Errorf("the profile is used by the proxy %s", p.Name)
+	for _, x := range others {
+		if x.Kind == "proxy" {
+			return fmt.Errorf("the profile is used by the proxy %s", x.Name)
 		}
+		return fmt.Errorf("the profile is used by the server %s", x.Name)
 	}
 	err = s.c.Profiles.Delete(ctx, id)
 	if err == nil {

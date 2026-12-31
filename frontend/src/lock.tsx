@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, message, type LockState } from "./api";
 import { t } from "./i18n";
 import { setShut, useShut } from "./shut";
-import { Modal, Row } from "./ui";
+import { CopyButton, Modal, Row } from "./ui";
 
 export function Guard({ first, children }: { first: LockState; children: ReactNode }) {
   const shut = useShut(), [state, setState] = useState(first), [seen, setSeen] = useState(!first.locked);
@@ -30,9 +30,19 @@ export function Guard({ first, children }: { first: LockState; children: ReactNo
   </>;
 }
 
+const windows = typeof navigator !== "undefined" && navigator.platform.startsWith("Win"), mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+
+/** How to get past a password that is forgotten. The line is only shown, not run. */
+export function Way({ line, win = windows }: { line: string; win?: boolean }) {
+  return <div className="note"><p>{t("The lock can be taken away. Sessions and settings are kept.")}</p>
+    <ol><li>{t("Copy this line:")} <code className="finger">{line}</code> {line && <CopyButton text={line} />}</li>
+      <li>{mac ? t("Quit GeekTerm with Cmd+Q. This closes the terminals.") : t("Quit GeekTerm with File > Quit. This closes the terminals.")}</li>
+      <li>{win ? t("Press Windows+R, paste the line and press Enter.") : t("Open the Terminal program of the computer, paste the line and press Enter.")}</li></ol></div>;
+}
+
 function LockScreen() {
   const ref = useRef<HTMLDialogElement>(null), input = useRef<HTMLInputElement>(null);
-  const [v, setV] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [help, setHelp] = useState(false);
+  const [v, setV] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [help, setHelp] = useState(false), [line, setLine] = useState("");
   useEffect(() => { const d = ref.current!; d.showModal(); input.current?.focus(); return () => d.close(); }, []);
   const open = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,8 +58,8 @@ function LockScreen() {
         <div className="open"><input ref={input} type="password" aria-label={t("Password for the lock")} placeholder={t("Password for the lock")} value={v} readOnly={busy} maxLength={256} onChange={(e) => setV(e.target.value)} />
           <button type="submit" className="primary" disabled={busy || !v}>{t("Unlock")}</button></div>
         {err && <p className="error" role="alert">{err}</p>}
-        <button type="button" className="link" aria-expanded={help} onClick={() => setHelp(!help)}>{t("Forgotten the password?")}</button>
-        {help && <p className="note">{t("Quit GeekTerm, which closes the terminals, and start it from a command line with {arg}. Sessions and settings are kept.", { arg: "--forget-lock" })}</p>}
+        <button type="button" className="link" aria-expanded={help} onClick={() => { setHelp(!help); if (!line) api.forgetLock().then(setLine, (e) => setErr(message(e))); }}>{t("Forgotten the password?")}</button>
+        {help && <Way line={line} />}
       </form>
     </dialog>
   );

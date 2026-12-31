@@ -138,6 +138,8 @@ export interface SetupState { need: string; dir: string; standard: string; langu
 export interface SetupResult { need: string; action: string }
 export interface PlaceChoice { dir: string; data: boolean; error: string }
 export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string; ready: number; kept: { name: string; dir: string; at: number }[]; restored: Restored | null }
+/** What uses a profile: the first ones, and how many there are. */
+export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"; name: string }[]; count: number }
 /** A backup that was chosen. password: it must be typed. */
 export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
 export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string }
@@ -217,6 +219,7 @@ export const api = {
 
   profiles: () => c<Profile[]>("List"),
   saveProfile: (p: Profile) => c<Profile>("Save", p),
+  profileUses: (id: string) => c<Uses>("Uses", id),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
   discardFromKeychain: (refs: string[]) => c<void>("DiscardFromKeychain", refs),
@@ -313,6 +316,8 @@ export const api = {
   defaultPreferences: () => y<Preferences>("DefaultPreferences"),
   pickLogDir: () => y<string>("PickLogDir"),
   lockState: () => y<LockState>("LockState"),
+  /** The line that starts GeekTerm without the lock, for this computer. */
+  forgetLock: () => y<string>("ForgetLockLine"),
   lockNow: () => y<void>("LockNow"),
   openLock: (password: string) => y<void>("Unlock", password),
   active: () => y<void>("Active"),

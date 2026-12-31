@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template } from "./api";
+import { api, message, type Effective, type Equipment, type Folder, type Item, type AgentKey, type LoginStep, type OPEntry, type OPField, type Profile, type Proxy, type Serial, type Session, type Settings, type Template, type Uses } from "./api";
 import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
 import { credentialUsernameHint, folderPaths, holdsPassword, parseQuick, showHidden, splitAddress, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
-import { Icon, Modal, Row, Several, Pages } from "./ui";
+import { CopyButton, Icon, Modal, Row, Several, Pages } from "./ui";
 import { terminalPreferenceKeys } from "./sessionSettings";
 import { typedSecrets } from "./typed";
 
@@ -462,6 +462,17 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
 }
 
 // ---- credentials ----
+/** What to do about a program that is missing, for somebody who has only seen the app. */
+export function Trouble({ err }: { err: string }) {
+  const program = (text: string, url: string) => <><p>{text}</p><p><button type="button" onClick={() => void api.openURL(url).catch(() => {})}>{t("Open the page with the program")}</button> <small className="mono">{url}</small></p></>;
+  const help = err === t("the 1Password CLI (op) is not installed") ? program(t("GeekTerm needs an extra program from 1Password, named “op”, besides the app. Install it, and turn on the connection to it in 1Password under Settings > Developer. Then try again, or choose “In the system keychain”."), "https://developer.1password.com/docs/cli/get-started/")
+    : err === t("the Bitwarden CLI (bw) is not installed") ? program(t("GeekTerm needs an extra program from Bitwarden, named “bw”, besides the app. Install it and try again, or choose “In the system keychain”."), "https://bitwarden.com/help/cli/")
+    : err === t("KeePassXC (keepassxc-cli) is not installed") ? program(t("GeekTerm reads the database with a program that comes with KeePassXC. Install KeePassXC and try again."), "https://keepassxc.org/download/")
+    : err === t(BW_LOGIN) ? <><p>{t("Bitwarden must be told who you are once on this computer. Copy the line, paste it in a terminal, press Enter and answer the questions. Then search again.")}</p><p><code className="finger">bw login</code> <CopyButton text="bw login" /></p></> : null;
+  return <div role="alert"><small className="error">{err}</small>{help && <div className="note">{help}</div>}</div>;
+}
+const BW_LOGIN = "Bitwarden is not logged in. Run “bw login” in a terminal first.";
+
 function OPPicker({ onPick }: { onPick: (ref: string, label: string) => void }) {
   const [vaults, setVaults] = useState<OPEntry[] | null>(null), [items, setItems] = useState<OPEntry[] | null>(null), [fields, setFields] = useState<OPField[] | null>(null);
   const [vault, setVault] = useState(""), [item, setItem] = useState(""), [err, setErr] = useState("");
@@ -477,7 +488,7 @@ function OPPicker({ onPick }: { onPick: (ref: string, label: string) => void }) 
     ask(api.opInstalled().then((ok) => { if (!ok) throw new Error("the 1Password CLI (op) is not installed"); return api.opVaults(); }), setVaults);
   };
   useEffect(() => { start(); return () => { latest.current++; }; }, []);
-  if (err) return <small className="error" role="alert">{err} <button type="button" onClick={start}>{t("Try again")}</button></small>;
+  if (err) return <><Trouble err={err} /><button type="button" onClick={start}>{t("Try again")}</button></>;
   if (!vaults) return <small>{t("Loading…")}</small>;
   const opt = (l: OPEntry[]) => [...l].sort((a, b) => a.label.localeCompare(b.label)).map((x) => <option key={x.id} value={x.id}>{x.label}</option>);
   return <>
@@ -520,7 +531,7 @@ function ManagerPicker({ scheme, onPick }: { scheme: "bw" | "keepassxc"; onPick:
     {items && (items.length ? <select aria-label={t("Item")} value={item?.id ?? ""} onChange={(e) => { const x = items.find((y) => y.id === e.target.value) ?? null; setItem(x); setFields(null); if (x) void ask(api.secretFields(scheme, place, x.id), setFields); }}><option value="">{t("Item")}… ({items.length === 200 ? "200+" : items.length})</option>{items.map((x) => <option key={x.id} value={x.id}>{x.label}{x.info && ` (${x.info})`}</option>)}</select> : <small>{t("Nothing found")}</small>)}
     {item && fields && <select aria-label={t("Field")} value="" onChange={(e) => { const f = fields[Number(e.target.value)]; onPick(f.ref, `${item.label} › ${t(f.label)}`); }}><option value="">{t("Field")}…</option>{fields.map((f, i) => <option key={f.ref} value={i}>{t(f.label)}</option>)}</select>}
     {busy && <small role="status">{t("Loading…")}</small>}
-    {err && <small className="error" role="alert">{err}</small>}
+    {err && <Trouble err={err} />}
   </div>;
 }
 
@@ -530,28 +541,37 @@ const managers: Record<string, { name: string; form: string }> = {
   keepassxc: { name: "KeePassXC", form: "keepassxc:///file.kdbx?entry=/Group/Entry&field=Password" },
   vault: { name: "HashiCorp Vault", form: "vault://server:8200/mount/path#field" },
 };
+const modeOf = (ref: string) => (managerOf(ref) ? ref.split("://")[0] : ref.startsWith("keychain://") ? "kc" : "");
 const managerOf = (ref: string) => managers[ref.split("://")[0]]?.name;
 
 /** Edits a reference. A typed secret goes straight to the keychain and is never kept here. */
 export function RefField({ label, quiet, value, onChange, keychain, none, stored }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string; /** Told what was put in the keychain. */ stored?: (ref: string) => void }) {
-  const [mode, setMode] = useState(managerOf(value) ? value.split("://")[0] : value.startsWith("keychain://") ? "kc" : "");
+  const [mode, setMode] = useState(modeOf(value));
+  // What was chosen in each place, so that looking at another one loses nothing.
+  const was = useRef<Record<string, string>>({ [modeOf(value)]: value });
+  const back = was.current[mode];
+  const change = (v: string) => { if (v) was.current[mode] = v; onChange(v); };
+  const turn = (to: string) => { const v = was.current[to] ?? ""; setMode(to); onChange(v); setPick(!v && to in managers && to !== "vault"); setShown(""); setErr(""); };
   const [pick, setPick] = useState(false), [secret, setSecret] = useState(""), [shown, setShown] = useState(""), [err, setErr] = useState("");
-  const store = () => api.storeInKeychain(secret).then((ref) => { stored?.(ref); setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));
+  const store = () => api.storeInKeychain(secret).then((ref) => { stored?.(ref); setSecret(""); setErr(""); change(ref); }, (e) => setErr(message(e)));
   return (
     <div className="field"><span>{!quiet && label}</span><div>
-      <select aria-label={label} value={mode} onChange={(e) => { setMode(e.target.value); onChange(""); setPick(!!e.target.value && e.target.value !== "kc" && e.target.value !== "vault"); setShown(""); }}>
+      <select aria-label={label} value={mode} onChange={(e) => turn(e.target.value)}>
         <option value="">{none}</option>{Object.entries(managers).map(([k, m]) => <option key={k} value={k}>{t("From {name}", { name: m.name })}</option>)}{keychain && <option value="kc">{t("In the system keychain")}</option>}
       </select>
       {managers[mode] && <>
-        {mode === "vault" ? <small>{t("Write where it is. GeekTerm uses the login of the “vault” program.")}</small> : pick && !value ? (mode === "op" ? <OPPicker onPick={(r, l) => { onChange(r); setShown(l); setPick(false); }} /> : <ManagerPicker key={mode} scheme={mode as "bw" | "keepassxc"} onPick={(r, l) => { onChange(r); setShown(l); setPick(false); }} />) : <button type="button" onClick={() => { onChange(""); setPick(true); }}>{t("Change")}</button>}
+        {mode === "vault" ? <small>{t("Write where it is. GeekTerm uses the login of the “vault” program.")}</small> : pick && !value ? (mode === "op" ? <OPPicker onPick={(r, l) => { change(r); setShown(l); setPick(false); }} /> : <ManagerPicker key={mode} scheme={mode as "bw" | "keepassxc"} onPick={(r, l) => { change(r); setShown(l); setPick(false); }} />) : <button type="button" onClick={() => { onChange(""); setPick(true); }}>{t("Change")}</button>}
         {shown && <small>{shown}</small>}
-        <input className="mono" aria-label={`${label}: ${mode}://`} placeholder={managers[mode].form} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
+        {!value && back && <button type="button" onClick={() => { onChange(back); setPick(false); }}>{t("Keep the one that was chosen")}</button>}
+        <input className="mono" aria-label={`${label}: ${mode}://`} placeholder={managers[mode].form} value={value} onChange={(e) => change(e.target.value)} spellCheck={false}
+          // Saved without one, the profile would ask for it, and nothing would tell why.
+          ref={(el) => el?.setCustomValidity(value ? "" : t("Choose an entry first, or choose “{none}”.", { none }))} />
       </>}
       {mode === "kc" && (value ? <small>{t("Saved in the keychain")} <button type="button" onClick={() => onChange("")}>{t("Change")}</button></small>
         : <div className="split wideleft"><input type="password" aria-label={label} autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)}
           // The profile cannot be saved while this shows, or the password typed here would be lost.
           ref={(el) => el?.setCustomValidity(t("Choose “Save in keychain” first."))}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (secret) void store(); } }} /><button type="button" disabled={!secret} onClick={store}>{t("Save in keychain")}</button></div>)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (secret) void store(); } }} /><button type="button" disabled={!secret} onClick={store}>{t("Save in keychain")}</button>{back && <button type="button" onClick={() => { setSecret(""); onChange(back); }}>{t("Keep the one that was saved")}</button>}</div>)}
       {err && <small className="error" role="alert">{err}</small>}
     </div></div>
   );
@@ -581,14 +601,27 @@ export function ProfileDialog({ initial, done, onClose }: { initial?: Profile; d
   );
 }
 
+/** Says what must be changed before a profile can be deleted. */
+export function UsedDialog({ name, uses, onClose }: { name: string; uses: Uses; onClose: () => void }) {
+  const kind = { session: t("Session"), folder: t("Folder"), proxy: t("Proxy"), source: t("Server with equipment") };
+  return <Modal key="used" describe title={t("“{name}” is in use", { name })} onClose={onClose}>
+    <p>{t("It can only be deleted when nothing uses it. Choose another profile here first:")}</p>
+    <ul>{uses.items.map((x, i) => <li key={i}>{kind[x.kind]}: <b>{x.name}</b></li>)}{uses.count > uses.items.length && <li>{t("and {n} more", { n: uses.count - uses.items.length })}</li>}</ul>
+  </Modal>;
+}
+
 export function CredentialsDialog({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<Profile[]>([]), [p, setP] = useState<Profile | null>(null), [drop, setDrop] = useState<Profile | null>(null), [err, setErr] = useState("");
+  const [uses, setUses] = useState<Uses | null>(null);
   const load = () => api.profiles().then(setList, (e) => setErr(message(e)));
   useEffect(() => { void load(); }, []);
+  // Looked up first, so that nobody is asked about something that cannot be done.
+  const remove = (x: Profile) => { setErr(""); api.profileUses(x.id).then((u) => { setUses(u); setDrop(x); }, (e) => setErr(message(e))); };
   if (p) return <ProfileDialog key="edit" initial={p} onClose={() => { setErr(""); setP(null); }} done={() => { setP(null); void load(); }} />;
+  if (drop && uses?.count) return <UsedDialog name={drop.name} uses={uses} onClose={() => setDrop(null)} />;
   if (drop) return (
     <Modal key="drop" title={t("Delete the profile “{name}”?", { name: drop.name })} submit={t("Delete")} danger describe onClose={() => setDrop(null)} onSubmit={async () => { await api.deleteProfile(drop.id); setDrop(null); await load(); }}>
-      <p>{t("Sessions that use it will ask for a login instead. This cannot be undone.")}</p>
+      <p>{t("Nothing uses it. This cannot be undone.")}</p>
     </Modal>
   );
   return (
@@ -596,7 +629,7 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
       {err && <p className="error" role="alert">{err}</p>}
       {!list.length && <p className="note">{t("No profiles yet")}. {t("A profile can be used by any number of sessions.")}</p>}
       <ul className="list">{list.map((x) => <li key={x.id}><span><b>{x.name}</b><small>{x.username || (managerOf(x.usernameRef) ?? t("ask when connecting"))}</small></span>
-        <button type="button" aria-label={`${t("Edit…")}: ${x.name}`} onClick={() => { setErr(""); setP(x); }}>{t("Edit…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => { setErr(""); setDrop(x); }}>{t("Delete")}</button></li>)}</ul>
+        <button type="button" aria-label={`${t("Edit…")}: ${x.name}`} onClick={() => { setErr(""); setP(x); }}>{t("Edit…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => remove(x)}>{t("Delete")}</button></li>)}</ul>
       <button type="button" onClick={() => { setErr(""); setP(blank); }}>{t("New profile")}</button>
     </Modal>
   );

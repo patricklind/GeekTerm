@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -261,6 +264,28 @@ func (s *SystemService) RemoveLock(ctx context.Context, now string) error {
 	_ = s.c.DB.Audit(ctx, "lock.removed", "")
 	changed(lockKey)
 	return nil
+}
+
+// ForgetLockLine is what to type to start GeekTerm without the lock. It is only
+// shown: whoever is at a locked window must do it outside of it.
+func (s *SystemService) ForgetLockLine() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return forgetLine(runtime.GOOS, exe), nil
+}
+
+func forgetLine(system, exe string) string {
+	if system == "windows" {
+		return `"` + exe + `" --forget-lock`
+	}
+	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	// Started like this it belongs to no terminal, and stays when that is closed.
+	if app, _, ok := strings.Cut(exe, ".app/Contents/MacOS/"); ok && system == "darwin" {
+		return "open -a " + quoted(app+".app") + " --args --forget-lock"
+	}
+	return quoted(exe) + " --forget-lock"
 }
 
 func (s *SystemService) mayChangeLock(now string) (*savedLock, error) {

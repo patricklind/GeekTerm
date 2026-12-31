@@ -260,12 +260,39 @@ func (s *Store) Discard(ctx context.Context, refs ...string) {
 	s.erase(ctx, unused)
 }
 
+// Use is something that points at a profile.
+type Use struct {
+	Kind string `json:"kind"` // session, folder, proxy or source
+	Name string `json:"name"`
+}
+
+// Uses gives the first sessions and folders that point at the profile, and how
+// many there are.
+func (s *Store) Uses(ctx context.Context, id string, most int) (list []Use, n int, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT 'session', CASE name WHEN '' THEN host ELSE name END AS shown FROM sessions WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId'))
+			OR EXISTS (SELECT 1 FROM json_each(settings,'$.loginSteps') WHERE json_extract(value,'$.credentialId')=?1)
+		UNION ALL SELECT 'folder', name FROM folders WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId'))
+		ORDER BY 1, 2 COLLATE NOCASE`, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u Use
+		if err := rows.Scan(&u.Kind, &u.Name); err != nil {
+			return nil, 0, err
+		}
+		if n++; len(list) < most {
+			list = append(list, u)
+		}
+	}
+	return list, n, rows.Err()
+}
+
 // Delete refuses while a session or folder still points at the profile.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId'))
-			OR EXISTS (SELECT 1 FROM json_each(settings,'$.loginSteps') WHERE json_extract(value,'$.credentialId')=?1))
-		+ (SELECT COUNT(*) FROM folders WHERE ?1 IN (json_extract(settings,'$.credentialId'), json_extract(settings,'$.proxyCredentialId')))`, id).Scan(&n); err != nil {
+	_, n, err := s.Uses(ctx, id, 0)
+	if err != nil {
 		return err
 	}
 	if n > 0 {
