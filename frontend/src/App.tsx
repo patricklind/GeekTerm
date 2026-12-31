@@ -14,7 +14,7 @@ import { endText, SchedulesDialog } from "./schedules";
 import { LockDialog } from "./lock";
 import { setOwn, themeOf } from "./schemes";
 import { isShut, useShut } from "./shut";
-import { type Offer, CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
+import { type Offer, CommandBar, CommandsDialog, FillDialog, HighlightDialog, MAX_RULES, type Scope } from "./commands";
 import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { DataDialog, SyncDialog } from "./data";
 import { Welcome } from "./welcome";
@@ -79,6 +79,8 @@ const ownSettings = async (id: string): Promise<[Settings, Effective]> => { cons
 export function App({ initial, fresh }: { initial: Preferences; /** Somebody who is new. */ fresh?: boolean }) {
   const [saved, setPrefs] = useState(initial), [preview, setPreview] = useState<Partial<Preferences> | null>(null);
   const prefs = useMemo(() => ({ ...saved, ...preview }), [saved, preview]);
+  const prefsNow = useRef(saved), going = useRef<Record<string, unknown>>({}); // the terminals that have given their connection to a file
+  prefsNow.current = saved;
   const [osDark, setOsDark] = useState(systemDark.matches);
   const [tree, setTree] = useState<Tree>({ folders: [], rootCount: 0, favorites: [], recent: [] });
   const [version, setVersion] = useState(0);
@@ -240,13 +242,19 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
           body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text.slice(0, 20_000))}</pre>{text.length > 20_000 && <p className="note">{t("Only the first part is shown here.")}</p>}</> });
       }),
+      moving: () => !!going.current[live.current.panes[id]?.run ?? ""],
+      unpasted: (why) => say(why === "offline" ? t("Nothing was pasted, because the terminal is not connected.") : t("Nothing was pasted, because a file is on its way in the terminal."), true),
       link: (raw) => {
         // The parsed form shows look-alike letters in the host name as xn--.
         let url: string;
         try { url = new URL(raw).href; } catch { return; }
         setConfirm({ title: t("Open link?"), submit: t("Open"), body: <p className="mono finger">{showHidden(url)}</p>, run: () => api.openURL(url) });
       },
-      log: (log) => patch({ log }),
+      log: (log, told) => {
+        const was = live.current.panes[id]?.log;
+        patch({ log });
+        if (told && log === "off" && was && was !== "off") say(t("The log of {name} was stopped", { name: title }), false, { label: t("Show log folder"), run: () => { api.showFolder("logs").catch(fail); } });
+      },
       files: (files) => patch({ files }),
       term: (run) => patch({ run, offer: "" }),
       moved: () => { const here = live.current.panes[id]; drop(id); if (here && !ticket) hear(t("{name} is in the other window", { name: title })); },
@@ -614,35 +622,40 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     for (const id of ids) { const p = live.current.panes[id]; if (a === "connect") p?.term.connect(); else p?.term.disconnect(); }
   };
 
-  /** Returns whether the command may be kept in the history. */
-  const sendCommand = (raw: string, enter: boolean, ask: boolean, scope: Scope, values?: Record<string, string>): boolean => {
+  /** sent is told when it is on its way, and whether it may be kept in the history. */
+  const sendCommand = (raw: string, enter: boolean, ask: boolean, scope: Scope, values?: Record<string, string>, sent?: (keep: boolean) => void) => {
     const l = live.current, { tab, pane } = active();
     const text = (p: Pane) => cleanPaste(values ? fill(raw, { ...values, session: p.title, host: p.detail }) : raw);
-    if (!tab || !pane) return false;
-    const many = scope !== "pane", up = targets(l.tabs, l.panes, tab, scope);
-    if (!up.length) { say(t("No connected terminals"), true); return false; }
+    if (!tab || !pane) return;
+    const many = scope !== "pane", all = targets(l.tabs, l.panes, tab, scope), up = all.filter((p) => !going.current[p.run]);
+    if (!all.length) return say(t("No connected terminals"), true);
+    const left = (of: Pane[]) => (of.length ? t("Not sent to {names}: a file is on its way there.", { names: of.map((p) => p.title).join(", ") }) : "");
+    if (!up.length) return say(left(all), true);
     // What is typed now may be the password itself, so nobody gets it.
     const asked = () => {
       const p = up.filter((x) => x.term.secretPrompt);
       if (p.length) say(t("Nothing was sent, because a password is asked for in: {names}", { names: p.map((x) => x.title).join(", ") }), true);
       return p.length > 0;
     };
-    if (many && asked()) return false;
+    if (many && asked()) return;
     const secret = pane.term.secretPrompt;
     const run = () => {
       if (many && asked()) return; // it may have appeared during the question
-      void Promise.all(up.map(async (p) => ((await p.term.command(text(p), enter)) ? "" : p.title))).then((all) => {
-        const bad = all.filter(Boolean);
+      const to = up.filter((p) => !going.current[p.run]), not = left(all.filter((p) => !to.includes(p))); // so may a file
+      if (!to.length) return say(not, true);
+      sent?.(!secret && !pane.term.secretPrompt);
+      if (not) say(not, true);
+      void Promise.all(to.map(async (p) => ((await p.term.command(text(p), enter)) ? "" : p.title))).then((done) => {
+        const bad = done.filter(Boolean);
         if (bad.length) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: bad.join(", ") }), true);
-        else if (many) say(up.length === 1 ? t("Sent to {name}", { name: up[0].title }) : t("Sent to {n} terminals", { n: up.length }));
+        else if (many) say(to.length === 1 ? t("Sent to {name}", { name: to[0].title }) : t("Sent to {n} terminals", { n: to.length }));
       });
     };
     const risky = up.some((p) => isRisky(text(p)));
     const kinds = new Set(up.map(text)), shown = kinds.size === 1 ? text(up[0]) : up.map((p) => `${p.title}:\n${text(p)}`).join("\n\n");
     if (!many && !ask && !risky) run();
     else setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: risky, run,
-      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{shown && <pre>{showHidden(shown)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p></> });
-    return !secret;
+      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{shown && <pre>{showHidden(shown)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p>{up.length < all.length && <p className="note">{left(all.filter((p) => !up.includes(p)))}</p>}</> });
   };
   const sendSaved = (c: Command, scope: Scope) => { if (variables(c.text).length) setDialog({ k: "fill", v: c, scope }); else sendCommand(c.text, c.enter, c.confirm, scope, {}); };
   /** Started with a key, so there may be no panel to show how it goes. */
@@ -729,7 +742,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       }
     }
     if (!p || (l.files && pane === p) || (x.state !== "done" && x.state !== "failed")) return;
-    say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed", { label: t("Show files"), run: () => { show(p.id); setDock("files"); } });
+    say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed", x.state === "done" && !x.up ? { label: t("Show in folder"), run: () => { api.showTransfer(x.id).catch(fail); } } : { label: t("Show files"), run: () => { show(p.id); setDock("files"); } });
   }), [say, away]);
 
   // Files through the terminal itself.
@@ -737,11 +750,12 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const p = Object.values(live.current.panes).find((y) => y.run === x.term), all = x.saved ?? [], got = all.slice(0, 5).map(showHidden).join(", ") + (all.length > 5 ? ` … (${all.length})` : "");
     if (!p) return;
     if (x.state === "done" || x.state === "failed") away(`${p.id} ${x.name} ${x.state}`);
-    const kept = !x.up && got ? t("Saved in {folder}: {names}", { folder: x.folder, names: got }) : "";
-    if (x.state === "done" && x.error) return say(`${p.title}: ${showHidden(x.name)}: ${terr(x.error)}`);
-    if (x.state === "done") return say(x.up ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : kept || t("No files came"));
-    say(`${p.title}: ${x.state === "stopped" ? t("The transfer was stopped") : terr(x.error)}${kept ? `. ${kept}` : ""}`, x.state === "failed");
+    const kept = !x.up && got ? t("Saved in {folder}: {names}", { folder: x.folder, names: got }) : "", where = kept ? { label: t("Show in folder"), run: () => { api.showMove(x.id).catch(fail); } } : undefined;
+    if (x.state === "done" && x.error) return say(`${p.title}: ${showHidden(x.name)}: ${terr(x.error)}`, false, where);
+    if (x.state === "done") return say(x.up ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : kept || t("No files came"), false, where);
+    say(`${p.title}: ${x.state === "stopped" ? t("The transfer was stopped") : terr(x.error)}${kept ? `. ${kept}` : ""}`, x.state === "failed", where);
   }, [say, away]));
+  going.current = moves;
   const patchPane = (id: string, x: Partial<Pane>) => setPanes((all) => (all[id] ? { ...all, [id]: { ...all[id], ...x } } : all));
   const answerOffer = (p: Pane, yes: boolean) => {
     if (!yes) { patchPane(p.id, { offer: "" }); p.term.focus(); return void api.refuseMove(p.run).catch(fail); }
@@ -957,14 +971,20 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const colours = ["yellow", "cyan", "magenta", "green", "blue", "red"] as const, pattern = literal(p.term.xterm.getSelection().trim());
     setMarked((all) => (all.some((x) => x.pattern === pattern) ? all : [...all.slice(-20), { pattern, color: colours[all.length % 6], case: false }]));
     p.term.xterm.clearSelection();
+    say(t("Highlighted until the window is closed"), false, { label: t("Keep always"), run: () => {
+      const { highlight, highlights } = prefsNow.current;
+      if (highlights.length >= MAX_RULES) return say(t("There can be at most {n} rules. Delete one first.", { n: MAX_RULES }), true);
+      const rule = { pattern, color: colours[marked.length % 6], case: false };
+      void api.changePreferences({ highlights: highlights.some((x) => x.pattern === pattern) ? highlights : [...highlights, rule] }).then(() => (highlight ? say(t("The rule was saved under Highlighting")) : say(t("The rule was saved, but highlighting is turned off"), false, { label: t("Highlighting"), run: () => run("highlight") })), fail);
+    } });
   };
   const paneMenu = (e: React.MouseEvent, p: Pane) => {
     e.preventDefault();
     if (p.term.preferences.rightClick === "paste" && !e.shiftKey) { if (!p.term.mouse) p.term.pasteClipboard().catch(fail); return; }
     const key = keyIn(p);
     setMenu({ x: e.clientX, y: e.clientY, items: [
-      { label: t("Copy"), key: key("copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), key: key("copy-coloured"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), key: key("paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Find"), key: key("find"), run: () => { p.term.focus(); run("find"); } }, { label: t("Clear"), key: key("clear"), run: () => p.term.xterm.clear() },
-      { label: t("Highlight the selected text"), key: key("mark"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), key: key("unmark"), run: () => setMarked([]) }] : []), { label: t("Send Break"), key: key("break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, null,
+      { label: t("Copy"), key: key("copy"), off: !p.term.xterm.hasSelection(), run: () => p.term.copy() }, { label: t("Copy with colours"), key: key("copy-coloured"), off: !p.term.xterm.hasSelection(), run: () => p.term.copyColoured() }, { label: t("Paste"), key: key("paste"), run: () => p.term.pasteClipboard().catch(fail) }, { label: t("Find"), key: key("find"), run: () => { p.term.focus(); run("find"); } },
+      { label: t("Highlight the selected text"), key: key("mark"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), key: key("unmark"), run: () => setMarked([]) }] : []), { label: t("Send Break"), key: key("break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, { label: t("Clear screen and history"), key: key("clear"), run: () => p.term.xterm.clear() }, null,
       { label: p.log === "off" ? t("Start log") : t("Stop log"), key: key("log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
       ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), key: key("log-pause"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
       { label: t("File through the terminal…"), key: key("modem"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
@@ -1069,7 +1089,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
             {!tabs.length && <Start fresh={dialog?.k === "layouts"} tree={tree} run={run} open={openItems} layout={(x) => openLayout(x, true)} />}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
-          {prefs.commandBar && <CommandBar commands={offered} count={receivers} send={sendCommand} saved={sendSaved} edit={() => run("commands")} onClose={() => run("command-bar")} />}
+          {prefs.commandBar && <CommandBar commands={offered} count={receivers} send={(text, ask, scope, sent) => sendCommand(text, true, ask, scope, undefined, sent)} saved={sendSaved} edit={() => run("commands")} back={focusTerm} onClose={() => run("command-bar")} />}
         </section>
         {dock && <><Splitter className={`grip${dockLeft ? " left" : ""}`} label={t("Width of the panel")} across flip={!dockLeft} value={dockWidth} min={260} max={800} step={20} unit={t("pixels")} onPointerDown={resizeDock} set={setDockWidth} /><div className={`dock${dockLeft ? " left" : ""}`} style={{ width: dockWidth }} onPointerDown={(e) => { const h = (e.target as Element).closest(".dock > * > header"); if (h) carry(e, { k: "dock" }, h.querySelector("strong")?.textContent ?? ""); }}>
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />

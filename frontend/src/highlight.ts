@@ -2,6 +2,7 @@
 // cost does not grow with the amount of output or scrollback.
 import type { IDisposable, IMarker, ITheme, Terminal } from "@xterm/xterm";
 import type { Colour, Highlight } from "./api";
+import { literal } from "./logic";
 import type { Span } from "./match";
 
 // A regular expression can take for ever on an unlucky line and cannot be
@@ -13,6 +14,12 @@ let kinds: Record<string, Highlight[]> = {}; // more, for each kind of equipment
 let next = 0;
 let slow = () => {};
 const waiting = new Map<number, { done: (s: Span[][] | null) => void; timer: number }>();
+
+/** The text that a pattern stands for, when it finds just that text; otherwise null. */
+export function textOf(pattern: string): string | null {
+  const s = pattern.replace(/\\([.*+?^${}()|[\]\\/])/g, "$1");
+  return literal(s) === pattern ? s : null;
+}
 
 export const onSlowRule = (f: () => void) => { slow = f; };
 export function setRules(list: Highlight[], more: Record<string, Highlight[]>) {

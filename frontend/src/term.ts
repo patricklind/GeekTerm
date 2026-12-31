@@ -31,9 +31,14 @@ export interface Hooks {
   withdrawn(id: number): void;
   /** Resolves true when the user agrees to paste. */
   confirmPaste(text: string, required: boolean): Promise<boolean>;
+  /** A file has the connection now, so nothing else gets through. */
+  moving(): boolean;
+  /** Nothing was pasted, and why. */
+  unpasted(why: "offline" | "moving"): void;
   link(url: string): void;
   focus(): void;
-  log(s: LogState): void;
+  /** told: the program says so, and not a connection that ended or went to another window. */
+  log(s: LogState, told?: boolean): void;
   /** Whether the key was used for something else than typing. */
   key(e: KeyboardEvent): boolean;
   /** Whether it is about to connect again by itself, and when that is known, when. */
@@ -329,7 +334,7 @@ export class Term {
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
       else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "", columns: m.columns ?? 0 });
-      else if (m.type === "log") this.hooks.log((this.told.log = m.state));
+      else if (m.type === "log") this.hooks.log((this.told.log = m.state), true);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
@@ -617,12 +622,19 @@ export class Term {
 
   async paste(raw: string) {
     const text = cleanPaste(raw);
-    if (!text) return;
-    if (runsOnPaste(text) && !(await this.hooks.confirmPaste(text, this.prefs.confirmPaste))) return;
+    if (!text || !this.reached()) return;
+    // It can be gone when the question has been answered.
+    if (runsOnPaste(text) && (!(await this.hooks.confirmPaste(text, this.prefs.confirmPaste)) || !this.reached())) return;
     // The core may slow a paste down, so it must know that it is one.
     this.pasting = true;
     try { this.xterm.paste(text); } finally { this.pasting = false; }
     this.focus();
+  }
+  /** Whether a paste gets to the other end; it is told when not. */
+  private reached(): boolean {
+    const why = this.state !== "connected" ? "offline" : this.hooks.moving() ? "moving" : "";
+    if (why) this.hooks.unpasted(why);
+    return !why;
   }
   async pasteClipboard() { await this.paste(await Clipboard.Text()); }
   /** With colours, for programs that can show them. Must be called from a click. */
