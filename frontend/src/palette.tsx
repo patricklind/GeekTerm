@@ -4,13 +4,14 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, message, type Folder, type Item } from "./api";
 import type { Offer } from "./commands";
 import { ACTIONS } from "./desk";
+import { offFor } from "./features";
 import { t } from "./i18n";
 import { folderPaths, matches } from "./logic";
 import { NEEDS_TERMINAL, shortcut } from "./shortcuts";
 import { Modal } from "./ui";
 
 const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["configs", "Configurations"], ["modem", "File through the terminal"], ["tftp", "TFTP server"], ["startup", "Sessions that open at start"], ["key-map", "Keys"], ["new-folder", "New folder"], ["templates", "Templates"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["inventory", "Equipment from servers and labs"], ["proxies", "Proxies"], ["schedules", "Scheduled reading"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["import-putty", "Import from PuTTY…"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
-  ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["schemes", "Your own colours"], ["lock-setup", "Password for the lock"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"]];
+  ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["functions", "Functions to turn on and off"], ["schemes", "Your own colours"], ["lock-setup", "Password for the lock"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"]];
 interface Entry { id: string; kind: string; name: string; detail: string; key?: string; run: () => void }
 const FIRST = 8, MOST = 20; // terminals and sessions before anything is typed; and of each kind
 
@@ -31,7 +32,7 @@ export function Palette({ idle, recent, folders, commands, panes, menu, command,
   const all: Entry[] = [
     ...panes.filter((p) => matches(q.trim(), `${p.title} ${p.detail}`)).slice(0, q.trim() ? MOST : FIRST).map((p) => ({ id: `t${p.id}`, kind: t("Open terminal"), name: p.title, detail: p.detail, run: () => show(p.id) })),
     ...commands.map((c, i) => ({ id: `c${i}`, kind: c.gear ? t("Command") : t("Saved command"), name: c.name, detail: c.gear ? c.folder : `${c.folder ? `${c.folder} · ` : ""}${c.text.split("\n")[0]}`, run: () => command(c) })),
-    ...[...ACTIONS, ...MORE].filter(([a]) => !seen.has(a) && seen.add(a) && !(idle && NEEDS_TERMINAL.has(a))).map(([a, n]) => ({ id: `m${a}`, kind: t("Menu"), name: t(n), detail: "", key: shortcut(a), run: () => menu(a) })),
+    ...[...ACTIONS, ...MORE].filter(([a]) => !seen.has(a) && seen.add(a) && !offFor(a) && !(idle && NEEDS_TERMINAL.has(a))).map(([a, n]) => ({ id: `m${a}`, kind: t("Menu"), name: t(n), detail: "", key: shortcut(a), run: () => menu(a) })),
   ].filter((x) => matches(q.trim(), `${x.name} ${x.detail}`));
   // Those from an earlier search are gone as soon as the text is another, or
   // Enter could open something that is no longer asked for.

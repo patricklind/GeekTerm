@@ -50,11 +50,19 @@ type ModemEvent struct {
 }
 
 func NewModemService(c *Core, f *FileService) *ModemService {
-	return &ModemService{c: c, f: f, runs: map[string]context.CancelCauseFunc{}, emit: func(e ModemEvent) {
+	s := &ModemService{c: c, f: f, runs: map[string]context.CancelCauseFunc{}, emit: func(e ModemEvent) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("modem", e)
 		}
 	}}
+	c.part("modem", s.busy, nil)
+	return s
+}
+
+func (s *ModemService) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.runs) > 0
 }
 
 var errModemStopped = errors.New("stopped")
@@ -73,6 +81,9 @@ func knownProtocol(p string, up bool) error {
 
 // usable tells early what would be in the way, before anything is chosen.
 func (s *ModemService) usable(term string) error {
+	if err := s.c.on("modem"); err != nil {
+		return err
+	}
 	tap, err := s.c.Engine.Attach(context.Background(), term)
 	if err != nil {
 		return err
@@ -204,8 +215,16 @@ func (s *ModemService) start(ev ModemEvent, work func(*terminal.Raw, modem.Tell)
 	}
 	ev.ID, ev.State, ev.Size, ev.Saved = rand.Text(), "running", -1, []string{}
 	s.mu.Lock()
-	s.runs[ev.ID] = cancel
+	err = s.c.on("modem") // the file may have been chosen before it was turned off
+	if err == nil {
+		s.runs[ev.ID] = cancel
+	}
 	s.mu.Unlock()
+	if err != nil {
+		tap.Close()
+		cancel(nil)
+		return err
+	}
 	if a := s.c.Engine.Audit; a != nil {
 		how := "received"
 		if ev.Up {
@@ -291,6 +310,9 @@ const maxText = 4 << 20
 // Text asks for a text file. The interface shows it and pastes it, at the
 // speed of the session. The name is empty when cancelled.
 func (s *ModemService) Text(ctx context.Context) (*TextFile, error) {
+	if err := s.c.on("modem"); err != nil {
+		return nil, err
+	}
 	p, err := dialogFor(ctx, application.Get().Dialog.OpenFile().CanChooseFiles(true).ShowHiddenFiles(true).SetDirectory(s.f.start(&s.f.from, ""))).PromptForSingleSelection()
 	if err != nil || p == "" {
 		return &TextFile{}, err

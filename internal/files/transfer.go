@@ -192,6 +192,13 @@ func (m *Manager) Cancel(id string) {
 	}
 }
 
+// Busy tells whether a transfer is running or waiting.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.jobs, func(j *job) bool { return !ended(j.t.State) })
+}
+
 func ended(s string) bool { return s != "waiting" && s != "running" }
 
 // Clear forgets the finished jobs of a terminal, and removes the local files
@@ -357,6 +364,9 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 	<-before
 	defer close(after)
 	err := ctx.Err()
+	if err == nil && m.Allowed != nil {
+		err = m.Allowed()
+	}
 	if err == nil {
 		var sweep *sync.RWMutex
 		if j.t.Up && j.place != "" {

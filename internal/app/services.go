@@ -62,6 +62,7 @@ type Core struct {
 	Sync     *syncer
 	Dir      string
 	prefs    atomic.Pointer[Preferences] // as they were last read or saved
+	parts    running
 }
 
 // DataDir is the per-user application data directory. The data may be in another
@@ -123,7 +124,7 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 		c.use(&p)
 	}
 	st.Defaults = func() sessions.Settings { return c.prefs.Load().sessionDefaults() }
-	c.Files = &files.Manager{Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
+	c.Files = &files.Manager{Allowed: func() error { return c.on("files") }, Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("transfer", t)
 		}
@@ -551,6 +552,8 @@ type Preferences struct {
 	LogDir      string            `json:"logDir"`      // "" is in the data folder
 	Shell       string            `json:"shell"`       // for local terminals; "" is the standard one
 	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
+
+	Off []string `json:"off"` // functions that are not used; see features.go
 }
 
 // sessionDefaults combines global terminal preferences with the shared
@@ -569,7 +572,7 @@ func (p Preferences) sessionDefaults() sessions.Settings {
 
 func defaults() Preferences {
 	return Preferences{Theme: "system", Language: "system", FontFamily: "", FontSize: 13, Scrollback: 10_000, CopySelect: true, Reconnect: true, Restore: "tabs", Updates: "ask", RightClick: "menu",
-		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15,
+		UISize: 100, LineHeight: 1, CursorStyle: "block", CursorBlink: true, BoldBright: true, Contrast: 3, Bell: "mark", Notices: true, ScrollSpeed: 1, FastScroll: 5, TypeScrolls: true, Retries: 30, Separators: " ()[]{}',\"`", ConfirmPaste: true, ConfirmClose: true, LockMinutes: 15, Off: []string{},
 		Highlights: []Highlight{
 			{Pattern: `\b(administratively down|errors?|fail(ed|ure|s)?|down|denied|critical|err-disabled|notconnect|invalid|unreachable|timed out)\b`, Color: "red"},
 			{Pattern: `\b(warnings?|disabled|deprecated|flapping)\b`, Color: "yellow"},
@@ -635,6 +638,9 @@ func (p Preferences) validate() error {
 	if err := p.Defaults.Check(); err != nil {
 		return err
 	}
+	if err := checkOff(p.Off); err != nil {
+		return err
+	}
 	return validHighlights(p.Highlights)
 }
 
@@ -670,9 +676,15 @@ func (p Preferences) with(m map[string]json.RawMessage) (Preferences, error) {
 	if _, ok := m["defaults"]; ok {
 		p.Defaults = sessions.Settings{}
 	}
+	if _, ok := m["off"]; ok {
+		p.Off = nil
+	}
 	b, err := json.Marshal(m)
 	if err == nil {
 		err = json.Unmarshal(b, &p)
+	}
+	if p.Off == nil {
+		p.Off = []string{}
 	}
 	if err == nil {
 		err = p.validate()
@@ -683,34 +695,49 @@ func (p Preferences) with(m map[string]json.RawMessage) (Preferences, error) {
 // ChangePreferences saves only what the user changed, so that a window does
 // not undo what was chosen in another.
 func (s *SystemService) ChangePreferences(ctx context.Context, m map[string]json.RawMessage) error {
+	return s.change(ctx, func(p Preferences) (Preferences, error) { return p.with(m) })
+}
+
+func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) error {
+	return s.change(ctx, func(Preferences) (Preferences, error) { return p, p.validate() })
+}
+
+func (s *SystemService) change(ctx context.Context, to func(Preferences) (Preferences, error)) error {
+	gone, err := s.keep(ctx, to)
+	for _, name := range gone { // now that the lists are unlocked
+		s.c.stop(name)
+	}
+	return err
+}
+
+// keep saves them, and returns the functions that were turned off.
+func (s *SystemService) keep(ctx context.Context, to func(Preferences) (Preferences, error)) ([]string, error) {
 	s.c.desk.Lock()
 	defer s.c.desk.Unlock()
 	p, err := s.Preferences(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if p, err = p.with(m); err != nil {
-		return err
+	if p, err = to(p); err != nil {
+		return nil, err
 	}
-	return s.SavePreferences(ctx, p)
-}
-
-func (s *SystemService) SavePreferences(ctx context.Context, p Preferences) error {
-	if err := p.validate(); err != nil {
-		return err
+	gone, back, err := s.c.turn(ctx, p.Off)
+	if err != nil {
+		return nil, err
 	}
 	b, _ := json.Marshal(p)
 	if err := s.c.DB.SetSetting(ctx, "preferences", string(b)); err != nil {
-		return err
+		back()
+		return nil, err
 	}
 	s.c.use(&p)
 	if p.Restore == "off" { // then nothing is kept either
 		if err := s.c.DB.SetSetting(ctx, "workspace", ""); err != nil {
-			return err
+			return gone, err
 		}
 	}
 	changed("preferences")
-	return nil
+	return gone, nil
 }
 
 // DefaultPreferences is what a new user has.

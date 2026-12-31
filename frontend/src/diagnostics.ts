@@ -19,13 +19,32 @@ const LOG: (Omit<Finding, "evidence"> & { pattern: RegExp })[] = [
   { ...WENT_DOWN, pattern: /%LINEPROTO-(?:[\w-]{1,40}-)?5-UPDOWN\s*:\s*Line protocol on Interface [^,]{1,200}, changed state to down\b/i },
   { ...WENT_DOWN, pattern: /%ETHPORT-5-IF_DOWN_LINK_FAILURE\s*:\s*Interface \S+ is down\b/ },
   { ...WENT_DOWN, pattern: /%%\d\dIFNET\/4\/IF_STATE(?:\([a-z]\))?(?:\[\d+\])?\s*:\s*Interface \S+ has turned into DOWN state\b/ },
+  { severity: "warning", title: "The two ends of a link have different native VLANs", next: "Compare the native VLAN of the trunk at both ends.", pattern: /%CDP-4-NATIVE_VLAN_MISMATCH\s*:\s/ },
+  { severity: "warning", title: "The two ends of a link have different duplex", next: "Set both ends to negotiate by themselves, or both to the same speed and duplex.", pattern: /%CDP-4-DUPLEX_MISMATCH\s*:\s/ },
+  { severity: "warning", title: "A MAC address moves between ports", next: "Look for a loop, or for a device that is connected in two places. Check spanning tree on both ports.", pattern: /%SW_MATM-(?:[\w-]{1,40}-)?4-MACFLAP_NOTIF\s*:\s/ },
+  { severity: "warning", title: "The log says that a routing neighbour went down", next: "Check whether it came up again, and then the link to it, its address and the timers at both ends.", pattern: /%OSPF-(?:[\w-]{1,40}-)?5-ADJCHG\s*:\s.{1,300}\bto DOWN\b|%BGP-(?:[\w-]{1,40}-)?5-ADJCHANGE\s*:\s*neighbor \S{1,80}(?: vpn vrf \S{1,80})? Down\b/ },
   { ...WENT_DOWN, pattern: /\bSNMP_TRAP_LINK_DOWN: ifIndex \d+, ifAdminStatus up\(1\)/ },
 ];
+
+/** Findings of the same kind, the worst first. Many ports can have one fault. */
+export interface FindingGroup { severity: Finding["severity"]; title: string; next: string; evidence: string[] }
+export function groupFindings(findings: Finding[]): FindingGroup[] {
+  const groups = new Map<string, FindingGroup>(), rank = { alarm: 0, warning: 1, info: 2 };
+  for (const { severity, title, next, evidence } of findings) {
+    const key = `${severity}\0${title}\0${next}`, group = groups.get(key) ?? { severity, title, next, evidence: [] };
+    if (evidence) group.evidence.push(evidence);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
+
+/** Text without what colours it and moves the cursor. */
+export const plain = (text: string) => text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "");
 
 /** Local, deterministic checks over terminal text. It never fetches or runs commands. */
 export function diagnose(text: string): Finding[] {
   if (text.length > MAX_DIAGNOSTIC_CHARS) return [{ severity: "warning", title: "Terminal output is too large to analyze", evidence: `${text.length.toLocaleString()} characters`, next: "Paste a smaller section of read-only interface and transceiver output." }];
-  const all = text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const all = plain(text).split("\n").map((line) => line.trim()).filter(Boolean);
   if (!all.length) return [{ severity: "info", title: "No terminal output to analyze", evidence: "", next: "Capture or paste read-only interface and transceiver output." }];
 
   const lines = all.filter((line) => line.length <= MAX_LINE), long = all.find((line) => line.length > MAX_LINE);
@@ -37,9 +56,16 @@ export function diagnose(text: string): Finding[] {
   };
 
   let name = "", columns: { way: string; names: string[] } | null = null;
+  // A line of counters does not say which interface it is about.
+  const of = (line: string) => (name && !line.includes(name) ? `${name}: ${line}` : line);
   for (const line of lines) {
+    if (/^[\w.@()/:~*<[-]{1,80}[#>]/.test(line)) name = ""; // a prompt: the next command has begun
+    // Any heading ends the one before, also one with a state that is not known here.
+    const heading = line.match(/^([\w./:-]*\d[\w./:-]*|lo|mgmt\w*)\s+is\s+[a-z]/i);
+    if (heading) name = heading[1];
     const state = line.match(/^([\w./:-]+)\s+is\s+(administratively down|err-disabled|down|up),\s*line protocol is\s+(up|down)\b/i);
     if (state) {
+      name = state[1];
       const [, , status, protocol] = state;
       if (/administratively down/i.test(status)) add({ severity: "info", title: "Interface is administratively down", evidence: line, next: "Confirm whether this interface is intentionally shut down." });
       else if (/err-disabled/i.test(status)) add({ severity: "alarm", title: "Interface is error-disabled", evidence: line, next: "Check the device log and the cause of the err-disable." });
@@ -51,6 +77,7 @@ export function diagnose(text: string): Finding[] {
     // explicit so unrelated prose containing the word "down" is not flagged.
     const junos = line.match(/^Physical interface:\s*([\w./:-]+),\s*(Enabled|Disabled),\s*Physical link is\s+(Up|Down)\b/i);
     if (junos) {
+      name = junos[1];
       const [, , enabled, link] = junos;
       if (enabled.toLowerCase() === "disabled") add({ severity: "info", title: "Interface is administratively down", evidence: line, next: "Confirm whether this interface is intentionally shut down." });
       else if (link.toLowerCase() === "down") add({ severity: "warning", title: "Interface is down", evidence: line, next: "Check the peer, cable or optic, and the interface configuration." });
@@ -84,7 +111,7 @@ export function diagnose(text: string): Finding[] {
     if (link) name = link[1];
     const total = line.match(/^[RT]X errors (\d+)\s+dropped (\d+)\s+overruns (\d+)\s+(?:frame|carrier) (\d+)\b/);
     const driver = line.match(/^(?:[a-z]{1,20}\.)?[rt]x_\w{0,80}(?:errors?|dropped|drops?|discards?)(?:_\w{1,80})?\s*:\s*(\d+)$/i);
-    if ((total ?? driver)?.slice(1).some((n) => Number(n) > 0)) add({ ...COUNTED, evidence: line });
+    if ((total ?? driver)?.slice(1).some((n) => Number(n) > 0)) add({ ...COUNTED, evidence: of(line) });
     const values = columns && line.split(/\s+/);
     if (columns && values && values.length >= columns.names.length && values.every((v) => /^\d+$/.test(v))) {
       const bad = columns.names.map((n, i) => ({ n, v: values[i] })).filter((c) => /^(?:errors|dropped|missed|overrun|carrier)$/.test(c.n) && Number(c.v) > 0);
@@ -97,12 +124,12 @@ export function diagnose(text: string): Finding[] {
     const counter = /(?<![\d,])(?:(?<!\w)|\d*(?=,))([\d,]+)\s+(input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b/gi;
     for (const match of line.matchAll(counter)) {
       const count = Number(match[1].replaceAll(",", ""));
-      if (count > 0) add({ severity: "warning", title: "Interface has errors or dropped traffic", evidence: line, next: "Compare the counters over time and inspect the link, optic, peer and interface settings." });
+      if (count > 0) add({ severity: "warning", title: "Interface has errors or dropped traffic", evidence: of(line), next: "Compare the counters over time and inspect the link, optic, peer and interface settings." });
     }
     const directionalCounter = /\b(?:rx|tx)\s+(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*([\d,]+)|\b(?:errors?|dropped|drops|overruns?|frame)\s*[:=]\s*([\d,]+)/gi;
     for (const match of line.matchAll(directionalCounter)) {
       if (Number((match[1] ?? match[2]).replaceAll(",", "")) > 0) {
-        add({ severity: "warning", title: "Interface has errors or dropped traffic", evidence: line, next: "Compare the counters over time and inspect the link, optic, peer and interface settings." });
+        add({ severity: "warning", title: "Interface has errors or dropped traffic", evidence: of(line), next: "Compare the counters over time and inspect the link, optic, peer and interface settings." });
       }
     }
   }

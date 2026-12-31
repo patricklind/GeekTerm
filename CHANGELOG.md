@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### New features
+- Settings > Functions turns off what you do not use: saved commands, scripts, configurations, scheduled reading, files, a file through the terminal, the TFTP server, network tools, Diagnose, inventory and the scratchpad. What is off is gone from menus, toolbar, command palette and keys, and does not run in the background. Nothing you have saved is deleted, and everything is on until you choose otherwise. The choice is for this computer only.
+- Scripts can be made without code: write the commands, one on each line, and choose whether the answers are saved in a file. There are steps for waiting, answering a question, pressing a key and entering the saved password; GeekTerm waits for the question before it answers. The code is still there for those who want it, and scripts you already have work as before; the simple ones, and recordings, are shown as steps too.
+- Diagnose checks what the terminal shows, or only what is marked, with one button. The same fault on many ports is told of once, counters say which interface they are from, and native VLAN, duplex, MAC flapping, OSPF and BGP messages from Cisco equipment are recognised.
+
+### Improvements
+- Configurations: when the equipment refuses a line, the line is shown, and **Correct and send again** opens what you wrote. Versions from the same minute show their seconds.
+- Scripts and Configurations tell why a button cannot be used, and a script without a name is called after its first command.
+- Network tools offer the way through SSH only for a terminal that has an SSH connection.
+
 ### Fixes
 - Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.
 - Files: an upload goes to the folder that was shown when Upload was chosen, and one that waits for a silent server can be cancelled.

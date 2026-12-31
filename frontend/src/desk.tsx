@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { api, message, type KeyMap, type NamedLayout } from "./api";
+import { has, offFor } from "./features";
 import { t } from "./i18n";
 import { keyOf, keyText, layoutSize, mappable, matches, type Status } from "./logic";
 import type { State } from "./term";
@@ -102,7 +103,7 @@ export function KeyList({ list, set, own }: { list: KeyMap[]; set: (l: KeyMap[])
   return <>
     <ul className="list rules">{list.map((x, i) => <li key={i}>
       <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
-      <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value, ...((e.target.value === SCRIPT) !== (x.menu === SCRIPT) && { text: "" }) })}><option value="">{t("Send text")}</option><option value={SCRIPT}>{t("Run a script")}</option>{own && <option value={USUAL}>{t("As usual")}</option>}{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
+      <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value, ...((e.target.value === SCRIPT) !== (x.menu === SCRIPT) && { text: "" }) })}><option value="">{t("Send text")}</option>{(has("scripts") || x.menu === SCRIPT) && <option value={SCRIPT}>{t("Run a script")}{!has("scripts") && ` (${t("turned off")})`}</option>}{own && <option value={USUAL}>{t("As usual")}</option>}{ACTIONS.filter(([v]) => v === x.menu || !offFor(v)).map(([v, n]) => <option key={v} value={v}>{t(n)}{offFor(v) && ` (${t("turned off")})`}</option>)}</select>
       {x.menu === SCRIPT ? <select className="wide" required aria-label={t("Script")} value={x.text} onChange={(e) => up(i, { text: e.target.value })}><option value="">{t("Select…")}</option>{x.text && !scripts.includes(x.text) && <option value={x.text}>{x.text} ({t("missing")})</option>}{scripts.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         : x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
       <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => set(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>

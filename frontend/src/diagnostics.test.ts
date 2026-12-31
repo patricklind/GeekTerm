@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { diagnose, MAX_DIAGNOSTIC_CHARS } from "./diagnostics";
+import { diagnose, groupFindings, MAX_DIAGNOSTIC_CHARS } from "./diagnostics";
 import { rankFaults } from "./playbook";
 
 describe("offline terminal diagnostics", () => {
@@ -146,4 +146,30 @@ describe("offline terminal diagnostics", () => {
     expect(diagnose(text("-16.0"))).toMatchObject([{ severity: "warning", evidence: "Te0/0/1: Rx optical power: -16.0 dBm; low warning threshold -15.0 dBm" }]);
     expect(diagnose(text("-20.0"))).toMatchObject([{ severity: "alarm" }]);
   });
+
+  test("knows common messages in the log of Cisco equipment", () => {
+    const title = (l: string) => diagnose(l)[0].title;
+    expect(title("*Mar  1 00:10:11.123: %CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on Gi1/0/1 (10), with sw2 Gi1/0/1 (20).")).toBe("The two ends of a link have different native VLANs");
+    expect(title("%CDP-4-DUPLEX_MISMATCH: duplex mismatch discovered on Fa0/1 (not half duplex)")).toBe("The two ends of a link have different duplex");
+    expect(title("%SW_MATM-4-MACFLAP_NOTIF: Host 0011.2233.4455 in vlan 1 is flapping between port Gi1/0/1 and port Gi1/0/2")).toBe("A MAC address moves between ports");
+    expect(title("%OSPF-5-ADJCHG: Process 1, Nbr 10.0.0.2 on Vlan10 from FULL to DOWN, Neighbor Down: Dead timer expired")).toBe("The log says that a routing neighbour went down");
+    expect(title("%BGP-5-ADJCHANGE: neighbor 10.0.0.2 Down Interface flap")).toBe("The log says that a routing neighbour went down");
+    for (const up of ["%OSPF-5-ADJCHG: Process 1, Nbr 10.0.0.2 on Vlan10 from LOADING to FULL, Loading Done", "%BGP-5-ADJCHANGE: neighbor 10.0.0.2 Up"]) expect(title(up)).toBe("No supported fault was found in the captured output");
+  });
+
+  test("puts the same fault on many ports together, the worst first", () => {
+    const groups = groupFindings(diagnose("Gi1/0/3 is down, line protocol is down\nGi1/0/4 is down, line protocol is down\nGi1/0/1 is err-disabled, line protocol is down"));
+    expect(groups.map((g) => [g.severity, g.evidence.length])).toEqual([["alarm", 1], ["warning", 2]]);
+  });
+
+  test("tells which interface the counters are of", () => {
+    const text = "sw1#show interfaces\nGi1/0/1 is up, line protocol is up\n  7 input errors, 7 CRC\nGi1/0/2 is up, line protocol is up\n  7 input errors, 7 CRC\nsw1#show x\n  9 input errors";
+    expect(diagnose(text).map((f) => f.evidence)).toEqual(["Gi1/0/1: 7 input errors, 7 CRC", "Gi1/0/2: 7 input errors, 7 CRC", "9 input errors"]);
+  });
+});
+
+test("a counter is never put on the port before", () => {
+  const of = (text: string) => diagnose(text).filter((x) => /errors/.test(x.title)).map((x) => x.evidence);
+  expect(of("Vlan10 is up, line protocol is up, autostate enabled\nEthernet1/1 is up\n7 input errors")).toEqual(["Ethernet1/1: 7 input errors"]);
+  expect(of("Gi1/0/1 is up, line protocol is up\nGi1/0/2 is reset, line protocol is down\n9 input errors")).toEqual(["Gi1/0/2: 9 input errors"]);
 });

@@ -125,6 +125,9 @@ func (s *ConfigService) SendChange(ctx context.Context, to []ChangeTo, text stri
 }
 
 func (s *ConfigService) send(to ChangeTo, text string, keep, risky bool, prior <-chan bool, next chan<- bool) error {
+	if err := s.c.on("configs"); err != nil {
+		return err
+	}
 	plan, err := configs.Prepare(to.Kind, to.Prompt, text)
 	if err != nil {
 		return err
@@ -155,6 +158,9 @@ func (s *ConfigService) send(to ChangeTo, text string, keep, risky bool, prior <
 			next <- e.State == "done"
 		}
 	}, func(tap *terminal.Tap, _ func(string)) error {
+		if err := s.c.on("configs"); err != nil { // turned off meanwhile
+			return err
+		}
 		mu.Lock()
 		c.Name = tap.Name
 		mu.Unlock()

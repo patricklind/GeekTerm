@@ -51,7 +51,9 @@ type Manager struct {
 	Client func(term string) (*ssh.Client, error)
 	Emit   func(Transfer)
 	Audit  func(kind, detail string)
-	Limit  time.Duration // for an answer; 30 seconds if not set
+	// Allowed tells, just before a transfer starts, whether it still may.
+	Allowed func() error
+	Limit   time.Duration // for an answer; 30 seconds if not set
 	// Place names what a terminal is connected to, so that a transfer can go on
 	// in a new terminal. It is "" when nobody knows.
 	Place func(term string) string
