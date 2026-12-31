@@ -1,8 +1,8 @@
 name: Pull request
 on:
-  # Also for pull requests from outside, which get no rights of their own. That
-  # is safe only while nothing from the pull request is fetched or run here.
-  pull_request_target: # zizmor: ignore[dangerous-triggers] only the scripts on main run
+  # Not pull_request_target, which GitHub blocks unless a policy allows it. One
+  # from outside can therefore only read, and gets no labels.
+  pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 permissions: {}
 concurrency:
