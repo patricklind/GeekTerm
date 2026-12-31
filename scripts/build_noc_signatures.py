@@ -31,15 +31,32 @@ for row in eligible:
     if not row["id"].startswith("NPL-") or not row["upstream_commit"] or not row["match_pattern"] or not row["source_url"]:
         raise SystemExit(f"incomplete provenance or matcher for {row['id']}")
 
-def template_pattern(template: str) -> str:
-    pieces = re.split(r"(\{[A-Za-z0-9_]+\})", template)
+# Tags that are ordinary words, or have next to no text of their own after them.
+# "Last login: ..." and "login local" must not be taken for them, so they only
+# match exactly as they are documented.
+PLAIN = {"AR", "LOGIN", "LOGOUT", "RXDATA", "SIGNAL", "forward", "local"}
+
+def template_pattern(tag: str, template: str) -> str:
+    """Matches the template, and the same message as the equipment writes it:
+    %TAG: text, %TAG : text, %%TAG(l)[12]:text or tag[1234]: text."""
+    if not template.startswith(tag):
+        raise SystemExit(f"the template does not begin with its tag: {template}")
+    pieces = re.split(r"(\{[A-Za-z0-9_]+\})", template[len(tag):] if tag not in PLAIN else template)
     body = "".join(r"[^\r\n]+?" if re.fullmatch(r"\{[A-Za-z0-9_]+\}", part) else re.escape(part) for part in pieces)
-    return r"(?i)(?:^|\s)" + body + r"(?:$|\s)"
+    if tag in PLAIN:
+        return r"(?:^|\s)" + body + r"(?:$|\s)"
+    body = re.sub(r"^(?::|\\ )(?:\\ )*", "", body)
+    if tag == "OSPF-5-ADJCHG":
+        body = r"(?:Process\ \S+,\ )?" + body
+    if tag == "orchagent":  # the name of a function comes first
+        body = r"(?::-\ \S+:\ )?" + body
+    between = r"(?:\([a-z]\))?(?:\[\d+\])?(?:\s*:\s*|\s+)"
+    return r"(?i)(?:^|[\s%#])" + re.escape(tag) + between + body + r"(?:$|\s)"
 
 records = []
 for row in eligible:
     record = {key: row[src] for key, src in FIELDS.items()}
-    record["template_pattern"] = template_pattern(row["example_log"])
+    record["template_pattern"] = template_pattern(row["message_id"], row["example_log"])
     records.append(record)
 
 OUTPUT.parent.mkdir(parents=True, exist_ok=True)

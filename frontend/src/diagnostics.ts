@@ -9,6 +9,18 @@ const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g;
 const NUMBER = "([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))";
 export const MAX_DIAGNOSTIC_CHARS = 256 * 1024;
 
+const COUNTED = { severity: "warning" as const, title: "Interface has errors or dropped traffic", next: "Compare the counters over time and inspect the link, optic, peer and interface settings." };
+// Lines from a log, as the equipment writes them. They say what happened then.
+const WENT_DOWN = { severity: "warning" as const, title: "The log says that an interface went down", next: "Check whether it came up again, and then the peer, cable or optic, and the interface configuration." };
+const LOG: (Omit<Finding, "evidence"> & { pattern: RegExp })[] = [
+  { severity: "alarm", title: "The log says that an interface was error-disabled", next: "Check the device log and the cause of the err-disable.", pattern: /%(?:PM-(?:[\w-]{1,40}-)?4-ERR_DISABLE|ETHPORT-5-IF_DOWN_ERROR_DISABLED)\s*:\s/ },
+  { ...WENT_DOWN, pattern: /%(?:PKT_INFRA-)?LINK-(?:[\w-]{1,40}-)?3-UPDOWN\s*:\s*Interface [^\s,]+, changed state to down\b/i },
+  { ...WENT_DOWN, pattern: /%LINEPROTO-(?:[\w-]{1,40}-)?5-UPDOWN\s*:\s*Line protocol on Interface [^,]{1,200}, changed state to down\b/i },
+  { ...WENT_DOWN, pattern: /%ETHPORT-5-IF_DOWN_LINK_FAILURE\s*:\s*Interface \S+ is down\b/ },
+  { ...WENT_DOWN, pattern: /%%\d\dIFNET\/4\/IF_STATE(?:\([a-z]\))?(?:\[\d+\])?\s*:\s*Interface \S+ has turned into DOWN state\b/ },
+  { ...WENT_DOWN, pattern: /\bSNMP_TRAP_LINK_DOWN: ifIndex \d+, ifAdminStatus up\(1\)/ },
+];
+
 /** Local, deterministic checks over terminal text. It never fetches or runs commands. */
 export function diagnose(text: string): Finding[] {
   if (text.length > MAX_DIAGNOSTIC_CHARS) return [{ severity: "warning", title: "Terminal output is too large to analyze", evidence: `${text.length.toLocaleString()} characters`, next: "Paste a smaller section of read-only interface and transceiver output." }];
@@ -22,6 +34,7 @@ export function diagnose(text: string): Finding[] {
     if (!seen.has(key)) { seen.add(key); findings.push(finding); }
   };
 
+  let name = "", columns: { way: string; names: string[] } | null = null;
   for (const line of lines) {
     const state = line.match(/^([\w./:-]+)\s+is\s+(administratively down|err-disabled|down|up),\s*line protocol is\s+(up|down)\b/i);
     if (state) {
@@ -52,6 +65,32 @@ export function diagnose(text: string): Finding[] {
       add({ severity: /err-disabled/i.test(status) ? "alarm" : "warning", title: /err-disabled/i.test(status) ? "Interface is error-disabled" : "Interface is down", evidence: line, next: "Check the peer, cable or optic, and the interface configuration." });
     }
 
+    // The same with a description, which can hold any words. What follows the
+    // state, the VLAN and the duplex, tells them apart.
+    const described = table ? null : line.match(/^[a-z][\w./:-]{0,60}\d\s+\S.{0,200}?\s(notconnect|disabled|err-disabled|inactive|down)\s+(?:\d{1,5}|trunk|routed|unassigned|--)\s+(?:a-)?(?:auto|full|half)\b/i);
+    if (described) {
+      const bad = /err-disabled/i.test(described[1]);
+      add({ severity: bad ? "alarm" : "warning", title: bad ? "Interface is error-disabled" : "Interface is down", evidence: line, next: "Check the peer, cable or optic, and the interface configuration." });
+    }
+
+    const log = LOG.find((l) => l.pattern.test(line));
+    if (log) add({ severity: log.severity, title: log.title, evidence: line, next: log.next });
+
+    // Linux: "RX errors 5  dropped 3  overruns 0  frame 2", "rx_crc_errors: 5", and
+    // `ip -s link`, which has the names on one line and the numbers on the next.
+    const link = line.match(/^\d+:\s*([\w.-]+)(?:@[\w.-]+)?:\s*</);
+    if (link) name = link[1];
+    const total = line.match(/^[RT]X errors (\d+)\s+dropped (\d+)\s+overruns (\d+)\s+(?:frame|carrier) (\d+)\b/);
+    const driver = line.match(/^(?:[a-z]{1,20}\.)?[rt]x_\w{0,80}(?:errors?|dropped|drops?|discards?)(?:_\w{1,80})?\s*:\s*(\d+)$/i);
+    if ((total ?? driver)?.slice(1).some((n) => Number(n) > 0)) add({ ...COUNTED, evidence: line });
+    const values = columns && line.split(/\s+/);
+    if (columns && values && values.length >= columns.names.length && values.every((v) => /^\d+$/.test(v))) {
+      const bad = columns.names.map((n, i) => ({ n, v: values[i] })).filter((c) => /^(?:errors|dropped|missed|overrun|carrier)$/.test(c.n) && Number(c.v) > 0);
+      if (bad.length) add({ ...COUNTED, evidence: `${name ? `${name}: ` : ""}${columns.way} ${bad.map((c) => `${c.n} ${c.v}`).join(", ")}` });
+    }
+    const header = line.match(/^([RT]X):\s+(bytes\s+packets\s+errors\s+[a-z\s]+)$/);
+    columns = header ? { way: header[1], names: header[2].trim().split(/\s+/) } : null;
+
     const counter = /\b([\d,]+)\s+(input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b/gi;
     for (const match of line.matchAll(counter)) {
       const count = Number(match[1].replaceAll(",", ""));
@@ -67,16 +106,19 @@ export function diagnose(text: string): Finding[] {
 
   // Pair readings and thresholds only within one interface block. If an output
   // has no interface headings, only a single reading can be compared safely.
-  const blocks = new Map<string, { lines: string[]; readings: number[] }>();
+  const blocks = new Map<string, { lines: string[]; readings: number[]; measured: string }>();
   let current = "output";
   for (const line of lines) {
     const heading = line.match(/^(?:interface\s+)?([\w./:-]+)\s+is\s+(?:administratively down|err-disabled|down|up)\b/i)
       ?? line.match(/^(?:port|interface)\s*: ?([\w./:-]+)\s*$/i);
     if (heading) current = heading[1];
-    const block = blocks.get(current) ?? { lines: [], readings: [] };
+    const block = blocks.get(current) ?? { lines: [], readings: [], measured: "" };
     block.lines.push(line);
     const measurement = line.match(new RegExp(`\\b(?:rx|receive)\\s+(?:optical\\s+)?power(?:\\s+(?:measurement|reading))?\\s*[:=]\\s*${NUMBER}\\s*dBm\\b`, "i"));
-    if (measurement) block.readings.push(Number(measurement[1]));
+    if (measurement) {
+      block.readings.push(Number(measurement[1]));
+      block.measured = line;
+    }
     blocks.set(current, block);
   }
 
@@ -89,7 +131,7 @@ export function diagnose(text: string): Finding[] {
     const rx = block.readings[0];
     const lowAlarm = threshold(block.lines, "alarm");
     const lowWarning = threshold(block.lines, "warning");
-    const evidence = block.lines.find((line) => /\b(?:rx|receive)\s+(?:optical\s+)?power\b/i.test(line)) ?? `Rx power: ${rx} dBm`;
+    const evidence = block.measured; // and not the line of a threshold that stands before it
     if (/\blow\s+alarm\b/i.test(evidence) || (lowAlarm !== null && rx < lowAlarm.value)) {
       add({ severity: "alarm", title: "Received optical power is below the low alarm threshold", evidence: `${name === "output" ? "" : `${name}: `}${evidence}${lowAlarm === null ? "" : `; low alarm threshold ${lowAlarm.text} dBm`}`, next: "Check connector cleanliness, patch leads, attenuation, the far-end transmitter and the optic's compatibility." });
     } else if (lowWarning !== null && rx < lowWarning.value) {
