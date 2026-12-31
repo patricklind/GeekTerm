@@ -17,6 +17,7 @@ import (
 	"github.com/geekterm/geekterm/internal/cloud"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/google/uuid"
 )
 
 // What is kept alike on several computers, and what is not:
@@ -89,6 +90,31 @@ func lostTerminal(e cloud.Entry, local json.RawMessage) bool {
 		Settings sessions.Settings `json:"settings"`
 	}
 	return json.Unmarshal(e.Value, &x) == nil && x.Settings.HasTerminalSettings()
+}
+
+// lastTerminal finds, for each session and folder, the terminal settings in the
+// newest record that tells about them. An older version may have sent a newer
+// record without them. None in it means that they were cleared. Those that cannot
+// be used here are left out: older ones must not be sent instead of them.
+func lastTerminal(records []cloud.Record) map[string]sessions.Settings {
+	newest := map[string]cloud.Record{}
+	out := map[string]sessions.Settings{}
+	for _, r := range records {
+		if o, ok := newest[r.Key]; r.Gone || !knowsTerminal(r.Value) || ok && (o.At > r.At || o.At == r.At && o.By >= r.By) {
+			continue
+		}
+		var x struct {
+			Settings sessions.Settings `json:"settings"`
+		}
+		err := json.Unmarshal(r.Value, &x)
+		only := sessions.Folder{ID: uuid.Nil.String(), Name: "x"}
+		only.Settings.PreserveTerminalSettingsFrom(x.Settings)
+		newest[r.Key], out[r.Key] = r, only.Settings
+		if err != nil || only.Check() != nil { // from a newer version
+			delete(out, r.Key)
+		}
+	}
+	return out
 }
 
 type sentProfile struct {
@@ -364,19 +390,17 @@ type written struct {
 	changed   []string
 	forget    []string // references in the keychain
 	skipped   []error
-	preserved []string // records that lacked terminal settings which are here
+	preserved []string // records of an older version, whose terminal settings were known
+	knowing   []string // records that are used here, and tell about terminal settings
 }
 
 // writeData carries out what other computers have changed. What cannot be used
-// here is left out and told about.
-func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (w written, err error) {
-	folders, list, err := sessions.AllIn(ctx, tx)
+// here is left out and told about. terminal has the settings that the records of
+// an older version lack.
+func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, terminal map[string]sessions.Settings) (w written, err error) {
+	_, list, err := sessions.AllIn(ctx, tx)
 	if err != nil {
 		return w, err
-	}
-	places := map[string]sessions.Folder{}
-	for _, f := range folders {
-		places[f.ID] = f
 	}
 	mine := map[string]*sessions.Session{}
 	for _, s := range list {
@@ -402,6 +426,23 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 			w.changed = append(w.changed, what)
 		}
 	}
+	// keep adds the terminal settings that a record lacks. What it returns is
+	// called when the record is used.
+	keep := func(key string, version int, s *sessions.Settings) (used func()) {
+		last, known := terminal[key]
+		old := version < terminalSettingsSyncVersion
+		if old && known {
+			s.PreserveTerminalSettingsFrom(last)
+		}
+		return func() {
+			if old && known {
+				w.preserved = append(w.preserved, key)
+			}
+			if !old || known {
+				w.knowing = append(w.knowing, key)
+			}
+		}
+	}
 	for _, r := range todo {
 		kind, id, _ := strings.Cut(r.Key, "/")
 		switch kind {
@@ -413,9 +454,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 				bad(r, err)
 				continue
 			} else {
-				if old, ok := places[id]; ok && f.TerminalSettingsVersion < terminalSettingsSyncVersion && f.Settings.PreserveTerminalSettingsFrom(old.Settings) {
-					w.preserved = append(w.preserved, r.Key)
-				}
+				keep(r.Key, f.TerminalSettingsVersion, &f.Settings)()
 				tree.Folders = append(tree.Folders, f.Folder)
 			}
 			note("sessions")
@@ -434,9 +473,8 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 					s.Meta = map[string]string{}
 				}
 				delete(s.Meta, sessions.InventoryField)
-				kept := false
+				used := keep(r.Key, x.TerminalSettingsVersion, &s.Settings)
 				if old := mine[id]; old != nil {
-					kept = x.TerminalSettingsVersion < terminalSettingsSyncVersion && s.Settings.PreserveTerminalSettingsFrom(old.Settings)
 					if v := old.Meta[sessions.InventoryField]; v != "" {
 						s.Meta[sessions.InventoryField] = v
 					}
@@ -449,9 +487,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 					bad(r, err)
 					continue
 				}
-				if kept {
-					w.preserved = append(w.preserved, r.Key)
-				}
+				used()
 				tree.Sessions = append(tree.Sessions, &s)
 			}
 			note("sessions")
