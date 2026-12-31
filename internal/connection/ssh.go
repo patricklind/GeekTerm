@@ -573,6 +573,7 @@ type auth struct {
 	asked     int    // when it was typed; see Memory.Generation
 	tried     string // remembered, and sent
 	pwUsed    bool
+	unsure    bool // the proxy did not say whether the remembered one is wrong
 	otpUsed   bool
 	line      *watched
 	own, last string // the key file of the profile, and what was shown last
@@ -971,6 +972,9 @@ func (a *auth) password() (string, error) {
 	text := "Password"
 	if a.pwUsed {
 		text = "The password was rejected."
+	}
+	if a.unsure {
+		text = "The proxy did not connect with the remembered password, and does not say whether it is wrong."
 	}
 	a.pwUsed = true
 	return a.typedPassword(text)

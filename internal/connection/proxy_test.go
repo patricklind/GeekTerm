@@ -517,6 +517,9 @@ func TestRememberedProxyLoginThatFails(t *testing.T) {
 			} else if !x.forget && (n != 0 || err == nil) {
 				t.Error("asked for a password that was right", n, err)
 			}
+			if x.forget && !strings.Contains(u.asked[0].Text, "does not say whether") {
+				t.Errorf("the question claims to know: %q", u.asked[0].Text)
+			}
 			bad.Store(x.forget) // with the new password it works from now on
 			if n, err := login(); n != 0 || err != nil {
 				t.Error("nothing is remembered", n, err)
@@ -537,6 +540,67 @@ func TestRememberedProxyLoginThatFails(t *testing.T) {
 				t.Error("a proxy that is out of reach cost the password")
 			}
 		})
+	}
+}
+
+// The login is right, but the proxy does not allow one of the servers. That
+// must not cost the password for the others, whatever the user answers.
+func TestForbiddenServerKeepsTheProxyLogin(t *testing.T) {
+	srv := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	px := listen(t, func(c net.Conn) {
+		req, err := http.ReadRequest(bufio.NewReader(c))
+		if err != nil {
+			return
+		}
+		_, p, _ := (&http.Request{Header: http.Header{"Authorization": req.Header["Proxy-Authorization"]}}).BasicAuth()
+		switch {
+		case p != "s3cret":
+			io.WriteString(c, "HTTP/1.1 407 Login\r\nProxy-Authenticate: Basic\r\n\r\n")
+		case strings.HasPrefix(req.Host, "forbidden"):
+			io.WriteString(c, "HTTP/1.1 403 Forbidden\r\n\r\n")
+		default:
+			o, err := net.Dial("tcp", srv.Addr)
+			if err != nil {
+				return
+			}
+			io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+			relay(c, o)
+		}
+	})
+	d, u := dialer(t, nil)
+	d.Memory = &credentials.Memory{}
+	answer := Answer{OK: true, Values: []string{"s3cret"}, Remember: true}
+	u.reply = func(q Question) Answer {
+		switch {
+		case strings.HasPrefix(q.Kind, "hostkey"):
+			return Answer{OK: true}
+		case q.Fields[0].Echo:
+			return Answer{OK: true, Values: []string{"bob"}}
+		}
+		return answer
+	}
+	login := func(host string) error {
+		u.asked = nil
+		c, err := d.SSH(ctxT(t), []Target{{Host: host, Port: 22, Username: "admin", TimeoutSec: 5, Proxy: "http://" + net.JoinHostPort(px.Host, strconv.Itoa(px.Port)), Profile: &credentials.Profile{PasswordRef: "op://a/b/pw"}}}, "xterm", 80, 24)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	}
+	if err := login("ok.invalid"); err != nil {
+		t.Fatal(err)
+	}
+	for name, x := range map[string]Answer{"the same password": answer, "a wrong one": {OK: true, Values: []string{"wrong"}, Remember: true}, "cancel": {}} {
+		answer = x
+		if err := login("forbidden.invalid"); err == nil || len(u.asked) != 1 || strings.Contains(u.asked[0].Text, "rejected") {
+			t.Errorf("%s: %v %+v", name, err, u.asked)
+		}
+		if n := strings.Join(u.notices, "\n"); !strings.Contains(n, "403 Forbidden") {
+			t.Error("not told why", n)
+		}
+		if err := login("ok.invalid"); err != nil || len(u.asked) != 0 {
+			t.Errorf("%s: the right password was forgotten: %v %+v", name, err, u.asked)
+		}
 	}
 }
 
