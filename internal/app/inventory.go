@@ -48,6 +48,7 @@ type InventoryDevice struct {
 	Folder string `json:"folder"`
 	Info   string `json:"info"`
 	Known  bool   `json:"known"` // there is a session with that name and address
+	Off    bool   `json:"off"`   // a node in Cisco Modeling Labs that does not run
 }
 
 // InventoryChange is a session that is not as the server has it.
@@ -105,6 +106,9 @@ type InventoryService struct {
 	c    *Core
 	mu   sync.Mutex
 	plan *inventoryPlan // what the user saw last
+
+	seenMu sync.Mutex
+	seen   map[string]labSeen // by source; see labs.go
 }
 
 func NewInventoryService(c *Core) *InventoryService { return &InventoryService{c: c} }
@@ -239,6 +243,7 @@ func (s *InventoryService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	s.c.Profiles.Forget(ctx, old)
+	changed("labs")
 	return nil
 }
 
@@ -330,6 +335,7 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 		}
 		return nil, err
 	}
+	s.see(x, devices)
 	folders, err := s.c.Sessions.Folders(ctx)
 	if err != nil {
 		return nil, err
@@ -396,7 +402,7 @@ func (s *InventoryService) fetch(ctx context.Context, id, master string) (*Inven
 				info = append(info, t)
 			}
 		}
-		out.New = append(out.New, InventoryDevice{d.Key, v.Name, x.place(v), folder, strings.Join(info, " · "), known(v)})
+		out.New = append(out.New, InventoryDevice{d.Key, v.Name, x.place(v), folder, strings.Join(info, " · "), known(v), x.Kind == inventory.CML && !d.Running})
 		out.Plain = out.Plain || v.Protocol == sessions.ProtocolTelnet
 	}
 	for k, have := range linked {
@@ -431,6 +437,10 @@ func (s *InventoryService) logins(ctx context.Context, x *Inventory, p *inventor
 	for _, v := range profiles {
 		names[v.ID] = v.Name
 	}
+	login, err := s.login(ctx, x)
+	if err != nil {
+		return nil, err
+	}
 	add := func(t string) {
 		if t != "" && !slices.Contains(out, t) {
 			out = append(out, t)
@@ -449,7 +459,7 @@ func (s *InventoryService) logins(ctx context.Context, x *Inventory, p *inventor
 			at = in[""] // a new folder inherits
 		}
 		if at == "" {
-			add(names[x.CredentialID])
+			add(names[login])
 		}
 		e, err := s.c.Sessions.Effective(ctx, &sessions.Session{Protocol: sessions.ProtocolSSH, FolderID: at})
 		if err != nil {
@@ -568,11 +578,15 @@ func (s *InventoryService) Import(ctx context.Context, id string, c InventoryCho
 		}
 		if !slices.ContainsFunc(have, func(f sessions.Folder) bool { return f.ID == x.FolderID }) {
 			root := sessions.Folder{ID: uuid.NewString(), Name: x.Name}
-			if x.CredentialID != "" {
-				if _, err := s.c.Profiles.Get(ctx, x.CredentialID); err != nil {
+			login, err := s.login(ctx, x)
+			if err != nil {
+				return 0, err
+			}
+			if login != "" {
+				if _, err := s.c.Profiles.Get(ctx, login); err != nil {
 					return 0, fmt.Errorf("credential profile: %w", err)
 				}
-				root.Settings.CredentialID = &x.CredentialID
+				root.Settings.CredentialID = &login
 			}
 			x.FolderID, folders = root.ID, append(folders, root)
 		}
@@ -652,5 +666,9 @@ func (s *InventoryService) Import(ctx context.Context, id string, c InventoryCho
 			sources[i].FolderID = x.FolderID
 		}
 	}
-	return len(list), NewSystemService(s.c).put(ctx, inventoriesKey, sources)
+	if err := NewSystemService(s.c).put(ctx, inventoriesKey, sources); err != nil {
+		return len(list), err
+	}
+	changed("labs") // the folder is known now
+	return len(list), nil
 }

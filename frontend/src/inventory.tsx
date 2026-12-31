@@ -1,7 +1,7 @@
 // Equipment from NetBox and LibreNMS, and consoles from GNS3, EVE-NG and Cisco
 // Modeling Labs, as sessions. GeekTerm only reads there.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, message, type Inventory, type InventoryPreview, type Profile } from "./api";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, message, type Inventory, type InventoryPreview, type LabRefresh, type Profile } from "./api";
 import { RefField } from "./dialogs";
 import { locale, t, terr } from "./i18n";
 import { Modal, Row } from "./ui";
@@ -71,10 +71,10 @@ function Editor({ first, done, onClose }: { first: Inventory; done: (x: Inventor
 }
 
 function Fetched({ x: first, done, onClose }: { x: Inventory; done: (n: number) => void; onClose: () => void }) {
-  const [x, setX] = useState(first), [v, setV] = useState<InventoryPreview | null>(null), [err, setErr] = useState(""), [pw, setPw] = useState("");
+  const [x, setX] = useState(first), [v, setV] = useState<InventoryPreview | null>(null), [err, setErr] = useState("");
   const [add, setAdd] = useState<Set<string>>(new Set()), [change, setChange] = useState<Set<string>>(new Set()), [q, setQ] = useState("");
   const [turn, setTurn] = useState(0), [plain, setPlain] = useState(false);
-  const show = (p: InventoryPreview) => { setV(p); setErr(""); setAdd(new Set(p.new.filter((d) => !d.known).map((d) => d.key))); setChange(new Set()); setPlain(false); };
+  const show = (p: InventoryPreview) => { setV(p); setErr(""); setAdd(new Set(p.new.filter((d) => !d.known && !d.off).map((d) => d.key))); setChange(new Set()); setPlain(false); };
   useEffect(() => {
     let on = true;
     setV(null); setErr("");
@@ -83,19 +83,8 @@ function Fetched({ x: first, done, onClose }: { x: Inventory; done: (n: number) 
   }, [turn, x.id]);
   const hits = useMemo(() => { const w = q.trim().toLowerCase(); return (v?.new ?? []).filter((d) => !w || `${d.name} ${d.host} ${d.folder} ${d.info}`.toLowerCase().includes(w)); }, [v, q]);
   const title = t("Fetch from {name}", { name: x.name });
-  if (v?.unlock) return (
-    <Modal key="unlock" title={t("Unlock {name}", { name: v.unlock })} submit={t("Unlock")} onClose={onClose} onSubmit={async () => { const p = pw; setPw(""); show(await api.fetchInventory(x.id, p)); }}>
-      <Row label={t("Master password")} hint={t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}><input data-first="" type="password" autoComplete="off" required value={pw} onChange={(e) => setPw(e.target.value)} /></Row>
-    </Modal>
-  );
-  const cert = v?.certificate;
-  if (cert) return (
-    <Modal key="cert" title={cert.changed ? t("The certificate has changed") : t("Unknown certificate")} submit={t("Trust and fetch")} danger={cert.changed} describe wide onClose={onClose} onSubmit={async () => { const made = await api.saveInventory({ ...x, pin: cert.trusted ? "" : cert.fingerprint }, x); setX(made); setTurn((n) => n + 1); }}>
-      <p>{cert.changed ? t("{host} has another certificate than the one you trusted. Someone may be intercepting the connection, or it was renewed. Do not continue until you know which.", { host: x.url }) : t("This computer cannot tell whether {host} is the right server. The token has not been sent. Compare the fingerprint with the one on the server before you trust it.", { host: x.url })}</p>
-      <p className="mono finger">{cert.fingerprint}</p>
-      <dl><dt>{t("Issued to")}</dt><dd>{cert.subject || "–"}</dd><dt>{t("Issued by")}</dt><dd>{cert.issuer || "–"}</dd><dt>{t("Valid until")}</dt><dd>{new Date(cert.until * 1000).toLocaleDateString(locale(), { dateStyle: "medium" })}</dd><dt>{t("Reason")}</dt><dd>{terr(cert.reason)}</dd></dl>
-    </Modal>
-  );
+  if (v?.unlock) return <Locked name={v.unlock} onClose={onClose} open={async (p) => show(await api.fetchInventory(x.id, p))} />;
+  if (v?.certificate) return <Unknown x={x} cert={v.certificate} onClose={onClose} saved={(made) => { setX(made); setTurn((n) => n + 1); }} />;
   if (!v) return (
     <Modal key="wait" title={title} onClose={onClose}>
       {err ? <><p className="error" role="alert">{err}</p><button type="button" data-first="" onClick={() => setTurn((n) => n + 1)}>{t("Try again")}</button></> : <p role="status">{t("Asking {host}…", { host: x.url })}</p>}
@@ -116,6 +105,53 @@ function Fetched({ x: first, done, onClose }: { x: Inventory; done: (n: number) 
         <div className="seek"><input type="search" data-first="" aria-label={t("Search")} placeholder={t("Search")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} spellCheck={false} /><button type="button" disabled={!hits.length} onClick={() => setAdd((s) => { const m = new Set(s); for (const d of hits) if (all) m.delete(d.key); else m.add(d.key); return m; })}>{all ? t("Choose none") : t("Choose all")}</button></div>
         <ul className="list hosts">{hits.slice(0, SHOWN).map((d) => <li key={d.key}><label><input type="checkbox" checked={add.has(d.key)} onChange={(e) => flip(setAdd, d.key, e.target.checked)} /><span><b>{d.name}</b><small>{[d.host, d.folder, d.info].filter(Boolean).join(" · ")}</small>{d.known && <small>{t("You have a session with this name and address.")}</small>}</span></label></li>)}{hits.length > SHOWN && <li>{t("and {n} more", { n: hits.length - SHOWN })}</li>}</ul></>}
       <div className="left">{left(t("Left out"), v.skipped)}{left(t("Not in the answer from {name} any more. The sessions are kept.", { name: brand(x) }), v.gone)}</div>
+    </Modal>
+  );
+}
+
+/** Asks for the password of a password manager that is locked. */
+function Locked({ name, open, onClose }: { name: string; open: (master: string) => Promise<void>; onClose: () => void }) {
+  const [pw, setPw] = useState("");
+  return (
+    <Modal key="unlock" title={t("Unlock {name}", { name })} submit={t("Unlock")} onClose={onClose} onSubmit={async () => { const p = pw; setPw(""); await open(p); }}>
+      <Row label={t("Master password")} hint={t("It locks itself again when it has not been used for a while; see Settings. The password is not saved.")}><input data-first="" type="password" autoComplete="off" required value={pw} onChange={(e) => setPw(e.target.value)} /></Row>
+    </Modal>
+  );
+}
+
+/** Shows a certificate that this computer does not trust, for the user to compare. */
+function Unknown({ x, cert, saved, onClose }: { x: Inventory; cert: NonNullable<InventoryPreview["certificate"]>; saved: (x: Inventory) => void; onClose: () => void }) {
+  return (
+    <Modal key="cert" title={cert.changed ? t("The certificate has changed") : t("Unknown certificate")} submit={t("Trust and fetch")} danger={cert.changed} describe wide onClose={onClose} onSubmit={async () => saved(await api.saveInventory({ ...x, pin: cert.trusted ? "" : cert.fingerprint }, x))}>
+      <p>{cert.changed ? t("{host} has another certificate than the one you trusted. Someone may be intercepting the connection, or it was renewed. Do not continue until you know which.", { host: x.url }) : t("This computer cannot tell whether {host} is the right server. The token has not been sent. Compare the fingerprint with the one on the server before you trust it.", { host: x.url })}</p>
+      <p className="mono finger">{cert.fingerprint}</p>
+      <dl><dt>{t("Issued to")}</dt><dd>{cert.subject || "–"}</dd><dt>{t("Issued by")}</dt><dd>{cert.issuer || "–"}</dd><dt>{t("Valid until")}</dt><dd>{new Date(cert.until * 1000).toLocaleDateString(locale(), { dateStyle: "medium" })}</dd><dt>{t("Reason")}</dt><dd>{terr(cert.reason)}</dd></dl>
+    </Modal>
+  );
+}
+
+/** Asks Cisco Modeling Labs which nodes run now. It closes by itself when all went well. */
+export function LabDialog({ id, done, onClose }: { id: string; done: (r: LabRefresh) => void; onClose: () => void }) {
+  const [x, setX] = useState<Inventory | null>(null), [v, setV] = useState<LabRefresh | null>(null), [err, setErr] = useState(""), [turn, setTurn] = useState(0);
+  const here = useRef(true); // an answer after Cancel must not close what is open then
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const show = (r: LabRefresh) => { if (!here.current) return; if (r.unlock || r.certificate) setV(r); else done(r); };
+  useEffect(() => {
+    let on = true;
+    setV(null); setErr("");
+    void (async () => {
+      const found = (await api.inventories()).find((i) => i.id === id);
+      if (on && found) setX(found);
+      const r = await api.refreshLab(id, "");
+      if (on) show(r);
+    })().catch((e) => { if (on) setErr(message(e)); });
+    return () => { on = false; };
+  }, [turn, id]);
+  if (v?.unlock) return <Locked name={v.unlock} onClose={onClose} open={async (p) => show(await api.refreshLab(id, p))} />;
+  if (v?.certificate && x) return <Unknown x={x} cert={v.certificate} onClose={onClose} saved={() => setTurn((n) => n + 1)} />;
+  return (
+    <Modal key="wait" title={t("Update running nodes")} onClose={onClose}>
+      {err ? <><p className="error" role="alert">{err}</p><button type="button" data-first="" onClick={() => setTurn((n) => n + 1)}>{t("Try again")}</button></> : <p role="status">{t("Asking {host}…", { host: x?.url ?? "" })}</p>}
     </Modal>
   );
 }

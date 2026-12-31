@@ -7,9 +7,11 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/testssh"
 	"github.com/zalando/go-keyring"
@@ -155,6 +157,160 @@ func TestInventoryCML(t *testing.T) {
 	}
 	if got := <-ran; got != "open /Lab 2/R 1/0" {
 		t.Errorf("%q", got)
+	}
+}
+
+// Refresh makes sessions of the nodes that run, tells how they all are, and
+// removes nothing.
+func TestLabRefresh(t *testing.T) {
+	x := newQuiet(t)
+	title, states := "Lab 1", map[string]any{"n1": "BOOTED", "n2": "STOPPED", "n3": "STARTED"}
+	nodes := []any{}
+	for id, name := range map[string]string{"n1": "R1", "n2": "R2", "n3": "R3"} {
+		nodes = append(nodes, map[string]any{"id": id, "label": name, "node_definition": "iosv"})
+	}
+	var reads atomic.Int32
+	web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		json.NewEncoder(w).Encode(map[string]any{
+			"/api/v0/authenticate":              "tok",
+			"/api/v0/labs":                      []string{"l1"},
+			"/api/v0/labs/l1/topology":          map[string]any{"lab": map[string]any{"title": title}, "nodes": nodes},
+			"/api/v0/labs/l1/lab_element_state": map[string]any{"nodes": states},
+		}[r.URL.Path])
+	}))
+	defer web.Close()
+
+	// The user has a session to the server itself, with a saved login.
+	ref, err := NewCredentialService(x.c).StoreInKeychain(x.pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := credentials.Profile{Name: "CML login", Username: "lab", PasswordRef: ref}
+	if err := x.c.Profiles.Save(x.ctx, &login); err != nil {
+		t.Fatal(err)
+	}
+	x.session("CML2 Console Server", "ssh", "127.0.0.1", 22, func(s *sessions.Settings) { s.CredentialID = &login.ID })
+	x.session("Something else there", "ssh", "127.0.0.1", 2222, nil)
+
+	s := NewInventoryService(x.c)
+	src, err := s.Save(x.ctx, Inventory{Name: "CML", Kind: "cml", URL: web.URL, User: "lab", Group: "site"}, Inventory{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Refresh(x.ctx, src.ID, "")
+	if err != nil || r.Certificate == nil || reads.Load() != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	trusted := *src
+	trusted.Pin = r.Certificate.Fingerprint
+	if _, err = s.Save(x.ctx, trusted, *src, false); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(running, added int) map[string]LabNode {
+		t.Helper()
+		if r, err := s.Refresh(x.ctx, src.ID, ""); err != nil || r.Certificate != nil || r.Running != running || r.Added != added {
+			t.Fatalf("%+v %v", r, err)
+		}
+		l, err := s.Labs(x.ctx)
+		if err != nil || len(l.Folders) != 1 || l.Folders[0].Source != src.ID {
+			t.Fatalf("%+v %v", l, err)
+		}
+		out := map[string]LabNode{}
+		for id, n := range l.Nodes {
+			v, err := x.c.Sessions.Get(x.ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[v.Name+" "+v.Settings.RemoteCommand] = n
+			if e, err := x.c.Sessions.Effective(x.ctx, v); err != nil || e.CredentialID != login.ID || e.Username != "lab" {
+				t.Errorf("%+v %v", e, err)
+			}
+		}
+		return out
+	}
+	got := refresh(2, 2)
+	if len(got) != 2 || !got["R1 open /Lab 1/R1/0"].Running || got["R3 open /Lab 1/R3/0"].State != "started" {
+		t.Fatalf("%+v", got)
+	}
+	refresh(2, 0) // nothing twice
+
+	// The user gives one another name, one is stopped, one is started and the
+	// lab gets another name.
+	all, _ := x.c.Sessions.All(x.ctx)
+	for _, v := range all {
+		if v.Name == "R1" {
+			v.Name = "Mine"
+			if err := x.c.Sessions.Save(x.ctx, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	title, states["n2"], states["n3"] = "Lab 2", "BOOTED", "STOPPED"
+	got = refresh(2, 1)
+	if len(got) != 3 || !got["Mine open /Lab 2/R1/0"].Running || !got["R2 open /Lab 2/R2/0"].Running || got["R3 open /Lab 2/R3/0"].Running || got["R3 open /Lab 2/R3/0"].State != "stopped" {
+		t.Fatalf("%+v", got)
+	}
+
+	nodes = nil // gone from the lab, but the sessions stay
+	for k, n := range refresh(0, 0) {
+		if n.State != "" || n.Running || n.At == 0 {
+			t.Errorf("%s %+v", k, n)
+		}
+	}
+	before := reads.Load()
+	if l, err := NewInventoryService(x.c).Labs(x.ctx); err != nil || len(l.Nodes) != 0 || len(l.Folders) != 1 || reads.Load() != before {
+		t.Errorf("%+v %v", l, err)
+	}
+
+	// A line that the user has chosen stays when the lab gets another name.
+	nodes, title = []any{map[string]any{"id": "n1", "label": "R1", "node_definition": "iosv"}}, "Lab 3"
+	all, _ = x.c.Sessions.All(x.ctx)
+	for _, v := range all {
+		if v.Name == "Mine" {
+			v.Settings.RemoteCommand = "open /Lab 2/R1/1"
+			if err := x.c.Sessions.Save(x.ctx, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, ok := refresh(1, 0)["Mine open /Lab 2/R1/1"]; !ok {
+		t.Error("the command of the user was changed")
+	}
+
+	// Another way to the same address, or another user, gives no login.
+	home, err := x.c.Sessions.Named(x.ctx, "CML2 Console Server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := x.c.Sessions.Get(x.ctx, home.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, proxy, other := server.Settings, "socks5://127.0.0.1:1", "root"
+	for name, y := range map[string]struct {
+		change func(*sessions.Settings)
+		want   string
+	}{
+		"as it was":     {func(*sessions.Settings) {}, login.ID},
+		"proxy":         {func(v *sessions.Settings) { v.Proxy = &proxy }, ""},
+		"proxy command": {func(v *sessions.Settings) { v.ProxyCommand = "nc %h %p" }, ""},
+		"another user":  {func(v *sessions.Settings) { v.Username = &other }, ""},
+		"of the login":  {func(v *sessions.Settings) { v.Username = nil }, login.ID},
+	} {
+		server.Settings = was
+		y.change(&server.Settings)
+		if err := x.c.Sessions.Save(x.ctx, server); err != nil {
+			t.Fatal(name, err)
+		}
+		if got, err := s.login(x.ctx, src); err != nil || got != y.want {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
+	}
+	if gns, err := s.Save(x.ctx, Inventory{Name: "GNS3", Kind: "gns3", URL: web.URL}, Inventory{}, false); err != nil {
+		t.Fatal(err)
+	} else if _, err := s.Refresh(x.ctx, gns.ID, ""); err == nil {
+		t.Error("only Cisco Modeling Labs can be asked again")
 	}
 }
 

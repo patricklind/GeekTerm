@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -182,6 +183,47 @@ func TestCertificate(t *testing.T) {
 	src.Pin = "SHA256:00"
 	if _, err := Fetch(t.Context(), src, "secret"); !errors.As(err, &c) || !c.Changed || len(*seen) != 1 {
 		t.Error(err, *seen)
+	}
+}
+
+// Equipment often makes its own certificate, for another name than the address
+// it is reached at. Once the user has accepted it, it counts for as long as it
+// is valid, and no other does.
+func TestAcceptedCertificateForAnotherName(t *testing.T) {
+	made := func(until time.Time) tls.Certificate {
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		x := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "cml-controller"}, DNSNames: []string{"cml-controller"}, NotBefore: time.Now().Add(-2 * time.Hour), NotAfter: until, IsCA: true, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, x, x, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	}
+	good, other, old := made(time.Now().Add(time.Hour)), made(time.Now().Add(time.Hour)), made(time.Now().Add(-time.Hour))
+	pin := func(c tls.Certificate) string { return fmt.Sprintf("SHA256:%X", sha256.Sum256(c.Certificate[0])) }
+	for name, x := range map[string]struct {
+		cert    tls.Certificate
+		pin     string
+		ok, ask bool
+		changed bool
+	}{
+		"not accepted yet":   {good, "", false, true, false},
+		"accepted":           {good, pin(good), true, false, false},
+		"another one":        {other, pin(good), false, true, true},
+		"accepted, too old":  {old, pin(old), false, false, false},
+		"another, too old":   {old, pin(good), false, true, true},
+		"too old, not known": {old, "", false, true, false},
+	} {
+		h, seen := netbox(t, 1, "")
+		s := httptest.NewUnstartedServer(h)
+		s.TLS = &tls.Config{Certificates: []tls.Certificate{x.cert}}
+		s.StartTLS()
+		_, err := Fetch(t.Context(), Source{URL: s.URL + "/nb", Pin: x.pin}, "secret")
+		var c *Certificate
+		if ask := errors.As(err, &c); x.ok != (err == nil) || ask != x.ask || ask && c.Changed != x.changed || !x.ok && len(*seen) != 0 {
+			t.Errorf("%s: %v, %d requests", name, err, len(*seen))
+		}
+		s.Close()
 	}
 }
 

@@ -197,12 +197,12 @@ func TestCML(t *testing.T) {
 		"POST /api/v0/authenticate": "ey.J.x",
 		"GET /api/v0/labs":          []string{"l1", "l2", "l3"},
 		"GET /api/v0/labs/l1/topology?exclude_configurations=true": m{"lab": m{"title": "Lab at Wed 22:21"}, "nodes": []m{
-			{"id": "n0", "label": "iosv-0", "node_definition": "iosv"}, {"id": "n1", "label": "ext", "node_definition": "external_connector"}, {"id": "n2", "label": "a/b", "node_definition": "iosxrv9000"}, {"id": "n3", "label": "x\ny", "node_definition": "iosv"}}},
+			{"id": "n0", "label": "iosv-0", "node_definition": "iosv"}, {"id": "n1", "label": "ext", "node_definition": "external_connector"}, {"id": "n2", "label": "a/b", "node_definition": "iosxrv9000"}, {"id": "n3", "label": "x\ny", "node_definition": "iosv"}, {"id": "n4", "label": "stopped", "node_definition": "iosv"}, {"id": "n5", "label": "unknown", "node_definition": "iosv"}}},
 		"GET /api/v0/labs/l2/topology?exclude_configurations=true": m{"lab": m{"title": "Same"}, "nodes": []m{{"id": "n0", "label": "R1", "node_definition": "csr1000v"}}},
 		"GET /api/v0/labs/l3/topology?exclude_configurations=true": m{"lab": m{"title": "Same"}, "nodes": []m{{"id": "n0", "label": "R1", "node_definition": "csr1000v"}}},
-		"GET /api/v0/labs/l1/lab_element_state":                    m{"nodes": m{"n0": "BOOTED"}},
-		"GET /api/v0/labs/l2/lab_element_state":                    m{"nodes": m{}},
-		"GET /api/v0/labs/l3/lab_element_state":                    m{"nodes": m{}},
+		"GET /api/v0/labs/l1/lab_element_state":                    m{"nodes": m{"n0": "BOOTED", "n4": "STOPPED"}},
+		"GET /api/v0/labs/l2/lab_element_state":                    m{"nodes": m{"n0": "BOOTED"}},
+		"GET /api/v0/labs/l3/lab_element_state":                    m{"nodes": m{"n0": "BOOTED"}},
 	}}
 	a.login = func(r *http.Request, body string) bool {
 		if r.Method == "POST" {
@@ -215,13 +215,22 @@ func TestCML(t *testing.T) {
 	defer s.Close()
 	src := Source{Kind: CML, URL: s.URL, User: "admin"}
 	l, err := Fetch(t.Context(), src, pass)
-	if err != nil || len(l) != 6 {
+	if err != nil || len(l) != 8 {
 		t.Fatal(l, err)
 	}
 	if d := l[0]; d.Protocol != "ssh" || d.Address != "127.0.0.1" || d.Port != 0 || d.User != "admin" || d.Command != "open /Lab at Wed 22:21/iosv-0/0" || d.Kind != "ios" || d.Status != "booted" || d.Why != "" || d.Key != s.URL+"/lab/l1/node/n0" {
 		t.Errorf("%+v", d)
 	}
+	if !l[0].Running {
+		t.Errorf("%+v", l[0])
+	}
 	for _, d := range l[1:] {
+		if d.Name == "stopped" || d.Name == "unknown" { // it has a console once it is started
+			if d.Running || d.Why != "" {
+				t.Errorf("%+v", d)
+			}
+			continue
+		}
 		if d.Why == "" {
 			t.Errorf("%+v", d)
 		}

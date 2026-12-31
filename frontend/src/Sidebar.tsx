@@ -1,10 +1,10 @@
 import { Events } from "@wailsio/runtime";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Folder, type Item, type Tree } from "./api";
-import { t } from "./i18n";
+import { api, type Folder, type Item, type Labs, type Tree } from "./api";
+import { locale, t } from "./i18n";
 import { findRow, flatten, rowKey, treePositions, type Cursor, type Row, type Status } from "./logic";
 import { carry, useAim, useOverKey } from "./snap";
-import { Icon, keep, kept, statusText, type MenuAt } from "./ui";
+import { Icon, keep, kept, labState, statusText, type MenuAt } from "./ui";
 
 const H = 26, PAGE = 500;
 interface Page { items?: Item[]; wait: Promise<Item[]> }
@@ -23,6 +23,8 @@ export interface SidebarActions {
   deleteFolder(f: Folder, done: () => void): void;
   exportFolder(id: string): void;
   openFolder(f: Folder): void;
+  /** Asks Cisco Modeling Labs which nodes run now. */
+  refreshLab(source: string): void;
   editSeveral(items: Item[], done: () => void): void;
   menu(m: MenuAt): void;
   error(e: unknown): void;
@@ -36,6 +38,15 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
     load();
     return Events.On("changed", (e) => { if (e.data === "startup") load(); });
   }, []);
+  const [labs, setLabs] = useState<Labs>({ folders: [], nodes: {} });
+  const labTurn = useRef(0); // only the answer to the last question counts
+  useEffect(() => {
+    const load = () => { const n = ++labTurn.current; void api.labs().then((x) => { if (n === labTurn.current) setLabs(x); }, () => {}); };
+    load();
+    const off = Events.On("changed", (e) => { if (e.data === "labs") load(); });
+    return () => { labTurn.current++; off(); };
+  }, [version]);
+  const labOf = (folder: string) => labs.folders.find((x) => x.folder === folder)?.source;
   const [open, setOpen] = useState(() => new Set(kept("open", ["$fav", "$recent", "$all"])));
   useEffect(() => keep("open", [...open]), [open]);
   const [query, setQuery] = useState("");
@@ -151,7 +162,9 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
   const menu = (e: { clientX: number; clientY: number }, r: Row, i: number) => {
     setCursor(i);
     if (r.kind === "folder") {
+      const lab = labOf(r.id);
       act.menu({ x: e.clientX, y: e.clientY, items: [
+        ...(lab ? [{ label: t("Update running nodes"), run: () => act.refreshLab(lab) }, null] : []),
         { label: t("Connect to all"), run: () => act.openFolder(r.folder) }, null,
         { label: t("New session here…"), run: () => act.editSession(null, r.id) }, { label: t("New subfolder…"), run: () => act.editFolder(null, r.id) }, null,
         { label: t("Rename and settings…"), run: () => act.editFolder(r.folder, r.folder.parentId) }, { label: t("Export…"), run: () => act.exportFolder(r.id) }, { label: t("Delete…"), danger: true, run: () => removeFolder(r.folder) }] });
@@ -237,11 +250,11 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
         <div style={{ height: rows.length * H }} className="rows">
           {rows.slice(first, last).map((r, k) => {
             const i = first + k, it = item(r), sel = it && picked.has(it.id), to = target(r);
-            const position = positions[i];
+            const position = positions[i], node = it && labs.nodes[it.id], lab = r.kind === "folder" ? labOf(r.id) : undefined;
             return (
               <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
-                className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + (position.level - 1) * 14 }}
-                title={it ? `${[it.name, it.host].filter(Boolean).join(" · ")}\n${on.has(it.id) ? `${says[on.get(it.id)!]}\n` : ""}${t("Double-click or press Enter to connect")}` : undefined}
+                className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}${node && !node.running ? " off" : ""}`} style={{ top: i * H, paddingLeft: 8 + (position.level - 1) * 14 }}
+                title={it ? `${[it.name, it.host].filter(Boolean).join(" · ")}\n${node ? `${t("{state} at {time}", { state: labState(node), time: new Date(node.at * 1000).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })}\n` : ""}${on.has(it.id) ? `${says[on.get(it.id)!]}\n` : ""}${t("Double-click or press Enter to connect")}` : undefined}
                 data-folder={to ?? undefined} onPointerDown={(e) => { if (r.kind === "folder") carry(e, { k: "folder", folder: r.folder }, r.folder.name); else if (it) { const all = chosen(it); carry(e, { k: "items", items: all }, all.length === 1 ? it.name : t("{n} sessions", { n: all.length })); } }}
                 onClick={(e) => click(e, r, i)} onDoubleClick={() => r.kind === "session" && activate(r)} onContextMenu={(e) => { e.preventDefault(); menu(e, r, i); }}>
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
@@ -250,9 +263,12 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
                 <span className="label">
                   <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
                   {it && on.has(it.id) && <i key={it.id} className={`dot ${on.get(it.id)}`} role="img" aria-label={says[on.get(it.id)!]} />}
-                  {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
+                  {node && <span className="host">{labState(node)}</span>}
+                  {it && !node && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
                   {r.kind === "folder" && r.folder.sessionCount > 0 && <span className="host">{r.folder.sessionCount}</span>}
                 </span>
+                {/* The menu of the row has it too, for the keyboard and for screen readers. */}
+                {lab && <button type="button" className="again" tabIndex={-1} aria-hidden="true" title={t("Update running nodes")} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); box.current?.focus({ preventScroll: true }); }} onClick={(e) => { e.stopPropagation(); setCursor(i); act.refreshLab(lab); }}><Icon name="refresh" /></button>}
               </div>
             );
           })}

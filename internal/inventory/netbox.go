@@ -66,6 +66,7 @@ type Device struct {
 	Port     int
 	User     string
 	Command  string
+	Running  bool // so it has a console now; told by Cisco Modeling Labs only
 	Why      string
 }
 
@@ -364,7 +365,8 @@ func client(host, pin string) *http.Client {
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS12,
 				// A custom verifier is required to show an unknown certificate for
-				// explicit acceptance. trusted() verifies its host, validity and pin.
+				// explicit acceptance. trusted() verifies its host and signer, or that it
+				// is the very one that was accepted, and its validity.
 				InsecureSkipVerify: true,
 				VerifyConnection:   func(s tls.ConnectionState) error { return trusted(s, host, pin) },
 			},
@@ -379,6 +381,15 @@ func trusted(s tls.ConnectionState, host, pin string) error {
 	leaf := s.PeerCertificates[0]
 	sum := sha256.Sum256(leaf.Raw)
 	have := fmt.Sprintf("SHA256:%X", sum)
+	if pin != "" && pin == have {
+		// The user has compared this very certificate and accepted it for this
+		// server, so it does not matter who signed it or which name it holds:
+		// equipment often has one made for another name than its address.
+		if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+			return errors.New("the certificate that you trusted is not valid at this time; renew it on the server, or check the clock")
+		}
+		return nil
+	}
 	more := x509.NewCertPool()
 	for _, c := range s.PeerCertificates[1:] {
 		more.AddCert(c)
@@ -390,23 +401,8 @@ func trusted(s tls.ConnectionState, host, pin string) error {
 	if name == "" {
 		return errors.New("the server has no certificate")
 	}
-	verify := func(pool *x509.CertPool) error {
-		_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Intermediates: more, Roots: pool})
-		return err
-	}
-	err := verify(roots)
+	_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Intermediates: more, Roots: roots})
 	good := err == nil
-	if pin != "" && pin == have {
-		if good {
-			return nil
-		}
-		// A user-accepted, self-signed certificate can be its own trust anchor.
-		pinned := x509.NewCertPool()
-		pinned.AddCert(leaf)
-		if verify(pinned) == nil {
-			return nil
-		}
-	}
 	if good && pin == "" {
 		return nil
 	}

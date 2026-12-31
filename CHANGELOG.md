@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### New features
+- The folder of a Cisco Modeling Labs server has **Update running nodes**. It makes sessions of the nodes that run, in a folder for each lab, and shows in the session list whether each node runs. Double-click a node to open its console.
+- When nodes are fetched from Cisco Modeling Labs, only those that run are ticked beforehand. A new folder uses the credential profile of your session to the same server and user, if there is exactly one.
+
+### Fixes
+- A server certificate that you have accepted by its fingerprint works again when it is made for another name than the address, as on Cisco Modeling Labs. Since 0.11.1 GeekTerm kept asking about the same certificate. An accepted certificate that has expired is refused with a message of its own.
+
 ### Tests
 - Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.
 

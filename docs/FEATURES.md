@@ -131,7 +131,7 @@ Encryption of the data, and the same sessions on several computers through iClou
 
 Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
 
-Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with a console opened on each. EVE-NG and Cisco Modeling Labs are built from their published interfaces and tried with imitated servers only.
+Consoles of labs as sessions: done for GNS3, tried against 2.2.54 and 3.0.5 with a console opened on each. EVE-NG is built from its published interface and tried with an imitated server only. Cisco Modeling Labs can be asked again from the folder of the server, which adds the nodes that run and shows the state of each; reading the nodes and their states has been tried against a real server, opening a console only against an imitated one.
 
 Profiles for 13 kinds of equipment, with commands, colours and output without pauses: done, written from the vendors' documentation and tried with simulated equipment only.
 

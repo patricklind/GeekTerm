@@ -9,7 +9,7 @@ import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
 import { StartupDialog } from "./startup";
 import { ProxiesDialog } from "./proxies";
-import { InventoryDialog } from "./inventory";
+import { InventoryDialog, LabDialog } from "./inventory";
 import { endText, SchedulesDialog } from "./schedules";
 import { LockDialog } from "./lock";
 import { setOwn, themeOf } from "./schemes";
@@ -43,7 +43,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
-type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "lab"; id: string } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -894,6 +894,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     },
     exportFolder: (id: string) => void exportFolder(id),
     openFolder: (f: Folder) => void openFolder(f),
+    refreshLab: (id: string) => setDialog({ k: "lab", id }),
     editSeveral: (v: Item[], done: () => void) => setDialog({ k: "several", v, done }),
     menu: setMenu, error: fail,
   }), [fail]);
@@ -1066,6 +1067,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       {dialog?.k === "welcome" && <Welcome fresh={!!fresh} prefs={prefs} save={(p) => api.changePreferences(p).then(() => setPrefs((old) => ({ ...old, ...p })))} run={after} done={() => setDialog(null)} />}
       {dialog?.k === "startup" && <StartupDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "proxies" && <ProxiesDialog onClose={() => setDialog(null)} />}
+      {dialog?.k === "lab" && <LabDialog id={dialog.id} onClose={() => setDialog(null)} done={(r) => { setDialog(null); say(r.running === 1 ? (r.added ? t("1 node runs, and {added} were added", { added: r.added }) : t("1 node runs")) : r.added ? t("{n} nodes run, and {added} were added", { n: r.running, added: r.added }) : t("{n} nodes run", { n: r.running })); }} />}
       {dialog?.k === "inventory" && <InventoryDialog onClose={() => setDialog(null)} done={(n) => say(n === 1 ? t("1 session was saved") : t("{n} sessions were saved", { n }))} />}
       {dialog?.k === "schedules" && <SchedulesDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "settings" && <SettingsDialog prefs={saved} preview={setPreview} open={after} onSaved={(x) => setPrefs((all) => ({ ...all, ...x }))} onClose={() => setDialog(null)} />}

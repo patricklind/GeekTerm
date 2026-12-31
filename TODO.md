@@ -27,7 +27,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 The keychain of the system in the running program
 - [ ] 👤 The synchronisation between two real computers through iCloud Drive, OneDrive and Google Drive; so far only with a folder that imitates iCloud Drive, on one Mac
 - [ ] 👤 The first steps, encryption and moving the data on Windows
-- [ ] 👤 Consoles from a real EVE-NG server and a real Cisco Modeling Labs server; so far only imitated ones
+- [ ] 👤 Consoles from a real EVE-NG server, so far only an imitated one, and a console opened on a real Cisco Modeling Labs server, where so far only the nodes and their states have been read
 - [ ] 👤 PuTTY keys made by PuTTY itself
 - [ ] 👤 Xmodem, Ymodem, Zmodem, Kermit, TFTP and SCP with equipment
 - [ ] 👤 An Intel Mac

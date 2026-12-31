@@ -1,6 +1,6 @@
 // Small shared building blocks.
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { message } from "./api";
+import { message, type LabNode } from "./api";
 import { whenOpen } from "./shut";
 import { t } from "./i18n";
 import { bytes, pace, type Sample, type Status } from "./logic";
@@ -93,6 +93,12 @@ function Named({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { for (const el of ref.current!.querySelectorAll("input, select, textarea")) if (!el.hasAttribute("aria-label")) el.setAttribute("aria-label", label); });
   return <div className="named" ref={ref}>{children}</div>;
+}
+
+/** What Cisco Modeling Labs says about a node, in words. */
+export function labState(n: LabNode): string {
+  const words: Record<string, string> = { booted: t("Running"), started: t("Started"), stopped: t("Stopped"), defined_on_core: t("Not started"), queued: t("Waiting to start"), disconnected: t("Disconnected"), "": t("Not found in the lab") };
+  return words[n.state] ?? n.state;
 }
 
 /** Tabs in a dialog: the arrow keys move between them. */

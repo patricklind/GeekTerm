@@ -44,10 +44,14 @@ export interface Inventory { id: string; kind: "" | "librenms" | "gns3" | "eveng
 export interface InventoryPreview {
   id: string; unlock: string; folder: string; same: number; logins: string[]; plain: boolean;
   certificate: { fingerprint: string; subject: string; issuer: string; until: number; reason: string; changed: boolean; trusted: boolean } | null;
-  new: { key: string; name: string; host: string; folder: string; info: string; known: boolean }[];
+  new: { key: string; name: string; host: string; folder: string; info: string; known: boolean; off: boolean }[];
   changed: { session: string; name: string; host: string; newName: string; newHost: string }[];
   gone: { name: string; reason: string }[]; skipped: { name: string; reason: string }[];
 }
+/** What the session list shows about nodes in Cisco Modeling Labs, as the server last told it. */
+export interface LabNode { state: string; running: boolean; at: number }
+export interface Labs { folders: { source: string; folder: string }[]; nodes: Record<string, LabNode> }
+export interface LabRefresh { unlock: string; certificate: InventoryPreview["certificate"]; running: number; added: number }
 export interface AgentKey { key: string; fingerprint: string; type: string; comment: string; public: string }
 export interface KeyTarget { user: string; address: string }
 export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
@@ -324,6 +328,8 @@ export const api = {
   saveInventory: (x: Inventory, before: Inventory, follow = false) => n<Inventory>("Save", x, before, follow),
   deleteInventory: (id: string) => n<void>("Delete", id),
   fetchInventory: (id: string, master: string) => n<InventoryPreview>("Fetch", id, master),
+  labs: () => n<Labs>("Labs"),
+  refreshLab: (id: string, master: string) => n<LabRefresh>("Refresh", id, master),
   importInventory: (id: string, c: { add: string[]; change: string[]; plain: boolean }) => n<number>("Import", id, c),
   templates: () => y<Template[]>("Templates"),
   saveTemplate: (x: Template) => y<void>("SaveTemplate", x),

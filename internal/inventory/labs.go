@@ -483,9 +483,12 @@ func (l *labs) cml(ctx context.Context) error {
 			}
 			d := Device{Key: l.base + "/lab/" + clean(id) + "/node/" + clean(n.ID), Name: clean(n.Label), Host: l.host, Address: l.host, Site: clean(lab.Lab.Title), Role: clean(n.Kind), Status: strings.ToLower(clean(states.Nodes[n.ID])), Kind: labKind(n.Kind),
 				Protocol: "ssh", User: l.user, Command: "open /" + path + "/0"}
+			// A node has its console from when it is started, and some never tell
+			// that they have booted.
+			d.Running = d.Status == "started" || d.Status == "booted"
 			switch {
 			case n.Kind == "external_connector" || n.Kind == "unmanaged_switch":
-				d.Why = "it has no console"
+				d.Why, d.Running = "it has no console", false
 			// The console server finds a node by these names, with / between.
 			case strings.Contains(lab.Lab.Title, "/") || strings.Contains(n.Label, "/") || clean(path) != path:
 				d.Why = "the name of the lab or the node cannot be used by the console server"
