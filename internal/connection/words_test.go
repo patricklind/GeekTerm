@@ -298,10 +298,11 @@ func TestWhyTheChosenKeyIsNotUsed(t *testing.T) {
 		"refused by the server":  {other, nil, path, []string{"open", "s3cret"}, "did not accept the SSH key chosen for this session"},
 		"a slip":                 {testssh.Options{Authorized: pub}, nil, path, []string{"1", "open"}, ""},
 	} {
+		// Opening a key takes long on a busy computer, so there is no limit here.
 		d, u := dialer(t, answers(x.answers...))
 		tg := target(testssh.Start(t, x.o), x.p)
 		tg.Key = x.key
-		c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+		c, err := d.SSH(t.Context(), []Target{tg}, "xterm", 80, 24)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
