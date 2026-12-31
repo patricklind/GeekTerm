@@ -174,3 +174,42 @@ func TestQuitWhileComparing(t *testing.T) {
 		t.Errorf("%d bytes are left, saved %+v", len(b), saved)
 	}
 }
+
+// What an upload has left is being removed when the network falls silent. The
+// next upload waits for that, and can be cancelled all the same.
+func TestQuitWhileAnUploadWaitsForTheSweep(t *testing.T) {
+	big := make([]byte, 64<<20)
+	rand.Read(big)
+	for _, cancel := range []bool{true, false} {
+		b, x := overCable(t)
+		b.Limit = 500 * time.Millisecond
+		for _, n := range []string{"one", "two"} {
+			if err := b.Upload("t", b.dir, b.Pick([]string{write(t, big, b.near, n)}), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for l := b.Transfers("t"); l[0].Done < 4<<20; l = b.Transfers("t") {
+			if ended(l[0].State) {
+				t.Fatalf("too fast: %+v", l[0])
+			}
+		}
+		x.cut()
+		b.Cancel(b.Transfers("t")[0].ID)
+		for end := time.Now().Add(10 * time.Second); !ended(b.Transfers("t")[0].State); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the first one does not end")
+			}
+		}
+		lock := b.sweep("here")
+		if lock.TryRLock() {
+			t.Fatal("the lock is free, so this tests nothing")
+		}
+		if cancel {
+			b.Cancel(b.Transfers("t")[1].ID)
+			if x := b.last(t); x.State != "cancelled" {
+				t.Errorf("%+v", x)
+			}
+		}
+		quits(t, b.Manager)
+	}
+}

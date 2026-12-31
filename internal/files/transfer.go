@@ -348,12 +348,14 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 		var sweep *sync.RWMutex
 		if j.t.Up && j.place != "" {
 			sweep = m.sweep(j.place)
-			sweep.RLock()
+			err = enter(ctx, sweep)
 		}
-		m.update(j, true, func(t *Transfer) { t.State = "running" })
-		err = j.run(j, c)
-		if sweep != nil {
-			sweep.RUnlock()
+		if err == nil {
+			m.update(j, true, func(t *Transfer) { t.State = "running" })
+			err = j.run(j, c)
+			if sweep != nil {
+				sweep.RUnlock()
+			}
 		}
 	}
 	resume := false
