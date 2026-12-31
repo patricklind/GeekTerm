@@ -124,8 +124,10 @@ func TestSyncCopiedData(t *testing.T) {
 	t.Cleanup(func() { c.Close() })
 	b := &machine{c, t, NewSessionService(c), NewSystemService(c), NewSyncService(c)}
 	// The key is in the keychain of the other computer.
+	b.Sync.one.Lock()
 	b.Sync.conf.Key = "keychain:00000000-0000-4000-8000-000000000000"
 	b.Sync.folder = nil
+	b.Sync.one.Unlock()
 	must(0, b.syn.Stop(ctx, false))
 	b.start(dir, true)
 	a.sync()
