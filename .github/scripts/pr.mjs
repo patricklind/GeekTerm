@@ -137,6 +137,12 @@ function mergeOne(number) {
   // It is refused if anything was pushed since.
   gh('api', '-X', 'PUT', `repos/${repo}/pulls/${number}/merge`, '-f', `sha=${pr.head.sha}`, '-f', 'merge_method=squash', '-f', `commit_title=${pr.title} (#${number})`, '--silent')
   write(`- ${number} was merged.`)
+  // GitHub deletes the branch only after a person has merged. One that has got
+  // something new since is left alone.
+  const branch = pr.head.ref.split('/').map(encodeURIComponent).join('/')
+  try {
+    if (api(`git/ref/heads/${branch}`).object.sha === pr.head.sha) gh('api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${branch}`, '--silent')
+  } catch { write(`- The branch of ${number} could not be deleted.`) }
   return true
 }
 
