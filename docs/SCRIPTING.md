@@ -10,8 +10,8 @@ Choose **Record**, do the work in the terminal, and choose **Stop recording**. T
 
 - Lines come from the screen, so corrections and completed words come out right.
 - An answer to a question for a password becomes `send_password()`. What the equipment does not repeat is not recorded, only a remark that something was typed. Passwords written *in* a command are on the screen, and are recorded; take them out.
-- Commands are run with `do()`, which stands at the top of the script. It stops the script when the equipment refuses a command, so that the next one does not land in the wrong place.
-- A single key is recorded as an answer to `[confirm]`, `(y/n)` and `[y/n]`. Other keys without Enter are not.
+- Commands that show something (`show`, `display`, `get`) become `print(run(...))`. Others are run with `do()`, which stands at the top of the script. It stops the script when the equipment refuses a command, so that the next one does not land in the wrong place.
+- A single key is recorded as an answer to `[confirm]`, `(y/n)` and `[y/n]`. Ctrl+C, Ctrl+D and Ctrl+Z are recorded too. Other keys without Enter are not. A recording holds at most 1,000 steps.
 
 ## Functions
 
@@ -22,7 +22,7 @@ Choose **Record**, do the work in the terminal, and choose **Stop recording**. T
 | `wait(text, timeout=30, regex=False)` | Waits for a text, or one of a list of texts, and gives everything up to and with it. Gives `None` if it does not come |
 | `send_password(timeout=30)` | Waits for a question for a password and answers it from the session's credential profile, or asks you. The script never sees the password |
 | `find(pattern, text)` | A list of matches of a [regular expression](https://github.com/google/re2/wiki/Syntax), up to 10,000 matches and 100,000 match and capture values per call. With groups, each match is a tuple. `^` and `$` match at every line. An error is returned if the result would exceed either limit |
-| `save(name, text)` | Saves a file in GeekTerm's `output` folder (**Terminal > Show Folder with Script Files**). A file is never replaced; the new one gets a number |
+| `save(name, text)` | Saves a file in GeekTerm's `output` folder (**Terminal > Show Folder with Script Files**). A file is never replaced; the new one gets a number. The name keeps the ending `.txt`, `.log`, `.cfg`, `.conf`, `.csv`, `.json` or `.xml`; any other name gets `.log` after it |
 | `print(...)` | Shows a text in the panel |
 | `sleep(seconds)` | Waits |
 | `now()` | Date and time for a file name: `2026-01-31_142500` |
@@ -64,5 +64,5 @@ if wait("assword:", timeout=5):
 - A loop may turn about a million times in all. Pick things out of long texts with `find` rather than letter by letter.
 - You are asked first when a script runs in several terminals, or holds a command that may restart equipment or delete something. The check knows common commands only, and cannot see a command that the script puts together.
 - `run` finds the end of the output by the prompt. It needs a prompt that ends in `#`, `>`, `$`, `%` or `]`, or that looks the same before and after. Use `send` and `wait` for anything else.
-- The largest script is 64 KB. A run may print 1 MB and save 16 MB in at most 1000 files.
-- Scripts are stored unprotected in GeekTerm's database. Do not write passwords in them.
+- The largest script is 64 KB, and there can be 200 of them. A run may print 1 MB and save 16 MB in at most 1000 files.
+- Scripts are stored unprotected in GeekTerm's database, unless you encrypt all of GeekTerm's data. If you synchronise with other computers, scripts are sent to them too. Do not write passwords in them.

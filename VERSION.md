@@ -58,9 +58,9 @@ make scan
 make sbom
 ```
 
-The dry run sees only local tags and creates none. Security scans may require internet. Run platform tests on the relevant machines.
+The dry run sees only local tags and creates none. If the version has a tag already, it also asks GitHub about its release, which needs `gh`. Security scans may require internet. Run platform tests on the relevant machines.
 
-- Confirm review and GitHub Actions results for the exact commit. Require version and changelog checks, formatting, workflow lint, Go vet, race tests on macOS, TypeScript, frontend tests, production builds, relay tests, vulnerability scans and component inventories.
+- Confirm review and GitHub Actions results for the exact commit. Require version and changelog checks, formatting, workflow lint and safety, shell scripts, the search for secrets, Go vet, race tests on macOS and Linux, Go tests on Windows, `make lab`, TypeScript, frontend tests, production builds, relay tests, vulnerability scans and component inventories. The job `passed` is one result for all of them.
 - Verify macOS packages, Windows AMD64 and ARM64 builds, startup and installation. Test keyboard input and rendered output for terminal changes. Check offline startup and recovery using isolated data. Record platform gaps. Claim Linux assets only after verified builds.
 - Use clean Windows machines and separate profiles. Check restart, displayed version, user data and removal. A failed upgrade must leave a usable installation.
 
@@ -79,7 +79,7 @@ Test UAC cancellation interactively. An elevated CI runner cannot prove that int
 1. After review and successful checks, merge the approved change to main only when authorized. Verify the commit and workflow again. Diagnose failed checks before proceeding.
 2. The tag job runs `packaging/release/tag.sh`. It checks version order and the changelog, creates and pushes the tag, then creates a unique `vX.Y.Z-release.RUN_ID` helper tag at the same commit and dispatches `release.yml` there. The helper ref lets GitHub load the release workflow and satisfy tag-only environment protection; the workflow still publishes the existing `vX.Y.Z` tag. It downloads artifacts from that exact main Build run. Do not run a parallel manual tagging process.
 3. `release.yml` verifies that the successful main Build run produced artifacts from the same application source and version, then downloads those exact run-scoped artifacts. It does not rebuild or retest the application. The publishing job runs on the tag ref in the protected GitHub `release` environment. Approve a pending deployment only after verifying the tag, source run and artifacts. Never display or commit `UPDATE_KEY`.
-4. The release workflow generates notes, signs the normal release update manifest, attests files, computes checksums and runs `gh release create` with `--verify-tag`. It fails if the tag already has a release or any expected artifact is missing.
+4. The release workflow generates notes, signs the normal release update manifest, attests files, computes checksums and runs `gh release create` with `--verify-tag`. It fails if the tag already has a release or a program, installer or package is missing. The job `verify` then downloads the release and checks its checksums and attestations.
 5. Report the actual tag, commit, GitHub URL, job results and verified assets. Distinguish a proposal, a tag, a running build and a published release.
 
 ## 6. Verify downloads

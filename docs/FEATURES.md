@@ -4,26 +4,26 @@ What GeekTerm can do today and what is planned.
 
 **Done** = implemented and checked by a test or in the running application. **Partly** = the note says what is missing. **No** = not started.
 
-Status: 61 done, 34 partly, 21 not started, of 116.
+Status: 61 done, 35 partly, 20 not started, of 116.
 
 | Area | Function | Status | Note | Phase |
 |---|---|---|---|---|
 | Protocols | SSH2 | Done | Tested against OpenSSH, not against network devices | 1 |
-|  | Local shell, with a choice of which | Partly | macOS checked; Windows (PowerShell, Command Prompt and Git Bash tried by tests, WSL not), not tried in the window; Linux untested | 1–2 |
+|  | Local shell, with a choice of which | Partly | macOS checked; Windows (PowerShell, Command Prompt and Git Bash tried by tests, WSL not), typed into in the window of a test build by GitHub Actions (x64), not used by hand; on Linux the tests start shells, but there is no desktop program | 1–2 |
 |  | Run a command instead of a shell on connect | Done | SSH; tried against a simulated server only | 2 |
 |  | Telnet, including window size (NAWS) | Done | Off until allowed for each session; tested against simulated servers, not against network devices | 2 |
 |  | Telnet over TLS | Done | Certificates are checked, and unknown ones accepted like host keys; tested against telnetd behind stunnel, not with equipment. No certificate of your own | 7 |
 |  | Serial ports | Partly | Speed, data bits, parity, stop bits, break and flow control (RTS/CTS or XON/XOFF). Tested with a simulated line, not with hardware; RTS/CTS only that it is turned on | 2 |
 |  | Named pipes to virtual machines | No |  | 7 |
 |  | Raw TCP | Done | Off until allowed for each session | 2 |
-|  | SSH1 | No | Broken protocol; decision pending | 7 |
+|  | SSH1 | No | Broken protocol; decided against for now | 7 |
 |  | TN3270 | No |  | 7 |
 |  | RDP | No |  | 7 |
 |  | TAPI modem | No |  | 7 |
 |  | IPv6 addresses | Done |  | 1 |
 | SSH login | Password, public key, keyboard-interactive | Done |  | 1 |
 |  | RSA, ECDSA, Ed25519 keys | Done | Checked with OpenSSH, from a file and from an agent: RSA 2048 and 3072, P-256, P-384, P-521 and Ed25519 | 1 |
-|  | DSA keys | No | Broken algorithm; decision pending | 7 |
+|  | DSA keys | No | Broken algorithm; decided against for now | 7 |
 |  | PuTTY PPK keys | Partly | Versions 2 and 3, written from the published format. No file made by PuTTY itself has been tried. Argon2d is not supported | 3 |
 |  | A key of its own for a session or folder | Done | A file, or one key in the system's agent or 1Password's. No other key is offered then. Public Key Assistant saves its choice on the active saved session after a successful install or when the key is already present | 3 |
 |  | OpenSSH certificates | Done | Beside the key, at a path of its own, or with the key in an agent | 3 |
@@ -58,16 +58,16 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Scrollback | Done | Up to 1,000,000 lines; global, folder or session setting | 1 |
 |  | Colour schemes | Done | Nine and your own, for the whole application, a folder or a session. Import from iTerm2, Windows Terminal, kitty, Ghostty and X resources, tried with files written for the tests | 2 |
 |  | Cursor, line height, spacing, bell, bold and contrast | Partly | Global preferences can be overridden by folder or session, with a field-level reset to inheritance; packaged per-session behavior has not been checked by hand | 2 |
-|  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
+|  | Alt as Meta (Emacs mode) | Partly | A setting for Option on macOS, also for a folder or a session, not tried by hand; Alt on Windows and Linux is Meta already, not tried there | 2 |
 |  | Find in terminal | Partly | Includes regular expressions, and shows which match is marked out of how many (counts to 1,000) | 1 |
 |  | Column selection | Partly | Provided by xterm.js, not tried | 1 |
 |  | Copy on select | Partly | Enabled by default; can be overridden by folder or session. Settled terminal selections replace the system clipboard. Not yet verified in the packaged app | 1 |
 |  | Paste with middle or right click | Done | Global settings can be overridden by folder or session; tried in the interface test only | 2 |
 |  | Copy with colours | Partly | From the right-click menu, as HTML and text; checked in a browser, not yet in the packaged application. A block selection is copied without colours | 2 |
-|  | Multi-line paste confirmation | Partly | Logic tested; dialog tried with a simulated core, not in the real window | 1 |
+|  | Multi-line paste confirmation | Partly | Can be turned off, also for a folder or a session, but GeekTerm always asks when a line may restart or delete something. Logic tested; dialog tried with a simulated core, not in the real window | 1 |
 |  | Line and character send delay, wait for prompt | Done | For pastes; the command line has its own pace | 2 |
 |  | Anti-idle text | Done | Not while a line is half written or a password is asked for | 2 |
-|  | Open links | Done | Always shows the real address first | 1 |
+|  | Open links | Done | Always shows the real address first. Opens with a click, or with Cmd or Ctrl and a click; also a choice for a folder or a session | 1 |
 |  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting of a selected text | Done | From the right-click menu, in all terminals of the window until it closes | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | Partly | Text, script and menu, for the application, a folder or a session. A key cannot start another program | 2 |
@@ -107,12 +107,12 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
 |  | Danish and English interface | Done | Follows the language of the system, or a choice | 1 |
-| Automation | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Tested against a simulated switch and a local shell, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |
+| Automation | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Each script runs in a process of its own and is stopped when it uses more than 512 MB of memory. Tested against a simulated switch, a local shell and OpenSSH in Docker, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |
 |  | VBScript, JScript, PerlScript, COM | No |  | 7 |
 |  | Script recorder and editor | Done | Editor with a check before saving, and a recorder; tested with a simulated switch. Single keys are recorded only as answers to yes or no | 5 |
 |  | Command line: open a session or address | Done | SSH addresses and saved sessions; tried on macOS | 2 |
 |  | Saved configurations of equipment: versions, comparison, search | Partly | 13 kinds of equipment, encrypted. Tested with simulated answers, not with real devices. By the clock while GeekTerm is open and not locked | 5 |
-|  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 11 kinds of equipment, one device at a time. Cisco IOS / IOS XE PEM certificate import is supported; tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
+|  | Send a configuration: preview, a yes first, stop at a refusal, comparison afterwards | Partly | 12 kinds of equipment, one device at a time. Cisco IOS / IOS XE PEM certificate import is supported; tried with simulated answers and FRRouting, not with equipment from the makers | 5 |
 |  | Command line tools for transfer, shell and keys | No |  | 5 |
 | Transfer | SFTP tab, drag and drop | Partly | A panel next to the terminal; drop files on it to send them. Interrupted downloads can resume after a restart, also after a forced stop, for the same verified server identity. Uploads resume after a lost connection while GeekTerm runs. No dragging files out | 5 |
 |  | X/Y/Zmodem, Kermit, ASCII and binary send | Partly | All built; tested with `sz`/`rz`, C-Kermit and G-Kermit over SSH and Telnet, not with equipment or a serial line | 5 |
@@ -120,7 +120,7 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 |  | SCP; FTP, FTPS, WebDAV, S3 | Partly | SCP for files whose names are known, tested with OpenSSH; the others not started | 5, 7 |
 | Printing | Print screen, selection, automatic and host-based | No |  | 7 |
 | Deployment | Installer for each platform | Partly | macOS disk image and `.pkg` (Apple silicon and Intel); Windows installer and `.msi` (Intel/AMD and ARM), installed and removed by GitHub Actions; nothing for Linux | 8 |
-|  | MSI for Group Policy | No |  | 8 |
+|  | MSI for Group Policy | Partly | The `.msi` packages install for everybody on the computer; installing them through Group Policy has not been tried | 8 |
 |  | Choose the configuration folder | Done | At the first start and later; also through an environment variable. Tried on macOS | 8 |
 |  | Update check | Done | Opt-in. Also fetches and installs, with signed versions only. A real update was tried on macOS, and is tried on Windows for each change. Also when it is installed for all users on Windows | 8 |
 |  | Report a bug | Partly | Through the browser. The receiver that makes an account unnecessary is built and tested against a simulated GitHub, but not put up | 8 |
@@ -128,6 +128,10 @@ Status: 61 done, 34 partly, 21 not started, of 116.
 ## Beyond the list
 
 Encryption of the data, and the same sessions on several computers through iCloud Drive, OneDrive, Google Drive or a shared folder, encrypted: built, tried on macOS with a folder that imitates iCloud Drive, not with the real cloud programs. See [YOUR-DATA.md](YOUR-DATA.md).
+
+Reconnection when the network was lost: done. It waits longer between attempts, never tries again after a refused login, and can be set for everything, a folder or a session.
+
+A command palette for menus, saved commands, open terminals and sessions, favorites and recent sessions in the session list, and a backup of the database: built. A number on the icon in the Dock (macOS) or a flashing button on the taskbar (Windows and Linux) when something happened: built, but nobody has seen the number or the flash.
 
 Sessions from the equipment in NetBox and LibreNMS, which are only read: done, tried against NetBox 4.7.8 and LibreNMS 26.12.2.
 

@@ -39,7 +39,7 @@ Some changes cannot be seen: FortiOS writes the same password or private key in 
 
 **Send configuration…** sends lines that you write, or take from a file, to the equipment in this terminal or in all connected ones in the window.
 
-1. Write only the lines to change, as you would in the terminal. Empty lines and remarks are left out, and so are `configure terminal`, `end` and the like first and last, since GeekTerm sends those itself. In the middle they are refused, and so are commands that save.
+1. Write only the lines to change, as you would in the terminal. Empty lines and remarks are left out, and so are `configure terminal`, `end` and the like first and last, since GeekTerm sends those itself. In the middle, commands that would end the change are refused, and so are commands that save. At most 5,000 lines of up to 1,000 characters can be sent at a time.
 2. GeekTerm shows all that will be sent, with its own commands in grey. Nothing has been sent yet. Lines that may cut your connection, or that remove or restart something, are marked, and you must say that you have looked at them. GeekTerm only knows some such commands, so a line without a mark is not a promise. The prompt is shown beside each terminal, so that you can see which device it is on now. Equipment that is open in two terminals gets the change once.
 3. When you say yes, GeekTerm reads and saves the configuration, sends the lines one at a time, and waits for the prompt after each. Nothing is sent if the terminal already stands in the configuration, or if its prompt has changed since you saw the plan. It stops at the first line that is refused, that asks a question, or that leaves the configuration. Typing in the terminal also stops it.
 4. It reads the configuration again, and **See changes** shows what became different. This is also done after a refusal, since some of the lines may be in effect.
@@ -66,7 +66,7 @@ More than one device is taken one at a time, and the rest are left alone when it
 - GeekTerm sees from the prompt which command line a Nokia has, and whether a Huawei waits for a commit. If a Huawei already has changes that wait, nothing is sent, so that those of others are not used or thrown away.
 - Palo Alto PAN-OS cannot be sent to. A change there is shared with other administrators, and the public documentation does not say how to throw away only one's own.
 - A banner over several lines can be sent to Cisco, Arista and Aruba equipment, but not to ASA, which takes one `banner` command for each line. Write it as in the terminal: `banner motd ^C`, the text, and `^C` last. The mark may not be in the text. On Arista write `banner motd`, the text, and `EOF` on a line of its own. The text is only sent when the equipment says that it waits for one (`Enter TEXT message` or the like). If it refuses the command or says something else, GeekTerm stops there, since the text would be run as commands.
-- Cisco IOS / IOS XE also accepts a certificate import written as `crypto pki import NAME certificate` followed by one complete PEM X.509 certificate. GeekTerm validates the PEM certificate before showing the plan, then sends the command, certificate and `quit` together only after the equipment displays its certificate prompt. The plan marks this as importing or replacing a certificate and requires the extra risk acknowledgement. `crypto pki authenticate NAME` is refused because it can ask for a CA fingerprint that a person must check and accept. Other multiline text and commands with a question mark are not supported.
+- Cisco IOS / IOS XE also accepts a certificate import written as `crypto pki import NAME certificate` followed by one complete PEM X.509 certificate. GeekTerm validates the PEM certificate before showing the plan, then sends the command. The certificate and `quit` are only sent after the equipment displays its certificate prompt. The plan marks this as importing or replacing a certificate and requires the extra risk acknowledgement. `crypto pki authenticate NAME` is refused because it can ask for a CA fingerprint that a person must check and accept. Other multiline text and commands with a question mark are not supported.
 - GeekTerm must know what the equipment is: from the session, or because its configuration was saved before.
 - This has been tried with simulated equipment and with FRRouting, which has commands like Cisco's. Certificate import has only been tried with a simulated Cisco prompt, not real IOS / IOS XE equipment. Try it first on something that may fail.
 - A log of the session also holds what you send, and is not encrypted.
@@ -74,12 +74,12 @@ More than one device is taken one at a time, and the rest are left alone when it
 
 ## By the clock
 
-**Terminal > Scheduled Reading…** reads configurations at the days and the time you choose, from a folder, all sessions, or the ones you pick. The list shows the next time, and what was new, unchanged or failed the last time.
+**Terminal > Scheduled Reading…** reads configurations at the days and the time you choose, from a folder, all sessions, or the ones you pick. A schedule can have at most 1,000 sessions. The list shows the next time, and what was new, unchanged or failed the last time.
 
 - It only happens while GeekTerm is open and not locked, and the computer is awake. GeekTerm does not start itself. If the time was missed, it is done when GeekTerm is open again, unless you turn that off. Several missed times become one.
 - GeekTerm makes its own connections, four at a time, and closes them again. Your open terminals are not used. A device gets at most ten minutes.
 - Nobody is there to answer. The login must be saved in a credential profile, and you must have connected once and accepted the server's key. A server that is unknown, has another key, or asks for something that is not saved, fails and is listed. GeekTerm never accepts a key by itself.
-- Equipment that did not answer is tried again, two times with 15 minutes between unless you choose otherwise. The result so far can be seen while it waits, and you get one message when all of it is done. An unknown server or a login that was refused is not tried again, as that could lock the account. If the next fixed time comes first, it takes over. Changing the schedule ends the new attempts.
+- Equipment that did not answer is tried again, two times with 15 minutes between unless you choose otherwise (up to five times, with 1 to 120 minutes between). The result so far can be seen while it waits, and you get one message when all of it is done. An unknown server or a login that was refused is not tried again, as that could lock the account. If the next fixed time comes first, it takes over. Changing the schedule ends the new attempts.
 - A password manager must be unlocked. 1Password may show its own question on the screen.
 - Forwards and agent forwarding of the session are not used. A log that the session has is written.
 - Local terminals and serial ports are left out, and a session that runs a command instead of a shell fails, so that the command is never run by the clock.
@@ -92,6 +92,6 @@ Configurations hold password hashes and keys, so they are compressed and encrypt
 
 - A copy of the database on another computer cannot open them without that key. Save what you need as files.
 - If the key is lost, they cannot be read, and new ones cannot be saved until the old ones are deleted. Then GeekTerm makes a new key.
-- Names, addresses, times and the number of lines are not encrypted.
+- Names, addresses, times and the number of lines are only encrypted if you [encrypt all of GeekTerm's data](YOUR-DATA.md#encryption).
 - A log of the session is written as always, and is not encrypted.
 - They stay when a session is deleted. Delete them in the panel.

@@ -2,7 +2,7 @@
 
 Everything that is missing before GeekTerm can be called finished, most important first. What works is in [docs/FEATURES.md](docs/FEATURES.md), and limits of what is built are in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-Of 116 functions, 61 are done, 34 partly and 21 not started.
+Of 116 functions, 61 are done, 35 partly and 20 not started.
 
 Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
@@ -14,8 +14,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Certificate for Windows: sign the program, the installer and the `.msi` packages
 - [ ] 👤 Use GeekTerm on a real Windows 11 computer: local shell, SSH agent, dialogs, command line, TFTP and its firewall question, high-DPI and several screens
 - [ ] 👤 Use GeekTerm for daily work with real switches, routers and firewalls
-- [ ] 💻 Test an upgrade with the installers. An update of the program itself is tried on Windows for each change. The update from 0.3.0 to 0.4.0 was tried on macOS. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
-- [ ] 💻 Automated packaged-app interface coverage on all platforms; Windows CI now types into a local terminal and checks the rendered output
+- [ ] 💻 Test an upgrade with the installers. On Windows an update of the program itself, and of what is installed for all users with the installer and the `.msi`, is tried for each change, to a version made for the test. An upgrade between two real releases, and of a copy installed for one user, is not tried there. The update from 0.3.0 to 0.4.0 was tried on macOS. The core of 0.4.0 has opened data written by the core of 0.3.0 on macOS, with sessions, a folder and its settings kept
+- [ ] 💻 Automated packaged-app interface coverage on all platforms; Windows CI types into a local terminal, checks the rendered output, and works the command palette and the find field with the keyboard. macOS and Linux have nothing like it
 
 ## 2. Built, but not tried with the real thing
 
@@ -31,8 +31,9 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 PuTTY keys made by PuTTY itself
 - [ ] 👤 Xmodem, Ymodem, Zmodem, Kermit, TFTP and SCP with equipment
 - [ ] 👤 An Intel Mac
+- [ ] 👤 The new Windows parts by hand: private permissions of a new key file, a proxy command that is stopped with its programs, and the SSH configuration of the system. So far only tested on GitHub's computers
 - [ ] 👤 Screen readers: VoiceOver and Narrator
-- [ ] 💻 In the real window: find, copy, column selection, paste question, context menus, files dropped from Finder and Explorer, changed host key
+- [ ] 💻 In the real window: find on Windows (tried on macOS in a local terminal), copy, column selection, paste question, context menus, files dropped from Finder and Explorer, changed host key
 - [ ] 💻 Run vttest, and correct what it finds
 
 ## 3. Missing functions that matter most to network engineers
@@ -94,8 +95,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 8. Installation and operation
 
-- [ ] 💻 Linux: build the desktop part, try it, and make packages
-- [ ] 💻 MSI for Group Policy
+- [ ] 💻 Linux: build and start the desktop program, try it, and make packages. The core is tested there for each change, and the code of the window is only checked with `go vet`
+- [ ] 👤 Try the `.msi` packages through Group Policy
 - [ ] 💻 Use a new version that is ready when GeekTerm quits
 - [ ] 💻 Take `frontend/node_modules` out of the repository
 - [ ] 💻 Make the Go module path the same as the address of the repository
@@ -112,5 +113,5 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 ## Decided against for now
 
 - SSH1 and DSA keys, because they are broken. They can only come back as a choice for each session.
-- VBScript, JScript, PerlScript and COM. Scripts are written in Starlark, which looks like Python and cannot reach files, programs or the network.
+- VBScript, JScript, PerlScript and COM. Scripts are written in Starlark, which looks like Python and cannot open files, start programs or use the network. They can only save text in GeekTerm's own folder.
 - A password for the configuration file. Passwords are not in it.
