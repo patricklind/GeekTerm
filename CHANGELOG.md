@@ -13,6 +13,7 @@
 - Telnet: text and file transfers are no longer damaged when the server throws output away. The byte after its mark was lost.
 - SFTP: the files of a folder are downloaded in the order of their names.
 - Scripts: a script that uses too much memory is stopped with the right message, also when it ends on a busy computer before the limit was noticed.
+- SFTP: a transfer that a lost connection stopped is offered to another open terminal at the same place at once, also when the transfer noticed the loss first.
 
 ## 0.13.0
 
