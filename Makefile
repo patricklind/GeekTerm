@@ -5,9 +5,11 @@ APP     := build/GeekTerm.app
 # Signed outside the project: Finder and iCloud add metadata to files in
 # Documents, and codesign refuses to sign a bundle that has any.
 STAGE   := $(or $(TMPDIR),/tmp)/geekterm-stage
+ifeq ($(shell uname),Darwin)
 export MACOSX_DEPLOYMENT_TARGET := 13.0
 export CGO_CFLAGS  := -O2 -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
+endif
 
 WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 

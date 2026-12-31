@@ -51,10 +51,10 @@ Pushing a tag alone does not dispatch the release workflow. An explicitly author
 The build of `main` and the release each keep one issue on GitHub while they fail, and close it when a later run is good. The check of a pull request says whether merging it publishes a version.
 
 - **The build of `main` failed:** nothing was tagged. If the reason is outside the code, run the failed jobs again under Actions. If not, correct it in a new pull request; the version can stay, as it has no tag.
-- **The version has a tag but no release:** run the failed Release run again, or the job `tag` of the build that made the tag. This works for as long as GitHub keeps its files, 90 days. A later merge cannot do it, and its job `tag` fails and says so.
+- **The version has a tag but no release:** run the failed Release run again, or the job `tag` of the build that made the tag. GitHub allows that for 30 days. After a later merge the job `tag` fails and says so, unless the merge changed only workflows and the release rules; then it tries to publish the version again.
 - **The release is a draft or has no files:** the job `tag` fails and says so. Look at it by hand.
 - **The code of a version with a tag is wrong:** correct it and use the next number; a tag is never moved.
-- **"What was published is whole" failed:** the release is out. Compare its files with those of the build at once, and warn people if they differ.
+- **The job `verify` failed:** the version is out. Run that job again. If it still fails, compare the files with those of the build at once, and warn people if they differ.
 
 Builds of `main` run side by side, but their versions are tagged in the order they were merged. The packaging jobs use no cache, and the key is given only to the finished signing program.
 

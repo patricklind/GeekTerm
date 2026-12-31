@@ -7,14 +7,14 @@ shift
 bad='' good=''
 for r in "$@"; do
 	case $r in
-	failure) bad=1 ;;
+	failure | cancelled) bad=1 ;; # a job that takes too long is cancelled
 	success) good=1 ;;
 	esac
 done
 run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 text="$run at $GITHUB_SHA"
 # Anybody can write an issue with the same title, so only our own count.
-n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --author 'app/github-actions' --limit 200 --json number,title |
+n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --author 'github-actions[bot]' --limit 200 --json number,title |
 	jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
 
 if [ "$bad" ]; then
@@ -28,7 +28,7 @@ elif [ "$good" ] && [ "$n" ]; then
 	# newer bad one.
 	last=$(gh issue view "$n" -R "$GITHUB_REPOSITORY" --json body,comments |
 		jq -r '[.body, (.comments[] | select(.author.login == "github-actions") | .body)] | map(scan("/actions/runs/([0-9]+)")[0] | tonumber) | max // 0')
-	if [ "$GITHUB_RUN_ID" -gt "$last" ]; then
+	if [ "$GITHUB_RUN_ID" -ge "$last" ]; then # the same one may have been run again
 		gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Good again: $text"
 	fi
 fi

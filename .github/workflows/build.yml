@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: false }
       - name: The version is the same everywhere and can be released
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
           for f in package.json package-lock.json; do test "$v" = "$(jq -r .version "frontend/$f")"; done
@@ -47,7 +48,7 @@ jobs:
       - name: Secrets
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --exit-code 1 .
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --log-opts=HEAD --exit-code 1 .
 
   # Stops a pull request that brings in a library with a known vulnerability.
   dependencies:
@@ -295,8 +296,9 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           while :; do
+            # No answer counts as one that is still running.
             n=$(gh run list -R "$GITHUB_REPOSITORY" -w build.yml -b main -e push -L 30 --json databaseId,status \
-              --jq "[.[] | select(.status != \"completed\" and .databaseId < $GITHUB_RUN_ID)] | length")
+              --jq "[.[] | select(.status != \"completed\" and .databaseId < $GITHUB_RUN_ID)] | length") || n='?'
             if [ "$n" = 0 ]; then break; fi
             echo "$n older still running"
             sleep 20
@@ -312,6 +314,7 @@ jobs:
   report:
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [passed, tag]
+    continue-on-error: true # a release needs a good build, and this is not a part of it
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, issues: write }
@@ -321,5 +324,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ github.event_name == 'schedule' && 'The weekly scan fails' || 'The build of main fails' }}
-          RESULTS: ${{ needs.passed.result }} ${{ needs.tag.result }}
-        run: sh packaging/release/report.sh "$TITLE" $RESULTS
+          PASSED: ${{ needs.passed.result }}
+          TAG: ${{ needs.tag.result }}
+        run: sh packaging/release/report.sh "$TITLE" "$PASSED" "$TAG"

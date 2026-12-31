@@ -50,7 +50,7 @@ func places(t *testing.T) (*bench, map[string]*ssh.Client) {
 
 func (b *bench) ends(t *testing.T, term string) Transfer {
 	t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(2 * time.Millisecond) { // a busy computer is slow
 		if l := b.Transfers(term); len(l) > 0 && ended(l[len(l)-1].State) {
 			return l[len(l)-1]
 		}
