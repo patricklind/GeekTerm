@@ -126,9 +126,10 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 	c.down = make(chan error, 1)
 	go func() { c.down <- via.Wait() }()
 	t := &hops[len(hops)-1]
-	// A device may accept the login and then never answer.
+	// A device may accept the login and then never answer, and so may a jump
+	// host. Only the first one has a socket whose end does not wait for them.
 	var late atomic.Bool
-	limit := time.AfterFunc(t.timeout(), func() { late.Store(true); via.Close() })
+	limit := time.AfterFunc(t.timeout(), func() { late.Store(true); c.clients[0].Close() })
 	defer limit.Stop()
 	defer func() {
 		if err != nil && ctx.Err() != nil {
