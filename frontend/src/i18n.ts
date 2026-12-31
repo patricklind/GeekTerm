@@ -1380,7 +1380,6 @@ const da: Record<string, string> = {
   "Passwords are forgotten and password managers are locked. Terminals stay open.": "Adgangskoderne er glemt, og adgangskodeprogrammerne er låst. Terminalerne er stadig åbne.",
   "Forget typed passwords": "Glem indtastede adgangskoder",
   "New window": "Nyt vindue",
-  "Show log folder": "Vis logmappe",
   "Show folder with script files": "Vis mappe med filer fra scripts",
   "ping traceroute route port scan DNS lookup subnet mask IP address MAC owner whois": "ping traceroute rute port scan DNS opslag subnet undernet maske IP-adresse MAC ejer whois",
   "shortcut hotkey keyboard": "genvej tastaturgenvej genvejstast tastatur",
