@@ -137,6 +137,27 @@ func TestSearchRanking(t *testing.T) {
 	}
 }
 
+func TestSearchPutsTheWholeWordFirst(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	err := st.Save(ctx,
+		&Session{Name: "acc-sw10", Protocol: "ssh", Host: "10.0.0.10"},
+		&Session{Name: "acc-sw11", Protocol: "ssh", Host: "10.0.0.11"},
+		&Session{Name: "core-sw1", Protocol: "ssh", Host: "10.0.0.1"},
+		&Session{Name: "sw1x-sw1", Protocol: "ssh", Host: "10.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"sw1": "sw1x-sw1,core-sw1,acc-sw10,acc-sw11", "SW1 core": "core-sw1", "10.0.0.1": "core-sw1,acc-sw10,acc-sw11"} {
+		var got []string
+		for _, i := range st.Search(q, 10) {
+			got = append(got, i.Name)
+		}
+		if g := strings.Join(got, ","); g != want {
+			t.Errorf("%q: got %s want %s", q, g, want)
+		}
+	}
+}
+
 func fill(t testing.TB, st *Store, n int) {
 	list := make([]*Session, n)
 	for i := range list {
