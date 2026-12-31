@@ -194,3 +194,36 @@ func TestBrokenScrambledLine(t *testing.T) {
 		}
 	}
 }
+
+// Lines with scrambled names are looked up as typed as well. They do not know
+// the authority of a certificate, and must not take back what the others said.
+func TestCertificateBesideScrambledNames(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &ssh.Certificate{Key: newKey(t), CertType: ssh.HostCert, ValidPrincipals: []string{"core1.lab"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	trusted := "@cert-authority *.Lab " + string(ssh.MarshalAuthorizedKey(ca.PublicKey())) + knownhosts.HashHostname("other") + " " + string(ssh.MarshalAuthorizedKey(newKey(t)))
+	h := &HostKeys{Path: filepath.Join(t.TempDir(), "known_hosts")}
+	for lines, good := range map[string]bool{
+		trusted: true,
+		trusted + "@revoked * " + string(ssh.MarshalAuthorizedKey(ca.PublicKey())):                              false,
+		trusted + "@revoked " + knownhosts.HashHostname("x") + " " + string(ssh.MarshalAuthorizedKey(cert.Key)): false,
+	} {
+		if err := os.WriteFile(h.Path, []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, addr := range []string{"core1.lab:22", "Core1.lab:22"} {
+			if v, _, err := h.Check(addr, cert); (v == Trusted && err == nil) != good {
+				t.Error(addr, good, v, err)
+			}
+		}
+	}
+}

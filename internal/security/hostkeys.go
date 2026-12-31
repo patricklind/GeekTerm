@@ -171,9 +171,12 @@ func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, err
 func judge(files []names, addr string, key ssh.PublicKey) (Verdict, []string, error) {
 	verdict, recorded := Unknown, []string(nil)
 	low := strings.ToLower(addr)
+	_, cert := key.(*ssh.Certificate)
 	for _, f := range files {
 		v, old, err := ask(f.all, low, key)
-		if err == nil && v != Revoked && low != addr && f.scrambled != nil {
+		// A certificate that is good stays so. The scrambled lines need not know its
+		// authority, and all has the marks that revoke, which hold for every name.
+		if err == nil && v != Revoked && low != addr && f.scrambled != nil && !cert {
 			var also Verdict
 			var more []string
 			if also, more, err = ask(f.scrambled, addr, key); v == Unknown || also == Revoked {
