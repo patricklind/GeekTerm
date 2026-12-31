@@ -13,7 +13,7 @@ endif
 
 WAILS   := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
-.PHONY: all deps notices sbom scan frontend app dmg pkg windows windows-resources icon test test-go test-frontend bench vet lab lab-down
+.PHONY: all deps notices sbom scan frontend app dmg pkg windows windows-resources icon test test-go test-frontend bench vet lab lab-down check fix ci
 all: app
 
 deps:
@@ -127,3 +127,15 @@ lab:
 
 lab-down:
 	LAB_PASSWORD=x $(LAB) down
+
+# What the job "check" of GitHub does, and what puts right the parts of it that
+# a program can.
+check:
+	sh .github/scripts/check.sh
+fix:
+	gofmt -w cmd internal packaging
+
+# The jobs "check" and "linux" in a container, without rights on this computer:
+# it gets a copy of what git knows, and nothing else.
+ci:
+	sh test/ci/run.sh
