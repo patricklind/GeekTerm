@@ -347,7 +347,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	s.had = s.had || mine != nil && !unread
 	// A copy of the data on another computer may have said that this one left.
 	if mine == nil || mine.Left || s.renew || !sameRecords(mine.Records, all) {
-		if err := s.write(ctx, s.folder, all, false); err != nil {
+		if err := s.write(ctx, s.folder, all, mine, false); err != nil {
 			return skipped, true, err
 		}
 		s.had, s.renew = true, false
@@ -848,7 +848,7 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 			return err
 		}
 	}
-	return s.write(ctx, f, sorted(known), true)
+	return s.write(ctx, f, sorted(known), nil, true)
 }
 
 func sorted(known map[string]cloud.Entry) []cloud.Record {
@@ -860,9 +860,16 @@ func sorted(known map[string]cloud.Entry) []cloud.Record {
 	return all
 }
 
-func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record, left bool) error {
+// write makes the file of this computer. It is newer than was, the one that it
+// takes the place of. A copy of that from a clock that is ahead would otherwise
+// stay the newest, and the file would be written again at every look.
+func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record, was *cloud.File, left bool) error {
 	name, _ := os.Hostname()
-	return f.Write(ctx, &cloud.File{Device: s.conf.Device, Name: name, App: Version, At: time.Now().UnixMilli(), Left: left, Records: all})
+	at := time.Now().UnixMilli()
+	if was != nil {
+		at = max(at, was.At+1)
+	}
+	return f.Write(ctx, &cloud.File{Device: s.conf.Device, Name: name, App: Version, At: at, Left: left, Records: all})
 }
 
 func clearKnown(ctx context.Context, c *Core) error {
