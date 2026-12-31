@@ -199,12 +199,13 @@ func (j *job) halfway(x *meter) (ResumeRecord, bool) {
 			t.Done += x.Size
 		}
 	}
-	return ResumeRecord{Version: resumeRecordVersion, Transfer: t, Place: j.place, To: j.to, Items: items, At: x.index, Got: got, Half: x.at, PartialProof: proof, WholeProof: whole}, true
+	return ResumeRecord{Version: recordVersion(items), Transfer: t, Place: j.place, To: j.to, Items: items, At: x.index, Got: got, Half: x.at, PartialProof: proof, WholeProof: whole}, true
 }
 
 // mend makes a record fit what a killed program left, which can be further
 // than was noted. It only looks, as nobody has asked for anything yet. It
-// reports false when there is nothing to go on with.
+// reports false when there is nothing to go on with. If all had come by then,
+// At is after the last item.
 func mend(root *os.Root, r *ResumeRecord) bool {
 	if _, err := root.Lstat(r.Half); err == nil {
 		proof, err := prefixProof(root, r.Half, r.Got)

@@ -64,7 +64,19 @@ type ResumeItem struct {
 	Short   bool      `json:"short,omitempty"` // it ended too early, and is not here
 }
 
-const resumeRecordVersion = 1
+// Version 1 knows nothing of short files, and would end as if they had come.
+// So a list with one has version 2, which older programs leave alone.
+const (
+	resumeRecordVersion = 1
+	resumeShortVersion  = 2
+)
+
+func recordVersion(items []ResumeItem) int {
+	if slices.ContainsFunc(items, func(x ResumeItem) bool { return x.Short }) {
+		return resumeShortVersion
+	}
+	return resumeRecordVersion
+}
 
 type job struct {
 	t      Transfer // guarded by Manager.mu, as is all but run and rest

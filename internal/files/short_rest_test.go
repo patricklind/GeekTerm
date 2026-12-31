@@ -110,6 +110,10 @@ func TestShortFileIsRememberedOverARestart(t *testing.T) {
 	if err := json.Unmarshal(saved, &records); err != nil || len(records) != 1 {
 		t.Fatalf("%v %s", err, saved)
 	}
+	// An older version would not know of the short file, and must refuse it.
+	if records[0].Version != 2 {
+		t.Error("version", records[0].Version)
+	}
 	m = piped(t, s.handlers())
 	m.RestoreResumes(records)
 	l := m.Transfers("t")
@@ -128,4 +132,61 @@ func TestShortFileIsRememberedOverARestart(t *testing.T) {
 func fileThere(parts ...string) bool {
 	_, err := os.Lstat(filepath.Join(parts...))
 	return err == nil
+}
+
+func TestOnlyAShortFileNeedsTheNewVersion(t *testing.T) {
+	record, _, _ := savedFixture(t)
+	if record.Version != 1 {
+		t.Error("version", record.Version)
+	}
+}
+
+// The program is killed when the last file has come, but before that is saved.
+// It is told until somebody has seen it, that one of them was short.
+func TestKilledAfterAShortFile(t *testing.T) {
+	to, when := t.TempDir(), partlyInfo(0).ModTime()
+	for _, n := range []string{"a", "c"} {
+		if err := os.Chtimes(write(t, []byte("text"), to, n), when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := []ResumeRecord{{
+		Version: 2, Place: "here", To: to, At: 2, Got: 2, Half: "c.part", PartialProof: strings.Repeat("0", 64),
+		Transfer: Transfer{ID: "x", Name: "a + 2", State: "failed", Error: errLost.Error(), Resume: true, Total: 8, Done: 6, Files: 1},
+		Items:    []ResumeItem{{From: "/a", To: "a", Size: 4, ModTime: when}, {From: "/b", To: "b", ModTime: when, Short: true}, {From: "/c", To: "c", Size: 4, ModTime: when}},
+	}}
+	start := func() *Manager {
+		b, err := json.Marshal(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l []ResumeRecord
+		if err := json.Unmarshal(b, &l); err != nil {
+			t.Fatal(err)
+		}
+		m := piped(t, shelf{}.handlers())
+		m.SaveResumes = func(l []ResumeRecord) error { saved = l; return nil }
+		m.RestoreResumes(l)
+		return m
+	}
+	// Nobody opens that server at first, and then the files are moved away.
+	start().Close()
+	for _, n := range []string{"a", "c"} {
+		if err := os.Remove(filepath.Join(to, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start().Close()
+	m := start()
+	l := m.Transfers("t")
+	if len(l) != 1 || l[0].State != "failed" || l[0].Resume || !strings.HasSuffix(l[0].Error, ": /b") || l[0].Files != 2 || l[0].Done != 8 {
+		t.Fatalf("%+v", l)
+	}
+	if m.Resume("t", "x") == nil {
+		t.Error("it went on with nothing")
+	}
+	m.Close()
+	if len(saved) != 0 {
+		t.Errorf("told again: %+v", saved)
+	}
 }
