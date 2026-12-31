@@ -160,11 +160,22 @@ export function keep(key: string, v: unknown) { try { localStorage.setItem(key, 
 /** Set where several sessions are edited: each row with a key must be chosen first. */
 export const Several = createContext<{ keys: Set<string>; toggle: (k: string) => void } | null>(null);
 
+/** The first field in a row is called what the label says, and the explanation below it describes it. In the label alone it would be a part of the name. */
+export function nameField(row: { querySelector(s: string): Pick<Element, "tagName" | "getAttribute" | "setAttribute" | "removeAttribute"> | null }, label: string, hint: string, has: boolean) {
+  const el = row.querySelector("input, select, textarea, button");
+  if (!el || el.tagName === "BUTTON") return; // it has a name of its own
+  if (!el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) el.setAttribute("aria-labelledby", label);
+  const other = (el.getAttribute("aria-describedby") ?? "").split(" ").filter((x) => x && x !== hint), all = (has ? [...other, hint] : other).join(" ");
+  if (all) el.setAttribute("aria-describedby", all); else el.removeAttribute("aria-describedby");
+}
+
 export function Row({ label, hint, k, children }: { label: string; hint?: string; k?: string; children: ReactNode }) {
-  const many = useContext(Several);
+  const many = useContext(Several), id = useId(), row = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (row.current) nameField(row.current, id, `${id}h`, !!hint); });
+  const text = hint && <small id={`${id}h`}>{hint}</small>;
   if (many && k) return <div className="field"><label className="choose"><input type="checkbox" checked={many.keys.has(k)} onChange={() => many.toggle(k)} />{label}</label>
-    <fieldset aria-label={label} disabled={!many.keys.has(k)}><Named label={label}>{children}</Named>{hint && <small>{hint}</small>}</fieldset></div>;
-  return <label className="field"><span>{label}</span><div>{children}{hint && <small>{hint}</small>}</div></label>;
+    <fieldset aria-label={label} aria-describedby={hint ? `${id}h` : undefined} disabled={!many.keys.has(k)}><Named label={label}>{children}</Named>{text}</fieldset></div>;
+  return <label className="field"><span id={id}>{label}</span><div ref={row}>{children}{text}</div></label>;
 }
 
 export interface MenuItem { label: string; run: () => void; danger?: boolean; off?: boolean; /** The key that does the same. */ key?: string }
