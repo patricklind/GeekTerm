@@ -23,8 +23,8 @@ func (m *Memory) Get(what string) (string, bool) {
 	return string(b), ok
 }
 
-// Generation changes each time everything is forgotten. Note it before the user
-// is asked for something, and give it to Put.
+// Generation changes each time everything is forgotten. Note it when the user
+// has typed something, and give it to Put.
 func (m *Memory) Generation() int {
 	if m == nil {
 		return 0
@@ -34,7 +34,7 @@ func (m *Memory) Generation() int {
 	return m.gen
 }
 
-// Put remembers what the user was asked for in a generation. It does nothing
+// Put remembers what the user typed in a generation. It does nothing
 // when everything has been forgotten since.
 func (m *Memory) Put(what, value string, generation int) {
 	m.mu.Lock()

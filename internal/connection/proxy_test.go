@@ -18,6 +18,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/testssh"
+	"golang.org/x/crypto/ssh"
 )
 
 // relay joins both ends until either closes.
@@ -539,58 +540,105 @@ func TestRememberedProxyLoginThatFails(t *testing.T) {
 	}
 }
 
-// "Lock and Forget Passwords" is chosen after the password was typed, and before
-// the login has worked.
-func TestNothingIsRememberedAfterTheLock(t *testing.T) {
-	for _, kind := range []string{"proxy", "server", "interactive"} {
-		var tg Target
-		d, u := dialer(t, nil)
-		switch kind {
-		case "proxy":
-			d, u, tg, _ = proxied(t, "socks5", "bob")
-		case "server":
-			tg = target(testssh.Start(t, testssh.Options{Password: "s3cret"}), nil)
-		case "interactive":
-			tg = target(testssh.Start(t, testssh.Options{Interactive: map[string]string{"Password: ": "s3cret", "Verification code: ": "1"}}), nil)
+// before passes connections on, and calls f when the password has arrived.
+func before(t *testing.T, to, password string, f func()) string {
+	tg := listen(t, func(c net.Conn) {
+		o, err := net.Dial("tcp", to)
+		if err != nil {
+			return
 		}
-		d.Memory = &credentials.Memory{}
-		lock := true
-		u.reply = func(q Question) Answer {
-			switch {
-			case strings.HasPrefix(q.Kind, "hostkey"):
-				return Answer{OK: true}
-			case q.Fields[0].Label == "Verification code:":
-				return Answer{OK: true, Values: []string{"1"}}
-			case q.Fields[0].Echo:
-				return Answer{OK: true, Values: []string{"bob"}}
+		go func() { io.Copy(c, o); c.Close() }()
+		defer o.Close()
+		b := make([]byte, 4096)
+		for {
+			n, err := c.Read(b)
+			if bytes.Contains(b[:n], []byte(password)) {
+				f()
 			}
-			if lock {
-				defer d.Memory.Clear()
-			}
-			return Answer{OK: true, Values: []string{"s3cret"}, Remember: true}
-		}
-		questions := func() (n int) {
-			t.Helper()
-			u.asked = nil
-			c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+			o.Write(b[:n])
 			if err != nil {
-				t.Fatal(kind, err)
+				return
 			}
-			c.Close()
-			for _, q := range u.asked {
-				if q.Kind == "auth" && !strings.HasPrefix(q.Fields[0].Label, "Verif") {
-					n++
+		}
+	})
+	return net.JoinHostPort(tg.Host, strconv.Itoa(tg.Port))
+}
+
+// What was typed before "Lock and Forget Passwords" is not remembered when the
+// login works after it. What is typed after it is, also when the question was
+// there before.
+func TestRememberAroundALock(t *testing.T) {
+	for _, kind := range []string{"proxy", "server", "interactive"} {
+		for _, when := range []string{"after the answer", "while the question waits"} {
+			var forget func()
+			var lock atomic.Bool
+			lock.Store(true)
+			arrived := func() {
+				if when == "after the answer" && lock.CompareAndSwap(true, false) {
+					forget()
 				}
 			}
-			return n
-		}
-		first := questions()
-		lock = false
-		if n := questions(); n != first {
-			t.Error(kind, "remembered after the lock", n)
-		}
-		if n := questions(); n != 0 {
-			t.Error(kind, "not remembered without a lock", n)
+			var tg Target
+			d, u := dialer(t, nil)
+			switch kind {
+			case "proxy":
+				d, u, tg, _ = proxied(t, "socks5", "bob")
+				tg.Proxy = "socks5://" + before(t, strings.TrimPrefix(tg.Proxy, "socks5://"), "s3cret", arrived)
+			case "server":
+				tg = target(testssh.Start(t, testssh.Options{Password: "s3cret", Config: func(c *ssh.ServerConfig) {
+					check := c.PasswordCallback
+					c.PasswordCallback = func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) { arrived(); return check(m, p) }
+				}}), nil)
+			case "interactive":
+				tg = target(testssh.Start(t, testssh.Options{Interactive: map[string]string{"Password: ": "s3cret", "Verification code: ": "1"}}), nil)
+			}
+			d.Memory = &credentials.Memory{}
+			forget = d.Memory.Clear
+			u.reply = func(q Question) Answer {
+				if strings.HasPrefix(q.Kind, "hostkey") {
+					return Answer{OK: true}
+				}
+				if q.Fields[0].Label == "Verification code:" {
+					arrived() // the password has been sent
+					return Answer{OK: true, Values: []string{"1"}}
+				}
+				if when == "while the question waits" && lock.CompareAndSwap(true, false) {
+					forget()
+				}
+				if q.Fields[0].Echo {
+					return Answer{OK: true, Values: []string{"bob"}}
+				}
+				return Answer{OK: true, Values: []string{"s3cret"}, Remember: true}
+			}
+			questions := func() (n int) {
+				t.Helper()
+				u.asked = nil
+				c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+				if err != nil {
+					t.Fatal(kind, when, err)
+				}
+				c.Close()
+				for _, q := range u.asked {
+					if q.Kind == "auth" && !strings.HasPrefix(q.Fields[0].Label, "Verif") {
+						n++
+					}
+				}
+				return n
+			}
+			first := questions()
+			if lock.Load() {
+				t.Fatal(kind, when, "it was never locked")
+			}
+			want := 0
+			if when == "after the answer" {
+				want = first
+			}
+			if n := questions(); n != want {
+				t.Error(kind, when, "questions:", n, "expected:", want)
+			}
+			if n := questions(); n != 0 {
+				t.Error(kind, when, "not remembered without a lock", n)
+			}
 		}
 	}
 }

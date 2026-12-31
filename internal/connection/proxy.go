@@ -149,6 +149,7 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 			if a.user, err = d.username(ctx, pt, w); err != nil {
 				return "", "", err
 			}
+			asked = d.Memory.Generation()
 		}
 		pass := ""
 		if u.Scheme != "socks4" { // it has no password

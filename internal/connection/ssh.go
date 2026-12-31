@@ -570,7 +570,7 @@ type auth struct {
 	user      string
 	place     string // of a proxy, which has a memory of its own
 	typed     string // to be remembered if it works
-	asked     int    // when that was; see Memory.Generation
+	asked     int    // when it was typed; see Memory.Generation
 	tried     string // remembered, and sent
 	pwUsed    bool
 	otpUsed   bool
@@ -703,9 +703,9 @@ func (a *auth) prompt(q Question) (Answer, error) {
 	q.Kind, q.Host = "auth", a.t.addr()
 	q.Remember = q.Remember && a.d.Memory != nil
 	defer a.w.pause()()
-	asked := a.d.Memory.Generation()
 	r, err := a.d.UI.Ask(a.ctx, q)
-	r.Remember, r.asked = r.Remember && q.Remember, asked
+	// Not before: GeekTerm may have been locked and opened while it waited.
+	r.Remember, r.asked = r.Remember && q.Remember, a.d.Memory.Generation()
 	return r, err
 }
 
