@@ -23,7 +23,7 @@ flowchart TD
 |---|---|---|---|
 | `build.yml` | Pull requests, `main`, Mondays | All tests, packages, installation and scans. `passed` is the one result that counts. On `main` it also tags a new version | The tag, and one issue about failure |
 | `release.yml` | Started by `build.yml` | Publishes the files of that build | The release |
-| `pull-request.yml` | Pull requests | Labels, risk, and whether the title can be used | Labels |
+| `pull-request.yml` | Pull requests | Labels, risk, and whether the title can be used. One from outside gets no labels; the page of the run shows the risk | Labels |
 | `merge.yml` | After the checks, every six hours | Merges what has a low risk | `main`, through a pull request |
 | `prepare-release.yml` | Started by `build.yml` after a good build of `main` | Writes the next version on `release/next` | That branch, and one issue |
 | `jekyll-gh-pages.yml` | `main`; pull requests that change text | The website; for a pull request only whether it can be made | The website |
@@ -92,7 +92,8 @@ Not covered, and why:
 ## Safety
 
 - The token can only read, unless a job says otherwise.
-- `pull-request.yml` and `merge.yml` have rights that a pull request from outside does not. They run only the scripts on `main` and never fetch the pull request.
+- `merge.yml` can write to `main`. It runs only the scripts on `main` and never fetches a pull request.
+- Nothing uses `pull_request_target`, which would give rights to a pull request from outside. GitHub blocks it in public repositories, and that policy stays.
 - The signing key is in the environment `release`, which only `v*` tags can use, and is given to one finished program.
 - Actions are named by commit. Dependabot raises them after a week.
 - What `GITHUB_TOKEN` pushes or merges to `main` starts no workflow, and what it pushes to an open pull request waits for a person. Therefore `build.yml` starts the release itself, and `merge.yml` starts the website.
