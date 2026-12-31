@@ -19,7 +19,8 @@
 | `internal/sessions` | Folders, sessions, inheritance, search |
 | `internal/keys` | SSH key files: reading OpenSSH and PuTTY formats, certificates, making and saving keys, putting a public key on a server |
 | `internal/configs` | Reads, encrypts, keeps, compares and sends the configurations of equipment, through `terminal.Tap` |
-| `internal/script` | Runs the user's scripts (Starlark) in connected terminals, through `terminal.Tap` |
+| `internal/script` | Runs the user's scripts (Starlark) in connected terminals, through `terminal.Tap`. Each runs in a process of its own (`helper.go`) |
+| `internal/process` | Starts programs that can be stopped together with what they started: a process group, or a job object on Windows |
 | `internal/files` | SFTP and SCP over the open connection of a terminal: listing, changes, one transfer at a time, which can go on in a new terminal to the same server |
 | `internal/modem` | Xmodem, Ymodem, Zmodem and Kermit over any line; it knows nothing about terminals or files |
 | `internal/tftp` | The TFTP server |
@@ -45,6 +46,7 @@
 - **A terminal changes windows behind a relay.** Between the terminal and its window is a relay (`relay.go`), which the terminal takes for its window. To move, the old window writes down its screen (`screen.ts`) and gets a ticket: random, used once, kept in memory only and worthless after 30 seconds. The new window joins with the ticket and gets the screen, then what came meanwhile, then the live output. Until it has joined, the old window owns the terminal: if it closes, the connection ends, and if nobody comes, the terminal goes on there.
 - **Flow control.** The core sends at most 512 KB that the interface has not drawn. After that it stops reading, and SSH's own flow control slows the device. Memory stays bounded.
 - **A file transfer owns the terminal.** While it runs, what comes from the other end goes to the transfer and not to the screen, and typing is dropped. Only one of a transfer, a script and a reading can use a terminal at a time (`terminal.Tap`).
+- **A script is another process.** GeekTerm starts itself with `--script-helper`, before anything else in `main`, and that process only runs the script. It gets the source and the names of the session, and asks for `send`, `wait`, `run`, `save` and passwords in JSON over its input and output. The rules for a terminal are still kept in the core. The Go runtime cannot refuse an allocation, so this is what makes a memory limit possible.
 - **Inheritance.** Settings pass from the values for all sessions to folders and then to the session. Forwards and permission for legacy algorithms are never inherited.
 - **The layout belongs to the interface.** The core stores one JSON text per window and never reads it. It holds which sessions were open where, not what was in them.
 - **Reconnection is decided in two places.** The core tells whether a failure came before any login, and only then may the interface try again.

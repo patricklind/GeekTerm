@@ -110,7 +110,7 @@ func (r *reader) host(name, asUser string, asPort int, via *string) string {
 	defer delete(r.building, s.ID)
 
 	one, keys, set := map[string]sshconfig.Option{}, []string{}, &s.Settings
-	opts, err := r.c.Options(name)
+	opts, err := r.c.Options(name, asUser)
 	if err != nil {
 		r.err = err
 		return s.ID

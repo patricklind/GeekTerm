@@ -3,6 +3,9 @@ package security
 import (
 	"bytes"
 	"cmp"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"net"
 	"os"
@@ -49,17 +52,52 @@ type Import struct {
 	// Refused hosts have a key that is marked as revoked, here or in the file.
 	Refused []string `json:"refused"`
 	Revoked int      `json:"revoked"` // new marks that a key is revoked
-	Hidden  int      `json:"hidden"`  // names that are scrambled, so nobody can see what they are
+	Hidden  int      `json:"hidden"`  // names that are scrambled, and not known from the sessions
+	Untried int      `json:"untried"` // scrambled names that would take too long to look for
 	Skipped int      `json:"skipped"` // patterns, authorities and lines that make no sense
 
 	marks []string // lines
 }
 
+// maxScrambled is how many times a name is tried against a scrambled one.
+var maxScrambled = 5_000_000
+
+// scrambled is a name of HashKnownHosts, |1|salt|hash. Nobody can read it, but
+// a name that is known already can be recognised.
+type scrambled struct{ salt, sum []byte }
+
+func unscramble(s string) (x scrambled, ok bool) {
+	p := strings.Split(s, "|")
+	if len(p) != 4 || p[0] != "" || p[1] != "1" {
+		return x, false
+	}
+	var err, err2 error
+	x.salt, err = base64.StdEncoding.DecodeString(p[2])
+	x.sum, err2 = base64.StdEncoding.DecodeString(p[3])
+	return x, err == nil && err2 == nil && len(x.sum) == sha1.Size
+}
+
+func (x scrambled) is(name string) bool {
+	m := hmac.New(sha1.New, x.salt) // what the format uses
+	m.Write([]byte(name))
+	return hmac.Equal(m.Sum(nil), x.sum)
+}
+
 // Read compares a file in the format of known_hosts with what is recorded.
-func (h *HostKeys) Read(b []byte) (*Import, error) {
+// known are addresses with a port that the user connects to; a scrambled name
+// that is one of them is taken for it.
+func (h *HostKeys) Read(b []byte, known ...string) (*Import, error) {
 	if len(b) > MaxKnownHosts {
 		return nil, errors.New("the file is too large")
 	}
+	names, tries := []string{}, maxScrambled
+	for _, n := range known {
+		if n = knownhosts.Normalize(strings.ToLower(n)); hostName.MatchString(n) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
 	in := &Import{New: []*NewHost{}, Changed: []*NewHost{}, Refused: []string{}}
 	byHost, revoked, lines := map[string]*NewHost{}, map[string]bool{}, 0
 	var order []*NewHost
@@ -89,8 +127,21 @@ func (h *HostKeys) Read(b []byte) (*Import, error) {
 		}
 		for _, n := range hosts {
 			if strings.HasPrefix(n, "|") {
-				in.Hidden++
-				continue
+				x, ok := unscramble(n)
+				if !ok {
+					in.Hidden++
+					continue
+				}
+				if tries -= len(names); tries < 0 {
+					in.Untried++
+					continue
+				}
+				i := slices.IndexFunc(names, x.is)
+				if i < 0 {
+					in.Hidden++
+					continue
+				}
+				n = names[i]
 			}
 			if n = knownhosts.Normalize(n); !hostName.MatchString(n) {
 				in.Skipped++

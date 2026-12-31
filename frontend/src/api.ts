@@ -36,6 +36,11 @@ export interface Settings {
   charset?: string;
   /** The width of the terminal; 0 follows the window. */
   columns?: number;
+  fontFamily?: string; fontSize?: number; scrollback?: number; screenReader?: boolean; lineHeight?: number; letterSpacing?: number;
+  cursorStyle?: "block" | "bar" | "underline"; cursorBlink?: boolean; boldBright?: boolean; contrast?: number;
+  bell?: "off" | "mark" | "sound"; activity?: boolean; scrollSpeed?: number; fastScroll?: number; typeScrolls?: boolean; keepErased?: boolean;
+  separators?: string; rightClick?: "menu" | "paste"; middlePaste?: boolean; confirmPaste?: boolean; copySelect?: boolean; linkClick?: boolean; forceSelect?: boolean;
+  reconnect?: boolean; retries?: number; optionMeta?: boolean;
   loginSteps?: LoginStep[];
 }
 /** An SSH key file, named by id: the interface never chooses a path itself. */
@@ -50,6 +55,7 @@ export interface InventoryPreview {
 }
 export interface AgentKey { key: string; fingerprint: string; type: string; comment: string; public: string }
 export interface KeyTarget { user: string; address: string }
+export interface KeyInstallResult { added: boolean; sessionSaved: boolean; saveError: string }
 export interface LoginStep { wait: string; send: "text" | "username" | "password" | "otp"; text?: string; credentialId?: string }
 /** What the command line asked for. */
 export interface Opening { sessions: Item[]; quick: { host: string; port: number; user: string }[]; errors: string[] }
@@ -116,7 +122,7 @@ export interface ConfigHit { id: string; device: string; name: string; line: num
 export interface HostKey { host: string; type: string; fingerprint: string; /** Servers with it are refused. */ revoked: boolean }
 export interface NewHost { host: string; keys: string[]; old: string[] }
 /** A known_hosts file that has been read; nothing is trusted yet. */
-export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; skipped: number }
+export interface HostKeyImport { id: string; path: string; new: NewHost[]; more: number; changed: NewHost[]; same: number; refused: string[]; revoked: number; hidden: number; untried: number; skipped: number }
 export interface Proxy { id: string; name: string; address: string; credentialId: string }
 /** When to read which configurations; day 0 is Sunday. */
 export interface Schedule { id: string; name: string; on: boolean; at: string; days: number[]; late: boolean; whole: boolean; folder: string; sessions: string[]; since: number; tries: number; wait: number }
@@ -231,7 +237,7 @@ export const api = {
   makeKey: (kind: string, comment: string, pass: string) => k<KeyInfo | null>("Generate", kind, comment, pass),
   convertKey: (id: string, pass: string, comment: string, newPass: string) => k<KeyInfo | null>("Convert", id, pass, comment, newPass),
   keyToAgent: (id: string, pass: string, hours: number) => k<void>("AddToAgent", id, pass, hours),
-  installKey: (id: string, term: string, target: KeyTarget) => k<boolean>("Install", id, term, target),
+  installKey: (id: string, term: string, sessionId: string, target: KeyTarget) => k<KeyInstallResult>("Install", id, term, sessionId, target),
   keyTarget: (term: string) => k<KeyTarget>("Target", term),
   secretSearch: (scheme: string, place: string, q: string) => c<OPEntry[]>("Search", scheme, place, q),
   secretFields: (scheme: string, place: string, id: string) => c<OPField[]>("Fields", scheme, place, id),

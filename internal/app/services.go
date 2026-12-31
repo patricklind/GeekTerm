@@ -34,7 +34,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 // leftoverSetting holds what uploads that were given up have left on servers.
 // It stays on this computer, as the local files do.
@@ -122,7 +122,7 @@ func (c *Core) Load(ctx context.Context, dir string) error {
 	if p, err = NewSystemService(c).Preferences(ctx); err == nil {
 		c.use(&p)
 	}
-	st.Defaults = func() sessions.Settings { return c.prefs.Load().Defaults }
+	st.Defaults = func() sessions.Settings { return c.prefs.Load().sessionDefaults() }
 	c.Files = &files.Manager{Client: c.Engine.SSH, Place: c.Engine.Place, Audit: c.Engine.Audit, Emit: func(t files.Transfer) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit("transfer", t)
@@ -528,6 +528,20 @@ type Preferences struct {
 	LogDir      string            `json:"logDir"`      // "" is in the data folder
 	Shell       string            `json:"shell"`       // for local terminals; "" is the standard one
 	Defaults    sessions.Settings `json:"defaults"`    // for all sessions
+}
+
+// sessionDefaults combines global terminal preferences with the shared
+// connection defaults. Folder and session values resolve over this layer.
+func (p Preferences) sessionDefaults() sessions.Settings {
+	d := p.Defaults.Common()
+	d.FontFamily, d.FontSize, d.Scrollback, d.ScreenReader = &p.FontFamily, &p.FontSize, &p.Scrollback, &p.ScreenReader
+	d.LineHeight, d.LetterSpacing, d.CursorStyle, d.CursorBlink = &p.LineHeight, &p.LetterSpacing, &p.CursorStyle, &p.CursorBlink
+	d.BoldBright, d.Contrast, d.Bell, d.Activity = &p.BoldBright, &p.Contrast, &p.Bell, &p.Activity
+	d.ScrollSpeed, d.FastScroll, d.TypeScrolls, d.KeepErased = &p.ScrollSpeed, &p.FastScroll, &p.TypeScrolls, &p.KeepErased
+	d.Separators, d.RightClick, d.MiddlePaste, d.ConfirmPaste = &p.Separators, &p.RightClick, &p.MiddlePaste, &p.ConfirmPaste
+	d.CopySelect, d.LinkClick, d.ForceSelect = &p.CopySelect, &p.LinkClick, &p.ForceSelect
+	d.Reconnect, d.Retries, d.OptionMeta = &p.Reconnect, &p.Retries, &p.OptionMeta
+	return d
 }
 
 func defaults() Preferences {

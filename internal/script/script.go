@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	syntaxre "regexp/syntax"
 	"strings"
 	"time"
 
@@ -31,6 +32,11 @@ const (
 	// a loop or a call is ten steps.
 	maxSteps = 10_000_000
 	maxWait  = 24 * time.Hour
+	// maxWant is how large what wait() looks for may be, in steps of a
+	// regular expression. A letter is one step.
+	maxWant = 100_000
+	// maxMemory is what the process of a script may use; see helper.go.
+	maxMemory = 512 << 20
 )
 
 var options = &syntax.FileOptions{Set: true, While: true, TopLevelControl: true, GlobalReassign: true}
@@ -170,6 +176,7 @@ func (j *job) wait(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		return nil, err
 	}
 	var list []*regexp.Regexp
+	size := 0
 	add := func(v starlark.Value) error {
 		s, ok := starlark.AsString(v)
 		if !ok || s == "" {
@@ -177,6 +184,18 @@ func (j *job) wait(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		}
 		if !re {
 			s = regexp.QuoteMeta(s)
+		}
+		// GeekTerm makes them once more, and a short one can become large.
+		tree, err := syntaxre.Parse(s, syntaxre.Perl)
+		if err != nil {
+			return err
+		}
+		prog, err := syntaxre.Compile(tree.Simplify())
+		if err != nil {
+			return err
+		}
+		if size += len(prog.Inst); size > maxWant {
+			return errors.New("wait() was given too much to look for")
 		}
 		x, err := regexp.Compile(s)
 		list = append(list, x)

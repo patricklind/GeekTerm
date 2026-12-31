@@ -98,6 +98,14 @@ type screen struct {
 
 // open connects, and answers as a user who knows the password.
 func (x *lab) open(id string) *screen {
+	return x.openTerminal(fmt.Appendf(nil, "\x01"+`{"type":"open","sessionId":%q,"cols":120,"rows":40}`, id))
+}
+
+func (x *lab) openQuick(host string, port int, user string) *screen {
+	return x.openTerminal(fmt.Appendf(nil, "\x01"+`{"type":"open","quick":{"host":%q,"port":%d,"user":%q},"cols":120,"rows":40}`, host, port, user))
+}
+
+func (x *lab) openTerminal(open []byte) *screen {
 	x.t.Helper()
 	s := &screen{x: x}
 	s.w = &tube{ctx: x.ctx, in: make(chan []byte, 1000), term: make(chan string, 1)}
@@ -131,7 +139,7 @@ func (x *lab) open(id string) *screen {
 			}
 		}
 	}
-	s.w.in <- fmt.Appendf(nil, "\x01"+`{"type":"open","sessionId":%q,"cols":120,"rows":40}`, id)
+	s.w.in <- open
 	go x.c.Engine.Serve(s.w)
 	select {
 	case s.term = <-s.w.term:

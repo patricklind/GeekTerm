@@ -11,7 +11,7 @@ const why = (what: string): string => ({
   forwards: t("Port forwards are not brought along."),
   proxyCommand: t("Runs a program on this computer, so add the command yourself if you trust it."),
   agentForwarding: t("Agent forwarding is not turned on."),
-  match: t("Match conditions are not used."),
+  match: t("Match conditions that run a command or depend on the login are not used."),
   option: t("Settings that GeekTerm does not have."),
   key: t("Key files that are missing, or more than one for the same host."),
   login: t("Credential profiles that do not exist here."),

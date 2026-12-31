@@ -3,6 +3,7 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -168,5 +169,47 @@ func TestImportKeepsEveryRevocation(t *testing.T) {
 		if in, err := h.Read([]byte("other " + string(ssh.MarshalAuthorizedKey(bad)))); err != nil || len(in.Refused) != 1 || len(in.New) != 0 {
 			t.Error(names, in, err)
 		}
+	}
+}
+
+// Scrambled names are recognised when they are those of a session, and only then.
+func TestImportScrambled(t *testing.T) {
+	h := &HostKeys{Path: filepath.Join(t.TempDir(), "own")}
+	a, b, c := newKey(t), newKey(t), newKey(t)
+	line := func(k ssh.PublicKey, host string) string {
+		return knownhosts.HashHostname(knownhosts.Normalize(host)) + " " + string(ssh.MarshalAuthorizedKey(k))
+	}
+	if err := h.Trust("sw2:22", a); err != nil {
+		t.Fatal(err)
+	}
+	file := line(a, "sw1") + line(b, "sw1:2222") + line(b, "sw2") + line(c, "unknown") + "|1|x|y " + string(ssh.MarshalAuthorizedKey(c))
+	in, err := h.Read([]byte(file), "SW1:22", "sw1:2222", "sw2:22", "sw1:22", "bad name:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.New) != 2 || in.New[0].Host != "[sw1]:2222" || in.New[1].Host != "sw1" || len(in.Changed) != 1 || in.Changed[0].Host != "sw2" || in.Hidden != 2 {
+		t.Fatalf("%+v", in)
+	}
+	if _, err := h.Add(in, nil); err != nil {
+		t.Fatal(err)
+	}
+	verdict(t, h, "sw1:22", a, Trusted)
+	verdict(t, h, "sw1:2222", b, Trusted)
+	verdict(t, h, "sw2:22", b, Changed)
+}
+
+func TestTooManyScrambled(t *testing.T) {
+	was := maxScrambled
+	maxScrambled = 1000
+	t.Cleanup(func() { maxScrambled = was })
+	h := &HostKeys{Path: filepath.Join(t.TempDir(), "own")}
+	line := knownhosts.HashHostname("sw1") + " " + string(ssh.MarshalAuthorizedKey(newKey(t)))
+	known := make([]string, maxScrambled/2+1)
+	for i := range known {
+		known[i] = "h" + strconv.Itoa(i) + ":22"
+	}
+	in, err := h.Read([]byte(line+line+line), known...)
+	if err != nil || in.Hidden != 1 || in.Untried != 2 {
+		t.Fatalf("%+v %v", in, err)
 	}
 }

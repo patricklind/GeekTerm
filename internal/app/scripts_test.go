@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/geekterm/geekterm/internal/sessions"
 )
 
 func TestScripts(t *testing.T) {
@@ -47,5 +50,36 @@ func TestScripts(t *testing.T) {
 	}
 	if l, _ := s.List(ctx); len(l) != 0 {
 		t.Error(l)
+	}
+}
+
+// A key goes on running a script that gets another name.
+func TestKeysFollowARenamedScript(t *testing.T) {
+	ctx, c := context.Background(), core(t)
+	s, sys := NewScriptService(c), NewSystemService(c)
+	x, err := s.Save(ctx, Script{Name: "Backup", Source: "print(1)"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []Key{{Key: "F5", Menu: sessions.KeyScript, Text: "Backup"}, {Key: "F6", Text: "Backup"}, {Key: "F7", Menu: sessions.KeyScript, Text: "Other"}}
+	if err := sys.SaveKeys(ctx, keys, nil); err != nil {
+		t.Fatal(err)
+	}
+	x.Name = "Nightly backup"
+	if _, err := s.Save(ctx, *x, x.Source); err != nil {
+		t.Fatal(err)
+	}
+	keys[0].Text = "Nightly backup"
+	if got, err := sys.Keys(ctx); err != nil || !slices.Equal(got, keys) {
+		t.Errorf("%+v %v", got, err)
+	}
+	// A list that cannot be read is not lost by it.
+	c.DB.SetSetting(ctx, "keys", "{")
+	x.Name = "Third"
+	if _, err := s.Save(ctx, *x, x.Source); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := c.DB.Setting(ctx, "keys"); v != "{" {
+		t.Errorf("%q", v)
 	}
 }

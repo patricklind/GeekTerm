@@ -32,7 +32,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Tabs and terminals that you drag and snap in place, or move to another window without losing the connection, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH, PuTTY, CSV and terminal programs that keep sessions as XML or in a folder of `.ini` files, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
-- SFTP beside the terminal and SCP for equipment without SFTP. Interrupted SFTP downloads can also resume after a normal quit and restart on the same verified server.
+- SFTP beside the terminal and SCP for equipment without SFTP. Interrupted SFTP downloads can also resume after a restart on the same verified server.
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
 - Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal, from this computer or from the server you are logged in to
 - Automatic login for equipment that asks in the terminal

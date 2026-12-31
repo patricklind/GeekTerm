@@ -56,6 +56,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 4. Terminal and keyboard
 
+- [ ] 👤 Check per-session terminal preference overrides, inheritance reset and SSH key selection in the packaged app with keyboard navigation and a screen reader
 - [ ] 💻 VT320, ANSI, SCO ANSI, TVI and Wyse
 - [ ] 💻 National replacement sets, and ISO 2022
 - [ ] 💻 Characters of double width and height, and text from right to left
@@ -78,7 +79,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 Drag files out of the file panel
 - [ ] 💻 Compare local and remote files
-- [x] 💻 Resume an interrupted SFTP download after a normal quit and restart; SCP, uploads and transfers through the terminal still start over
+- [x] 💻 Resume an interrupted SFTP download after a restart, also after a forced stop; SCP, uploads and transfers through the terminal still start over
 - [ ] 💻 FTP, FTPS, WebDAV and S3
 
 ## 7. Automation and passwords

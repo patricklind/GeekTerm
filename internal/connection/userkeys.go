@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/geekterm/geekterm/internal/keys"
@@ -31,14 +32,42 @@ func (a *auth) sshConfig() (l sshconfig.Login) {
 	if err != nil {
 		return l
 	}
-	c, err := sshconfig.Read(filepath.Join(home, ".ssh", "config"), home, nil)
-	if err == nil {
-		l, err = c.Login(a.t.Name, a.t.Host, a.user, a.t.Port)
+	say := func(path string, err error) bool {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			a.d.UI.Notice(path + ": " + err.Error())
+			return true
+		}
+		return false
 	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		a.d.UI.Notice("~/.ssh/config: " + err.Error())
+	c, err := sshconfig.Read(filepath.Join(home, ".ssh", "config"), home, nil)
+	if say("~/.ssh/config", err) {
+		return l
+	}
+	if p := systemConfig(); p != "" && say(p, c.Also(p)) {
+		// What the user has written counts all the same.
+		if c, err = sshconfig.Read(filepath.Join(home, ".ssh", "config"), home, nil); err != nil {
+			return l
+		}
+	}
+	if l, err = c.Login(a.t.Name, a.t.Host, a.user, a.t.Port); err != nil {
+		say("~/.ssh/config", err)
 	}
 	return l
+}
+
+// systemConfig is the file for all users of the computer. ssh reads it after
+// the user's own, so it only says what that one does not.
+var systemConfig = func() string {
+	if runtime.GOOS != "windows" {
+		return "/etc/ssh/ssh_config"
+	}
+	if d := os.Getenv("ProgramData"); filepath.IsAbs(d) && !sshconfig.Network(d) {
+		// Any user may make a folder there, if nobody has yet.
+		if p := filepath.Join(d, "ssh", "ssh_config"); ofTheSystem(filepath.Dir(p)) && ofTheSystem(p) {
+			return p
+		}
+	}
+	return ""
 }
 
 func usualKeys() (out []string) {
