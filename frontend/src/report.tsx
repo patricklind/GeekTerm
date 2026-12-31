@@ -39,7 +39,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       <Row label={t("How did it happen")} hint={t("What you did, what you expected, and what happened instead.")}><textarea rows={8} value={text} maxLength={4000} required onChange={(e) => setText(e.target.value)} /></Row>
       <div role="status">{found.map((r) => <p key={r} className="error">{warn(r)}</p>)}</div>
       {state && <p className="note">{t("Sent with it: GeekTerm {version}, {system}. Nothing else.", { version: state.version, system: state.system })} {state.direct && t("You need no account.")}</p>}
-      {state && !state.direct && <div className="note">{t("Without an account you can copy the report and send it in another way.")} <CopyButton label={t("Copy the report")} text={reportText(title, text, state)} disabled={!title.trim() || !text.trim()} onError={(e) => setErr(message(e))} /></div>}
+      {state && !state.direct && <div className="note">{t("Without an account you can copy the report and send it in another way.")} <CopyButton label={t("Copy the report")} text={reportText(title, text, state)} disabled={!title.trim() || !text.trim() || (title + text).includes("PRIVATE KEY-----")} onError={(e) => setErr(message(e))} /></div>}
       {err && <p className="error" role="alert">{err}</p>}
       {opened && <p role="status">{t("GitHub is open in your browser. The report is sent when you press the button there.")}</p>}
       <p className="note">{t("Is it a hole in the security? Then do not write it here.")} <button type="button" className="link" onClick={() => void api.openURL(HOLE).catch(() => {})}>{t("Report it privately")}</button></p>

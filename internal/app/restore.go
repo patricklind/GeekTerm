@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/geekterm/geekterm/internal/vault"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -42,6 +44,10 @@ type plan struct {
 	Empty bool   `json:"empty,omitempty"` // no backup: to begin again without data
 	At    int64  `json:"at,omitempty"`    // when the backup was made, in milliseconds
 	Sync  bool   `json:"sync,omitempty"`  // the synchronisation was on, and is not any more
+	// SyncKey is where the keychain has the key of that. Nothing uses it after.
+	SyncKey  string `json:"syncKey,omitempty"`
+	Quiet    bool   `json:"quiet,omitempty"`    // something would have run by itself, and does not any more
+	Programs int    `json:"programs,omitempty"` // sessions and folders that start a program to connect
 }
 
 // Restored tells what happened when the files changed places.
@@ -51,6 +57,9 @@ type Restored struct {
 	Empty  bool   `json:"empty"`
 	Sync   bool   `json:"sync"`
 	Failed string `json:"failed"`
+	// See plan.
+	Quiet    bool `json:"quiet"`
+	Programs int  `json:"programs"`
 }
 
 var rename = os.Rename // fails in tests
@@ -89,6 +98,13 @@ func swap(dir string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", filepath.Join(ready, planFile), err)
 	}
+	if !exists(filepath.Join(dir, p.Kept)) && exists(filepath.Join(dir, dbName)) && (p.Empty || exists(filepath.Join(ready, dbName))) {
+		// Nothing has moved yet. The folder gets the time when that happens.
+		p.Kept = keptPrefix + time.Now().Format("20060102-150405.000")
+		if err := p.write(ready); err != nil {
+			return err
+		}
+	}
 	kept := filepath.Join(dir, p.Kept)
 	at := func(in, name string) string { return filepath.Join(in, name) }
 	// Once the database has moved there is nothing left to do but to clean up. The
@@ -101,7 +117,7 @@ func swap(dir string) error {
 	}
 	// The key in dir is the one of the backup already.
 	keyMoved := func() bool { return p.Key && !exists(at(ready, vault.FileName)) }
-	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync}
+	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync, Quiet: p.Quiet, Programs: p.Programs}
 	if !over() {
 		err := func() error {
 			if err := os.MkdirAll(kept, 0o700); err != nil {
@@ -162,6 +178,9 @@ func swap(dir string) error {
 	}
 	if err := res.save(dir); err != nil {
 		return err
+	}
+	if p.SyncKey != "" {
+		_ = credentials.Keychain{}.Delete(p.SyncKey)
 	}
 	if err := os.Remove(at(ready, planFile)); err != nil {
 		return err
@@ -243,13 +262,18 @@ func discard(dir string) error {
 // ready writes the plan, and gives the folder its name when all is in it.
 func (p plan) ready(dir, from string) error {
 	p.Kept = keptPrefix + time.Now().Format("20060102-150405.000")
-	b, _ := json.Marshal(p)
-	if err := vault.WriteFile(filepath.Join(from, planFile), b); err != nil {
+	if err := p.write(from); err != nil {
 		return err
 	}
-	settle(from)
 	err := os.Rename(from, filepath.Join(dir, readyDir))
 	settle(dir)
+	return err
+}
+
+func (p plan) write(in string) error {
+	b, _ := json.Marshal(p)
+	err := vault.WriteFile(filepath.Join(in, planFile), b)
+	settle(in)
 	return err
 }
 
@@ -353,8 +377,11 @@ func stage(ctx context.Context, dir, from, password string, here *syncConfig) (e
 		return err
 	}
 	p := plan{Key: info.Encrypted, At: info.At}
-	if p.Sync, err = prepare(ctx, db, key, here); err != nil {
+	if err = prepare(ctx, db, key, here, &p); err != nil {
 		return err
+	}
+	if here != nil {
+		p.SyncKey = here.Key
 	}
 	if info.Encrypted {
 		// An entry of its own, so that removing the one of the old data, or of
@@ -414,26 +441,35 @@ func fit(ctx context.Context, tmp string, files []string, password string) (key 
 // knows nothing, it begins like a new computer when it is turned on again: then
 // nothing is deleted anywhere because it is not in the backup, and what others
 // have changed since is kept.
-func prepare(ctx context.Context, path string, key []byte, here *syncConfig) (was bool, err error) {
+//
+// A backup can come from somebody else, so nothing in it runs by itself.
+func prepare(ctx context.Context, path string, key []byte, here *syncConfig, p *plan) (err error) {
 	db, err := database.OpenWith(ctx, path, key)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	if err := quiet(ctx, db, p); err != nil {
+		return err
+	}
 	now, before := syncConfig{}, syncConfig{}
 	for k, x := range map[string]*syncConfig{syncKey: &now, syncBefore: &before} {
 		v, err := db.Setting(ctx, k)
 		if err != nil {
-			return false, err
+			return err
 		}
 		_ = json.Unmarshal([]byte(v), x)
 	}
-	was = now.ID != "" || here != nil && here.Dir != ""
+	p.Sync = now.ID != "" || here != nil && here.Dir != ""
 	if now.ID != "" {
 		before = former(now)
 	}
 	if here != nil && here.ID != "" {
 		before = former(*here)
+		if here.Dir != "" {
+			// It goes on until this takes its place, and then never again.
+			before.Off = math.MaxInt64
+		}
 	}
 	// The name is only for removing the file that this computer had.
 	text := ""
@@ -441,21 +477,57 @@ func prepare(ctx context.Context, path string, key []byte, here *syncConfig) (wa
 		text = string(pack(before))
 	}
 	if _, err := db.ExecContext(ctx, "DELETE FROM sync_records"); err != nil {
-		return false, err
+		return err
 	}
 	for k, v := range map[string]string{syncKey: "", syncBefore: text} {
 		if err := db.SetSetting(ctx, k, v); err != nil {
-			return false, err
+			return err
 		}
 	}
-	return was, db.Audit(ctx, "data.restored", "")
+	return db.Audit(ctx, "data.restored", "")
+}
+
+// quiet turns off what would open or run without anyone asking for it.
+func quiet(ctx context.Context, db *database.DB, p *plan) error {
+	for _, k := range []string{"startup", "workspace"} {
+		v, err := db.Setting(ctx, k)
+		if err != nil {
+			return err
+		}
+		p.Quiet = p.Quiet || k == "startup" && v != "" && v != "[]" && v != "null"
+		if err := db.SetSetting(ctx, k, ""); err != nil {
+			return err
+		}
+	}
+	v, err := db.Setting(ctx, schedulesKey)
+	if err != nil {
+		return err
+	}
+	var list []Schedule
+	if v != "" && json.Unmarshal([]byte(v), &list) != nil {
+		list = nil // it could not be used either
+	}
+	for i := range list {
+		p.Quiet = p.Quiet || list[i].On
+		list[i].On = false
+	}
+	if list != nil {
+		v = string(pack(list))
+	} else {
+		v = ""
+	}
+	if err := db.SetSetting(ctx, schedulesKey, v); err != nil {
+		return err
+	}
+	return db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')
+		+ (SELECT COUNT(*) FROM folders WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')`).Scan(&p.Programs)
 }
 
 func former(x syncConfig) syncConfig {
 	if x.Was != "" {
 		x.Device = x.Was
 	}
-	return syncConfig{ID: x.ID, Device: x.Device}
+	return syncConfig{ID: x.ID, Device: x.Device, Former: x.Former, Off: x.Off}
 }
 
 // ---- what was there before ----
@@ -673,17 +745,24 @@ func (s *SetupService) replace(ctx context.Context, ready func(dir string) error
 	if err := ready(dir); err != nil {
 		return SetupResult{}, err
 	}
+	back := func() error { return nil }
 	if s.need == needDrive {
-		if err := (location{}).save(s.place.Dir); err != nil {
+		was, err := readLocation(s.place.Dir)
+		if err == nil {
+			err = (location{}).save(s.place.Dir)
+		}
+		if err != nil {
 			return SetupResult{}, errors.Join(err, discard(dir))
 		}
+		// When it fails, the data on the drive must still be found.
+		back = func() error { return was.save(s.place.Dir) }
 	}
 	if err := swap(dir); err != nil {
-		return SetupResult{}, err
+		return SetupResult{}, errors.Join(err, back())
+	}
+	if r := readRestored(dir); r != nil && r.Failed != "" {
+		return SetupResult{}, errors.Join(errors.New(r.Failed), back())
 	}
 	s.dir = dir
-	if r := readRestored(dir); r != nil && r.Failed != "" {
-		return SetupResult{}, errors.New(r.Failed)
-	}
 	return s.next(ctx)
 }

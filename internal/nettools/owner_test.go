@@ -113,17 +113,18 @@ func TestOwner(t *testing.T) {
 		t.Fatal(*asked)
 	}
 	for in, part := range map[string]string{
-		"193.0.0.1":   "did not answer", // sent on to an address without encryption
-		"193.0.0.2":   "too often",
-		"193.0.0.3":   errNobody.Error(),
-		"11.0.0.1":    errNobody.Error(),
-		"AS7":         "does not understand",
-		"AS1":         errNobody.Error(),
-		"example":     errOwner.Error(),
-		"10.0.0.256":  errOwner.Error(),
-		"a b.example": errOwner.Error(),
-		"":            errOwner.Error(),
-		"8.8.8.8/x":   errOwner.Error(),
+		"193.0.0.1":        "did not answer", // sent on to an address without encryption
+		"193.0.0.2":        "too often",
+		"193.0.0.3":        errNobody.Error(),
+		"11.0.0.1":         errNobody.Error(),
+		"AS7":              "does not understand",
+		"AS1":              errNobody.Error(),
+		"example":          errOwner.Error(),
+		"10.0.0.256":       errOwner.Error(),
+		"aa.bb.cc.dd.ee.f": errOwner.Error(), // not a name to ask DNS about
+		"a b.example":      errOwner.Error(),
+		"":                 errOwner.Error(),
+		"8.8.8.8/x":        errOwner.Error(),
 	} {
 		if _, err := r.Owner(ctx, in, makers); err == nil || !strings.Contains(err.Error(), part) {
 			t.Errorf("%q: %v", in, err)

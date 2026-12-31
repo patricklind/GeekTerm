@@ -81,21 +81,23 @@ func TestUploadNew(t *testing.T) {
 	write(t, []byte("theirs"), b.far, "tree", "in")
 	from := []string{write(t, []byte("mine"), b.near, "old"), write(t, []byte("mine"), b.near, "new")}
 	write(t, []byte("mine"), b.near, "tree", "in")
-	from = append(from, filepath.Join(b.near, "tree"))
+	write(t, []byte("mine"), b.near, "tree", "deep", "more")
+	files := from
+	from = append(slices.Clone(from), filepath.Join(b.near, "tree"))
 	id := b.Pick(from)
 	if err := b.UploadNew(ctx, "t", b.dir, id); err != nil {
 		t.Fatal(err)
 	}
-	if x := b.last(t); x.State != "done" || x.Files != 1 {
+	if x := b.last(t); x.State != "done" || x.Files != 2 || x.Done != x.Total {
 		t.Errorf("%+v", x)
 	}
-	if read(t, b.far, "old") != "theirs" || read(t, b.far, "tree", "in") != "theirs" || read(t, b.far, "new") != "mine" {
+	if read(t, b.far, "old") != "theirs" || read(t, b.far, "tree", "in") != "theirs" || read(t, b.far, "new") != "mine" || read(t, b.far, "tree", "deep", "more") != "mine" {
 		t.Error("not only the new one was sent")
 	}
 	if b.UploadNew(ctx, "t", b.dir, id) == nil {
 		t.Error("a choice was used twice")
 	}
-	if err := b.UploadNew(ctx, "t", b.dir, b.Pick(from)); err == nil || err.Error() != "all of them are on the server already" {
+	if err := b.UploadNew(ctx, "t", b.dir, b.Pick(files)); err == nil || err.Error() != "all of them are on the server already" {
 		t.Error(err)
 	}
 	if n := len(b.Transfers("t")); n != 1 {

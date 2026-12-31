@@ -125,7 +125,10 @@ func (d *Dialer) SSH(ctx context.Context, hops []Target, term string, cols, rows
 			c.Close()
 		}
 	}()
-	via, err := d.hops(ctx, life, c, hops)
+	via, err := d.hops(ctx, life, c, hops[:len(hops)-1])
+	if err == nil {
+		via, err = d.hop(ctx, life, c, via, &hops[len(hops)-1])
+	}
 	c.key, c.typed = d.key, d.typed
 	if err != nil {
 		return nil, err
@@ -1173,7 +1176,7 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 			a.typed = ""
 			a.why()
 		}
-		r, err := a.question(Question{Text: strings.TrimSpace(text + "\n" + strings.TrimSpace(name+"\n"+instruction)), Fields: fields, Remember: pw >= 0 && p.PasswordRef == ""})
+		r, err := a.question(Question{Text: strings.TrimSpace(text), Said: strings.TrimSpace(name + "\n" + instruction), Fields: fields, Remember: pw >= 0 && p.PasswordRef == ""})
 		if err != nil {
 			return nil, err
 		}

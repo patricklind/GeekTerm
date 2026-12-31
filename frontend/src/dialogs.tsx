@@ -4,7 +4,7 @@ import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { credentialUsernameHint, folderPaths, foldersFor, holdsPassword, parseQuick, quickHits, readForward, writeForward, type Forward, showHidden, splitAddress, type Quick, keyText } from "./logic";
+import { credentialUsernameHint, folderPaths, foldersFor, holdsPassword, parseQuick, quickHits, readForward, writeForward, type Forward, showHidden, splitAddress, splitTarget, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { CopyButton, Icon, Modal, Row, Several, Pages } from "./ui";
 import { terminalPreferenceKeys } from "./sessionSettings";
@@ -305,7 +305,7 @@ function Forwards({ list, set }: { list: string[]; set: (l: string[] | undefined
         <span style={{ justifySelf: "end" }}><button type="button" title={t("Remove")} aria-label={`${t("Remove")}: ${i + 1}`} onClick={() => drop(i)}><Icon name="close" /></button></span>
         {!f ? <label style={{ gridColumn: "1 / 4" }}>{t("Written by hand")}<input className="mono" required value={x} onChange={(e) => at(i, e.target.value)} spellCheck={false} autoCapitalize="off" /><small>{t("L port:host:port, R port:host:port or D port. An address before the first port is the one to listen on.")}</small></label>
           : <>{port(f.kind === "R" ? t("Port on the server") : t("Port on this computer"), f.port, (v) => up({ port: v }))}
-            {f.kind !== "D" && <><label>{f.kind === "R" ? t("Address, seen from this computer") : t("Address, seen from the server")}<input className="mono" required value={f.host} onChange={(e) => up({ host: e.target.value.replace(/[\s[\]]/g, "") })} spellCheck={false} autoCapitalize="off" /></label>{port(t("Port there"), f.to, (v) => up({ to: v }))}</>}</>}
+            {f.kind !== "D" && <><label>{f.kind === "R" ? t("Address, seen from this computer") : t("Address, seen from the server")}<input className="mono" required value={f.host} onChange={(e) => up({ host: e.target.value.replace(/[\s[\]]/g, "") })} onBlur={() => { const p = splitTarget(f.host); if (p) up(p); }} spellCheck={false} autoCapitalize="off" /></label>{port(t("Port there"), f.to, (v) => up({ to: v }))}</>}</>}
       </li>;
     })}</ol>}
     <button type="button" onClick={(e) => { const box = e.currentTarget.parentElement!; put([...list, writeForward({ kind: "L", port: "", host: "localhost", to: "" })]); setTimeout(() => box.querySelector<HTMLElement>("ol > li:last-child input")?.focus()); }}>{t("Add a port forward")}</button>
@@ -725,6 +725,7 @@ export function QuestionDialog({ q, name, reply }: { q: Question; /** What the t
     <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
       {whose}
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text.split("\n").map(terr).join("\n")}</p>}
+      {q.said && q.said !== q.fields?.[0]?.label && <p className="note pre">{t("The server says:")}{"\n"}{q.said}</p>}
       {q.fields?.map((f, i) => <Row key={i} label={t(f.label.replace(/:$/, ""))}><input data-first={i === 0 ? "" : undefined} required={f.required} type={f.echo ? "text" : "password"} autoComplete="off" value={v[i]} onChange={(e) => setV(v.map((x, k) => (k === i ? e.target.value : x)))} spellCheck={false} autoCapitalize="off" /></Row>)}
       {q.remember && <Row label={t("Remember until GeekTerm quits")} hint={t("Kept in memory only.")}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /></Row>}
     </Modal>

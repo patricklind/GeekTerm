@@ -80,13 +80,24 @@ func macHides(system string, err error) bool {
 // explained tells whether the reason is in plain words already.
 func explained(err error) bool { return errors.As(err, new(reason)) }
 
+const allowLegacy = "choose Advanced > Allow legacy algorithms in the session"
+
+// ofJumpHost says where the old algorithms of a jump host are allowed. In the
+// session that is being opened it would not help, and make that one weaker.
+func ofJumpHost(err error) error {
+	if r, ok := err.(reason); ok && strings.HasSuffix(r.text, allowLegacy) {
+		return reason{strings.TrimSuffix(r.text, allowLegacy) + "allow it under Advanced in the session of that jump host", r.err}
+	}
+	return err
+}
+
 // noCommon explains that two ends have no algorithm in common. Allowing the old
 // ones is only offered where it helps.
 func noCommon(addr string, ne *ssh.AlgorithmNegotiationError, legacy bool, err error) error {
 	i := ssh.InsecureAlgorithms()
 	old := slices.Concat(i.KeyExchanges, i.Ciphers, i.MACs, i.HostKeys)
 	if !legacy && slices.ContainsFunc(ne.RequestedAlgorithms, func(s string) bool { return slices.Contains(old, s) }) {
-		return reason{addr + " only has old encryption that is turned off as insecure; if the equipment cannot be updated, choose Advanced > Allow legacy algorithms in the session", err}
+		return reason{addr + " only has old encryption that is turned off as insecure; if the equipment cannot be updated, " + allowLegacy, err}
 	}
 	return reason{addr + " and GeekTerm have no encryption in common; the equipment may need an update", err}
 }

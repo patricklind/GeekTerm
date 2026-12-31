@@ -41,6 +41,7 @@ type Question struct {
 	Kind        string   `json:"kind"` // "hostkey", "hostkey-changed", "auth", or "unlock" for a password manager
 	Host        string   `json:"host"`
 	Text        string   `json:"text"`
+	Said        string   `json:"said,omitempty"` // by the server, which can write anything
 	Fingerprint string   `json:"fingerprint,omitempty"`
 	Recorded    []string `json:"recorded,omitempty"`
 	// Certificate is set when the key is that of a TLS server.

@@ -51,6 +51,7 @@ export function ExportDialog({ name, onClose, save }: { name?: string; onClose: 
   return <Modal title={name ? t("Export the folder “{name}”", { name }) : t("Export sessions")} submit={t("Choose where to save…")} onClose={onClose} onSubmit={async () => { if (await save(table)) onClose(); }}>
     {way(false, t("A file for GeekTerm"), t("Sessions and folders with their settings, for import in GeekTerm on another computer."))}
     {way(true, t("A table for a spreadsheet (CSV)"), t("Only name, address, protocol, port, user name, folder, description, tags and your own fields. It can be changed in Excel and imported again, but settings such as proxies and jump hosts are not in it."))}
+    {table && <p className="note">{t("Fields of your own with a name that sounds like a password, such as “key” or “token”, are left out.")}</p>}
     <p className="note">{t("Passwords, credential profiles, login steps and commands are in neither of them. To move everything, use File > Synchronise with Other Computers, or a backup.")}</p>
   </Modal>;
 }

@@ -78,7 +78,8 @@ func ParseForward(s string) (Forward, error) {
 		if len(p) == 4 {
 			bind, p = p[0], p[1:]
 		}
-		if len(p) != 3 || !validPort(p[0]) || p[1] == "" || !validPort(p[2]) || bind == "" {
+		// More than a name and no IPv6 address is a port in the wrong place.
+		if len(p) != 3 || !validPort(p[0]) || p[1] == "" || strings.Count(p[1], ":") == 1 || !validPort(p[2]) || bind == "" {
 			return Forward{}, bad
 		}
 		return Forward{kind, net.JoinHostPort(bind, p[0]), net.JoinHostPort(p[1], p[2])}, nil

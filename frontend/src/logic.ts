@@ -266,8 +266,8 @@ export function quickHits<T extends { name: string }>(found: T[], typed: string,
   return { list: [...named, ...found.filter((x) => !named.includes(x))].slice(0, most), at: named.length === 1 ? 0 : -1, several: named.length > 1 };
 }
 
-/** Whether a connection failed because the equipment only knows old encryption. Reads the text of the core as it is in English. */
-export const tooOld = (why: string) => /legacy algorithms|too old for the encryption/i.test(why);
+/** Whether a connection failed because the equipment of this session only knows old encryption, and not a jump host. Reads the text of the core as it is in English. */
+export const tooOld = (why: string) => /Allow (legacy algorithms|old TLS versions) in the session$/.test(why);
 
 // ---- port forwards ----
 /** One as it is shown in fields. The core stores "L 8080:host:80", "R 8080:host:80" or "D 1080". */
@@ -275,6 +275,11 @@ export interface Forward { kind: "L" | "R" | "D"; port: string; host: string; to
 export function writeForward(f: Forward): string {
   if (f.kind === "D") return `D ${f.port}`;
   return `${f.kind} ${f.port}:${f.host.includes(":") ? `[${f.host}]` : f.host}:${f.to}`;
+}
+/** sw1:443 or 10.0.0.5:443 in the address of a forward, taken apart. More colons are an IPv6 address. */
+export function splitTarget(host: string): { host: string; to: string } | null {
+  const m = /^([^:]+):(\d{1,5})$/.exec(host);
+  return m && { host: m[1], to: m[2] };
 }
 /** Null for one that the fields cannot show without a loss, such as one with an address to listen on. */
 export function readForward(s: string): Forward | null {

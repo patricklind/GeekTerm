@@ -99,6 +99,11 @@ func (p Home) Find() (dir, need string, err error) {
 		return "", "", err
 	}
 	dir = l.dir(p.Dir)
+	if dir != p.Dir {
+		// A backup that was made ready here, before it was decided that the data
+		// is here too. It would replace newer data if that is moved here later.
+		_ = discard(p.Dir)
+	}
 	if err := swap(dir); err != nil {
 		return dir, "", err
 	}

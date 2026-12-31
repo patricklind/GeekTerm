@@ -6,7 +6,7 @@ import { diagnose, MAX_DIAGNOSTIC_CHARS, type Finding } from "./diagnostics";
 import { rankFaults, type RankedFault } from "./playbook";
 import { locale, t, terr } from "./i18n";
 import { divisions, hostOf, pingTime } from "./logic";
-import { lacksSize, pingWords, portWords, routeWords, typedHost, typedOwner, withPort, type Ran } from "./networds";
+import { lacksSize, pingWords, portWords, routeWords, typedHost, typedName, typedOwner, withPort, type Ran } from "./networds";
 import { CopyButton, Icon, Pages } from "./ui";
 
 const LINES = 1000, CLOSED = 20; // that are shown; and closed ports, before they are only counted
@@ -225,7 +225,7 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
     setFrom(far ? title : "");
     setOf(v.at);
     // What was pasted is written as it is used, so that it can be seen.
-    const typed = typedHost(v.host), host = typed.host, who = typedOwner(v.who), ports = v.at === PORTS ? withPort(v.ports, typed.port) : v.ports;
+    const typed = typedHost(v.host), host = v.at === DNS ? typedName(v.host) : typed.host, who = typedOwner(v.who), ports = v.at === PORTS ? withPort(v.ports, typed.port) : v.ports;
     set(v.at === WHO ? { who } : { host, ports });
     began.current = Date.now();
     setRan({ host, count: Number(v.count), early: false });

@@ -123,6 +123,19 @@ func TestNoCommonAlgorithms(t *testing.T) {
 	}
 }
 
+// The permission belongs to the session of the jump host, not to the one opened.
+func TestOldEncryptionOfAJumpHost(t *testing.T) {
+	old := &ssh.AlgorithmNegotiationError{}
+	old.RequestedAlgorithms = []string{"diffie-hellman-group1-sha1"}
+	err := ofJumpHost(noCommon("h:22", old, false, old))
+	if s := err.Error(); strings.Contains(s, "Allow legacy algorithms") || !strings.HasSuffix(s, "in the session of that jump host") || !errors.As(err, new(*ssh.AlgorithmNegotiationError)) {
+		t.Error(err)
+	}
+	if ofJumpHost(net.ErrClosed) != net.ErrClosed {
+		t.Error("another error was changed")
+	}
+}
+
 func TestPortForwardInUse(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

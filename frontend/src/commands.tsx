@@ -125,17 +125,20 @@ export const MAX_RULES = 100;
 const COLOURS: [Colour, string][] = [["red", "Red"], ["yellow", "Yellow"], ["green", "Green"], ["cyan", "Cyan"], ["blue", "Blue"], ["magenta", "Magenta"]];
 const broken = (p: string) => { try { new RegExp(p); return ""; } catch { return t("Not a valid regular expression"); } };
 
+/** What is saved. A pattern that was only looked at as a text is still that pattern. */
+const patternOf = (h: { text: string | null; pattern: string }) => (h.text === null || h.text === (textOf(h.pattern) ?? h.pattern) ? h.pattern : literal(h.text));
+
 export function HighlightDialog({ prefs, onClose }: { prefs: Preferences; onClose: () => void }) {
   // A text is saved as the pattern that finds just that, which older versions know too.
   const [on, setOn] = useState(prefs.highlight), [list, setList] = useState<(Highlight & { text: string | null })[]>(() => prefs.highlights.map((h) => ({ ...h, text: textOf(h.pattern) })));
   const up = (i: number, p: Partial<Highlight & { text: string | null }>) => setList(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
   return (
-    <Modal title={t("Highlighting")} wide guard onClose={onClose} onSubmit={async () => { await api.changePreferences({ highlight: on, highlights: list.map(({ text, ...h }) => ({ ...h, pattern: text === null ? h.pattern : literal(text) })) }); onClose(); }}>
+    <Modal title={t("Highlighting")} wide guard onClose={onClose} onSubmit={async () => { await api.changePreferences({ highlight: on, highlights: list.map(({ text, ...h }) => ({ ...h, pattern: patternOf({ ...h, text }) })) }); onClose(); }}>
       <Row label={t("Colour words in terminals")}><input data-first="" type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /></Row>
       <p className="note">{t("Write the word or text to colour. The first rule that matches decides the colour.")}</p>
       <ul className="list rules">{list.map((h, i) => { const name = h.text ?? h.pattern; return <li key={i} style={{ flexWrap: "wrap" }}>
         <input className="mono" style={{ flex: "1 1 150px", width: 0 }} required aria-label={h.text === null ? t("Pattern") : t("Text")} value={name} spellCheck={false} ref={(el) => el?.setCustomValidity(h.text === null ? broken(h.pattern) : "")} onChange={(e) => up(i, h.text === null ? { pattern: e.target.value } : { text: e.target.value })} />
-        <select style={{ width: 120 }} aria-label={t("What is written")} value={h.text === null ? "pattern" : "text"} onChange={(e) => up(i, e.target.value === "text" ? { text: textOf(h.pattern) ?? h.pattern } : { text: null, pattern: literal(h.text ?? "") })}><option value="text">{t("Text")}</option><option value="pattern">{t("Pattern (advanced)")}</option></select>
+        <select style={{ width: 120 }} aria-label={t("What is written")} value={h.text === null ? "pattern" : "text"} onChange={(e) => up(i, e.target.value === "text" ? { text: textOf(h.pattern) ?? h.pattern } : { text: null, pattern: patternOf(h) })}><option value="text">{t("Text")}</option><option value="pattern">{t("Pattern (advanced)")}</option></select>
         <select style={{ width: 100 }} aria-label={t("Colour")} value={h.color} onChange={(e) => up(i, { color: e.target.value as Colour })}>{COLOURS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
         <button type="button" aria-pressed={h.case} title={t("Match case")} aria-label={t("Match case")} onClick={() => up(i, { case: !h.case })}>Aa</button>
         <Move list={list} i={i} name={name} set={setList} /><button type="button" aria-label={`${t("Delete")}: ${name}`} onClick={() => setList(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>; })}</ul>

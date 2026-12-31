@@ -462,11 +462,12 @@ func TestTypedUserNameComesBack(t *testing.T) {
 	srv := testssh.Start(t, testssh.Options{Config: func(c *ssh.ServerConfig) {
 		c.PasswordCallback = func(m ssh.ConnMetadata, _ []byte) (*ssh.Permissions, error) { names <- m.User(); return nil, nil }
 	}})
+	at := ""
 	open := func(quick map[string]any, user string) (event, []string) {
 		c := &client{fakeStream: newStream(), ack: true}
 		defer c.cancel()
 		go e.Serve(c.fakeStream)
-		c.ctl(map[string]any{"type": "open", "quick": quick, "user": user, "cols": 80, "rows": 24})
+		c.ctl(map[string]any{"type": "open", "quick": quick, "user": user, "userAt": at, "cols": 80, "rows": 24})
 		var asked []string
 		ev := c.until(t, "connected", func(ev event) bool {
 			if q := ev.Question; q != nil && q.Kind == "auth" {
@@ -478,9 +479,15 @@ func TestTypedUserNameComesBack(t *testing.T) {
 		return ev, asked
 	}
 	quick := map[string]any{"host": srv.Host, "port": srv.Port}
-	if ev, asked := open(quick, ""); ev.User != "bob" || len(asked) != 2 || <-names != "bob" {
+	ev, asked := open(quick, "")
+	if ev.User != "bob" || ev.UserAt == "" || len(asked) != 2 || <-names != "bob" {
 		t.Errorf("%+v %q", ev, asked)
 	}
+	at = "another server"
+	if ev, asked := open(quick, "bob"); len(asked) != 2 || <-names != "bob" {
+		t.Errorf("a name for another server was used: %+v %q", ev, asked)
+	}
+	at = ev.UserAt
 	if ev, asked := open(quick, "bob"); ev.User != "" || len(asked) != 1 || <-names != "bob" {
 		t.Errorf("%+v %q", ev, asked)
 	}

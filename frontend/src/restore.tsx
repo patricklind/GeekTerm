@@ -68,7 +68,9 @@ export function RestoredDialog({ v, onClose }: { v: Restored; onClose: () => voi
       <p>{v.empty ? t("The data is empty.") : t("You now use the backup from {date}.", { date: day(v.at) })}</p>
       {v.kept && <><p>{t("What was there before is kept in this folder:")}</p><p className="mono finger">{v.kept}</p>
         <p className="note">{t("To go back to it, choose the file geekterm.db in it under File > Put Back a Backup. It can be deleted under Data on this computer.")}</p></>}
-      {v.sync && <p>{t("The synchronisation is off. Turn it on again under File > Synchronise with Other Computers.")}</p>}</>}
+      {v.sync && <p>{t("The synchronisation is off. Turn it on again under File > Synchronise with Other Computers.")}</p>}
+      {v.quiet && <p>{t("Nothing in a backup starts by itself. The schedules are turned off, and no sessions open when GeekTerm starts. Turn on again what you want.")}</p>}
+      {!!v.programs && <p className="error">{t("Sessions and folders that start a program on this computer to connect: {n}. If the backup is not your own, look at Proxy command in them before you connect.", { n: v.programs })}</p>}</>}
   </Modal>;
 }
 

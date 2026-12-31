@@ -984,6 +984,7 @@ type Pick struct {
 	Names  []string `json:"names"`
 	InUse  []string `json:"inUse"` // of these, already in the folder
 	Folder string   `json:"folder"`
+	Within bool     `json:"within"` // a folder is in use, and there may be new files in it
 }
 
 // Pick remembers local paths that the user has chosen or dropped.
@@ -1019,6 +1020,7 @@ func (m *Manager) Compare(ctx context.Context, term, dir, id string) (*Pick, err
 		for _, x := range paths {
 			if _, err := c.Lstat(path.Join(dir, filepath.Base(x))); err == nil {
 				in = append(in, filepath.Base(x))
+				p.Within = p.Within || isFolder(x)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
@@ -1042,11 +1044,16 @@ func (m *Manager) Upload(term, dir, id string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	return m.upload(term, dir, id, paths, replace)
+	return m.upload(term, dir, id, paths, replace, false)
 }
 
-// UploadNew sends those of a choice that are not in the folder yet. One that
-// appears there meanwhile is not replaced either.
+func isFolder(p string) bool {
+	i, err := os.Stat(p)
+	return err == nil && i.IsDir()
+}
+
+// UploadNew sends those of a choice that are not in the folder yet, also those
+// inside a folder that is there. One that appears meanwhile is not replaced.
 func (m *Manager) UploadNew(ctx context.Context, term, dir, id string) error {
 	paths, err := m.picked(id)
 	if err != nil {
@@ -1056,14 +1063,14 @@ func (m *Manager) UploadNew(ctx context.Context, term, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	paths = slices.DeleteFunc(slices.Clone(paths), func(x string) bool { return slices.Contains(p.InUse, filepath.Base(x)) })
+	paths = slices.DeleteFunc(slices.Clone(paths), func(x string) bool { return slices.Contains(p.InUse, filepath.Base(x)) && !isFolder(x) })
 	if len(paths) == 0 {
 		return errors.New("all of them are on the server already")
 	}
-	return m.upload(term, dir, id, paths, false)
+	return m.upload(term, dir, id, paths, false, true)
 }
 
-func (m *Manager) upload(term, dir, id string, paths []string, replace bool) error {
+func (m *Manager) upload(term, dir, id string, paths []string, replace, fresh bool) error {
 	if err := check(dir); err != nil {
 		return err
 	}
@@ -1128,6 +1135,15 @@ func (m *Manager) upload(term, dir, id string, paths []string, replace bool) err
 				return err
 			}
 			x := &list[r.at]
+			if fresh && !x.dir && !r.ours && r.got == 0 {
+				_, err := wait(j.ctx, m.limit(), func() (fs.FileInfo, error) { return c.Lstat(x.to) })
+				if err == nil {
+					m.update(j, false, func(t *Transfer) { t.Total -= x.size })
+					continue
+				} else if !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
+				}
+			}
 			if err := m.put(j, c, x, replace); err != nil {
 				return fmt.Errorf("%s: %w", path.Base(x.to), plain(err))
 			}

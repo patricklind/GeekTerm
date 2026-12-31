@@ -13,6 +13,9 @@ export function typedHost(text: string): { host: string; port: string } {
   return m ? { host: m[1], port: m[2] ?? "" } : { host: s, port: "" };
 }
 
+/** For DNS, where a name can have a slash, as in 0/25.2.0.192.in-addr.arpa. */
+export const typedName = (text: string) => (/^[a-z][a-z\d+.-]*:\/\//i.test(text.trim()) || !/\.arpa\.?$/i.test(text.trim()) ? typedHost(text).host : text.trim());
+
 /** For the owner, where a network, an AS number and a MAC address keep what they have. */
 export function typedOwner(text: string): string {
   const s = text.trim(), { host } = typedHost(s);

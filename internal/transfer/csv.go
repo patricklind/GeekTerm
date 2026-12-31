@@ -80,19 +80,41 @@ func risky(v string) bool {
 	return v != "" && strings.ContainsRune(formula, []rune(v)[0])
 }
 
+// parts calls f where a cell begins: at the start of v, and after each sign that
+// is between cells in a spreadsheet that takes another one than the table has.
+func parts(v string, f func(rest string)) {
+	for i := range v {
+		if i == 0 || strings.IndexByte(",;\t", v[i-1]) >= 0 {
+			f(v[i:])
+		}
+	}
+}
+
 // guard makes such a cell text, and unguard is the way back.
 func guard(v string) string {
-	if risky(v) {
-		return "'" + v
-	}
-	return v
+	var out strings.Builder
+	done := 0
+	parts(v, func(rest string) {
+		if risky(rest) {
+			i := len(v) - len(rest)
+			out.WriteString(v[done:i] + "'")
+			done = i
+		}
+	})
+	return out.String() + v[done:]
 }
 
 func unguard(v string) string {
-	if strings.HasPrefix(v, "'") && risky(v) {
-		return v[1:]
-	}
-	return v
+	var out strings.Builder
+	done := 0
+	parts(v, func(rest string) {
+		if strings.HasPrefix(rest, "'") && risky(rest) {
+			i := len(v) - len(rest)
+			out.WriteString(v[done:i])
+			done = i + 1
+		}
+	})
+	return out.String() + v[done:]
 }
 
 var tableHead = []string{"name", "host", "protocol", "port", "username", "folder", "description", "tags"}

@@ -899,7 +899,12 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     const el = document.activeElement;
     if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.closest(".xt")) {
       if (a === "copy") document.execCommand("copy");
-      else document.execCommand("insertText", false, await Clipboard.Text());
+      else {
+        // As a paste, so that a field that does something of its own with one hears of it.
+        const text = await Clipboard.Text(), data = new DataTransfer();
+        data.setData("text/plain", text);
+        if (el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))) document.execCommand("insertText", false, text);
+      }
     } else if (!document.querySelector("dialog[open]")) {
       const { pane } = active();
       if (a === "copy") pane?.term.copy(); else await pane?.term.pasteClipboard();

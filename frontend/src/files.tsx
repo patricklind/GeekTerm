@@ -10,7 +10,7 @@ import { amount, ContextMenu, Icon, usePace, Modal, Row, type MenuAt } from "./u
 // What a window asks about. It keeps the folder, as another one can come in behind it.
 type Ask = { k: "mkdir"; dir: string } | { k: "rename" | "chmod"; dir: string; e: Entry } | { k: "delete"; dir: string; names: string[] } | { k: "scp" } | null;
 // Files to send, of which some are on the server already.
-type Offer = { pick: string; names: string[]; all: number; dir: string };
+type Offer = { pick: string; names: string[]; all: number; within?: boolean; dir: string };
 // A press of a key on a button has no place of its own, so a menu goes below the button.
 const under = (b: Element) => { const r = b.getBoundingClientRect(); return { clientX: r.left, clientY: r.bottom }; };
 const ended = (x: Transfer) => x.state !== "waiting" && x.state !== "running";
@@ -32,8 +32,10 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
 
   const looking = useRef({ sort, find });
   looking.current = { sort, find };
+  const heading = useRef(["", ""]); // where it is on its way to
   const go = useCallback(async (to: string, select = "") => {
     const n = ++turn.current, { sort } = looking.current;
+    heading.current = [to, select];
     setBusy(true); setErr("");
     try {
       const l = await api.files(term, to, sort, "");
@@ -86,7 +88,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     setErr("");
     try {
       const c = await api.compareFiles(term, to, pick);
-      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, all: c.names.length, dir: to }]);
+      if (c.inUse.length) setOffers((all) => [...all, { pick, names: c.inUse, all: c.names.length, within: c.within, dir: to }]);
       else await api.upload(term, to, pick, false);
     } catch (e) { fail(e); }
   }, [term, fail]);
@@ -105,7 +107,7 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
     clearTimeout(later.current);
     if (cut.current) later.current = window.setTimeout(() => void refresh(), 300);
   };
-  const arrange = (v: string) => { order = v; looking.current.sort = v; setSort(v); void (busy ? go(here.current) : refresh()); };
+  const arrange = (v: string) => { order = v; looking.current.sort = v; setSort(v); void (busy ? go(heading.current[0], heading.current[1]) : refresh()); };
   const cur = shown[at];
   const names = shown.filter((e) => picked.has(e.name)).map((e) => e.name);
   const select = (i: number, how: "one" | "add" | "range") => {
@@ -207,9 +209,9 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
       {ask?.k === "delete" && <Modal title={ask.names.length === 1 ? t("Delete “{name}”?", { name: ask.names[0] }) : t("Delete {n} files and folders?", { n: ask.names.length })} submit={t("Delete")} danger onClose={() => setAsk(null)}
         onSubmit={async () => { try { await api.deleteFiles(term, ask.dir, ask.names); } finally { again(ask.dir); } setAsk(null); }}>
         <p>{t("They are deleted on {name}, folders with everything in them. This cannot be undone.", { name: title })}</p><p className="mono">{showHidden(ask.dir)}</p><pre>{ask.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
-      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger also={first.names.length < first.all ? t("Send only the new ones") : undefined} onClose={answered}
+      {!ask && first && <Modal key={first.pick} title={t("Replace {n} on the server?", { n: first.names.length })} submit={t("Replace")} danger also={first.names.length < first.all || first.within ? t("Send only the new ones") : undefined} onClose={answered}
         onSubmit={async (fresh) => { await (fresh ? api.uploadNew(term, first.dir, first.pick) : api.upload(term, first.dir, first.pick, true)); answered(); }}>
-        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })} {t("If you cancel, nothing is sent.")}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
+        <p>{t("These are in {dir} already. Files are replaced, and folders are merged.", { dir: first.dir })} {first.within && t("Or send only the files that are not there yet, also those inside the folders.")} {t("If you cancel, nothing is sent.")}</p><pre>{first.names.slice(0, 50).map(showHidden).join("\n")}</pre></Modal>}
     </aside>
   );
 }

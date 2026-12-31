@@ -361,7 +361,7 @@ func TestParseForward(t *testing.T) {
 			t.Errorf("%s: %+v %v", s, f, err)
 		}
 	}
-	for _, s := range []string{"", "L", "L 80", "X 1:a:2", "L 0:a:1", "L 1:a:99999", "D :1080", "D 1 2"} {
+	for _, s := range []string{"", "L", "L 80", "X 1:a:2", "L 0:a:1", "L 1:a:99999", "D :1080", "D 1 2", "L 8080:[10.0.0.5:443]:80"} {
 		if _, err := ParseForward(s); err == nil {
 			t.Errorf("accepted %q", s)
 		}

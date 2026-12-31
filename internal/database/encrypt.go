@@ -262,6 +262,13 @@ func Look(ctx context.Context, path string, key []byte) error {
 	if v < 1 || n != 4 {
 		return ErrNotOurs
 	}
+	// GeekTerm has none of these. They could change what is done with the data.
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type IN ('trigger','view')").Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrNotOurs
+	}
 	names, err := fs.Glob(migrations, "migrations/*.sql")
 	if err == nil && v > len(names) {
 		err = fmt.Errorf("%w (schema %d, supported %d)", ErrNewerSchema, v, len(names))

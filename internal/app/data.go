@@ -108,6 +108,9 @@ func (s *DataService) begin() (func(), error) {
 	return s.mu.Unlock, nil
 }
 
+// errWaiting is for changes that the backup would undo at the next start.
+var errWaiting = errors.New("a backup is ready to be put back, and would undo this. Quit GeekTerm and open it again first, or choose not to put the backup back")
+
 // Encrypt encrypts the database. The key goes to the keychain, and is also kept
 // locked with the password, for the day the keychain is gone.
 func (s *DataService) Encrypt(ctx context.Context, password string) error {
@@ -116,6 +119,9 @@ func (s *DataService) Encrypt(ctx context.Context, password string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if s.c.DB.Encrypted() {
 		return errors.New("the data is encrypted already")
 	}
@@ -150,6 +156,9 @@ func (s *DataService) Decrypt(ctx context.Context, password string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if !s.c.DB.Encrypted() {
 		return nil
 	}
@@ -174,6 +183,9 @@ func (s *DataService) Password(ctx context.Context, now, next string) error {
 		return err
 	}
 	defer end()
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	if !s.c.DB.Encrypted() {
 		return errors.New("the data is not encrypted")
 	}

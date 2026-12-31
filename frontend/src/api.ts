@@ -142,7 +142,7 @@ export interface DataState { dir: string; standard: string; fixed: boolean; clou
 export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"; name: string }[]; count: number }
 /** A backup that was chosen. password: it must be typed. */
 export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
-export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string }
+export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string; /** Something would have opened or run by itself, and does not any more. */ quiet?: boolean; /** Sessions and folders that start a program on this computer to connect. */ programs?: number }
 export interface Place { kind: string; name: string; path: string }
 export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 
@@ -272,7 +272,7 @@ export const api = {
   deleteFiles: (term: string, dir: string, names: string[]) => f<void>("Delete", term, dir, names),
   download: (term: string, dir: string, names: string[]) => f<boolean>("Download", term, dir, names),
   chooseFiles: (folder: boolean) => f<string>("Choose", folder),
-  compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
+  compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[]; within?: boolean }>("Compare", term, dir, pick),
   upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
   uploadNew: (term: string, dir: string, pick: string) => f<void>("UploadNew", term, dir, pick),
   /** Opens the folder on this computer where a download was saved. */

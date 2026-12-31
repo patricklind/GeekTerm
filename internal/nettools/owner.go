@@ -83,6 +83,9 @@ func httpsClient() *http.Client {
 }
 
 // hostName has a dot, and does not end in a number as an address does.
+// likeMAC is a MAC address with a digit too few, which is not for DNS.
+var likeMAC = regexp.MustCompile(`(?i)^(([\da-f]{1,2}\.){4,}[\da-f]{1,2}|[\da-f]{4}\.[\da-f]{4}\.([\da-f]|[\da-f]{3})|([\da-f]+\.)+[\da-f])$`)
+
 var hostName = regexp.MustCompile(`^([\p{L}\p{N}_-]+\.)+[\p{L}][\p{L}\p{N}-]*\.?$`)
 
 // named finds the address of a name, and then who has that.
@@ -118,7 +121,7 @@ func (r *Registries) Owner(ctx context.Context, text string, makers *Makers) (*O
 		o.Use = ""
 		return o, r.ask(ctx, o, "asn", "autnum/"+strconv.FormatUint(uint64(n), 10), func(key string) int { return inRange(key, n) })
 	}
-	if len(text) <= 253 && hostName.MatchString(text) {
+	if len(text) <= 253 && hostName.MatchString(text) && !likeMAC.MatchString(text) {
 		return r.named(ctx, text, makers)
 	}
 	p, err := parse(strings.Trim(text, "[]"))

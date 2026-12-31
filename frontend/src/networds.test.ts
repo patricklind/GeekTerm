@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { setLanguage } from "./i18n";
-import { answered, lacksSize, pingWords, portWords, typedHost, typedOwner, withPort } from "./networds";
+import { answered, lacksSize, pingWords, portWords, typedHost, typedName, typedOwner, withPort } from "./networds";
 import { lacksTerminal } from "./shortcuts";
 
 globalThis.document ??= { documentElement: {} } as Document;
@@ -53,4 +53,10 @@ test("what needs a terminal says so, unless it does something without one", () =
   expect(["find", "clear", "reconnect", "disconnect", "break", "log", "edit-session", "pane-left", "next-tab"].filter((a) => !lacksTerminal(a, false))).toEqual([]);
   expect(["close", "copy", "files", "modem", "split-right", "undo-move", "settings"].filter((a) => lacksTerminal(a, false))).toEqual([]);
   expect(lacksTerminal("find", true)).toBe(false);
+});
+
+test("a name for DNS keeps a slash that belongs to it", () => {
+  expect(typedName(" 0/25.2.0.192.in-addr.arpa ")).toBe("0/25.2.0.192.in-addr.arpa");
+  expect(typedName("https://sw1.example/login")).toBe("sw1.example");
+  expect(typedName("sw1.example/login")).toBe("sw1.example");
 });

@@ -150,6 +150,11 @@ func (e *Engine) SameServer(ctx context.Context, id string) (bool, error) {
 	return err == nil && way == wayTo(s.Host, eff), err
 }
 
+// placeOf is where a typed user name belongs: another server never gets it.
+func placeOf(host string, eff sessions.Effective) string {
+	return fmt.Sprintf("%q %d %q", host, eff.Port, eff.JumpHostID)
+}
+
 func wayTo(host string, eff sessions.Effective) string {
 	return fmt.Sprintf("%q %d %q %q", host, eff.Port, eff.Username, eff.CredentialID)
 }
@@ -204,7 +209,8 @@ type control struct {
 		Port int    `json:"port"`
 		User string `json:"user"`
 	} `json:"quick"`
-	User     string   `json:"user"` // typed for an earlier connection of this terminal
+	User     string   `json:"user"`   // typed for an earlier connection of this terminal
+	UserAt   string   `json:"userAt"` // where that was
 	Cols     int      `json:"cols"`
 	Rows     int      `json:"rows"`
 	Bytes    int      `json:"bytes"`
@@ -223,6 +229,7 @@ type event struct {
 	Term     string               `json:"term,omitempty"`  // names the terminal
 	Files    bool                 `json:"files,omitempty"` // it can move files
 	User     string               `json:"user,omitempty"`  // the name that the user typed, and that worked
+	UserAt   string               `json:"userAt,omitempty"`
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
@@ -362,7 +369,11 @@ func (e *Engine) Serve(s Stream) {
 		t.auto = &auto{ctx: c, cancel: stop, on: true, extra: len(steps) == 0}
 		t.mu.Unlock()
 	}
-	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil, User: connection.TypedUser(conn)})
+	up := event{Type: "state", State: "connected", Term: id, Files: client != nil, User: connection.TypedUser(conn)}
+	if up.User != "" {
+		up.UserAt = placeOf(t.host, t.eff)
+	}
+	t.send(up)
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
@@ -805,7 +816,11 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	}
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
-	c, err := t.dial(ctx, s, open.User)
+	user := open.User
+	if open.UserAt != placeOf(s.Host, t.eff) {
+		user = ""
+	}
+	c, err := t.dial(ctx, s, user)
 	if err == nil && s.ID != "" && t.alone == nil {
 		t.e.Sessions.Touch(ctx, s.ID)
 	}

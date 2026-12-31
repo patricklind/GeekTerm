@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
 import type { Question } from "./term";
-import { putAsk, around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, foldersFor, quickHits, readForward, tooOld, writeForward, type Layout } from "./logic";
+import { putAsk, around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, foldersFor, quickHits, readForward, splitTarget, tooOld, writeForward, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -320,7 +320,13 @@ test("a folder is not offered itself or what is inside it", () => {
   expect(foldersFor(all)).toHaveLength(4);
 });
 test("knows a refusal of old encryption", () => {
-  expect(tooOld("sw1 offers only algorithms that are disabled as insecure; legacy algorithms can be allowed for this session: ssh: no common algorithm")).toBe(true);
-  expect(tooOld("sw1 is too old for the encryption that GeekTerm uses")).toBe(true);
+  expect(tooOld("sw1:22 only has old encryption that is turned off as insecure; if the equipment cannot be updated, choose Advanced > Allow legacy algorithms in the session")).toBe(true);
+  expect(tooOld("the equipment only has an old TLS version; if it cannot be updated, choose Advanced > Allow old TLS versions in the session")).toBe(true);
+  expect(tooOld("jump:22 only has old encryption that is turned off as insecure; if the equipment cannot be updated, allow it under Advanced in the session of that jump host")).toBe(false);
   expect(tooOld("the connection was refused")).toBe(false);
+});
+
+test("a port in the address of a forward goes to its own field", () => {
+  expect(splitTarget("10.0.0.5:443")).toEqual({ host: "10.0.0.5", to: "443" });
+  for (const s of ["web", "2001:db8::1", "::1", "web:"]) expect(splitTarget(s), s).toBeNull();
 });
