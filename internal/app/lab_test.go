@@ -222,7 +222,12 @@ func each(t *testing.T, names []string, do func(x *lab, s *screen, name string))
 			t.Run(w.name+"/"+name, func(t *testing.T) {
 				t.Parallel()
 				x := newLab(t)
-				s := x.open(x.session(w.name, w.protocol, "127.0.0.1", w.port, nil))
+				host, port := "127.0.0.1", w.port
+				// See the Makefile: the way past the proxy of Docker.
+				if direct := os.Getenv("LAB_TELNET"); direct != "" && w.protocol == sessions.ProtocolTelnet {
+					host, port = direct, 23
+				}
+				s := x.open(x.session(w.name, w.protocol, host, port, nil))
 				if s.failed != "" {
 					t.Fatal(s.failed)
 				}

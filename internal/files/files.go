@@ -201,8 +201,8 @@ func (m *Manager) drop(term string, ch *channel) {
 	}
 }
 
-// End forgets a terminal that is gone. What the lost connection stopped waits
-// for a new terminal at the same place.
+// End forgets a terminal that is gone. What the lost connection stopped goes to
+// the terminal that shows the same place now, or waits for a new one.
 func (m *Manager) End(term string) {
 	m.mu.Lock()
 	delete(m.open, term)
@@ -219,6 +219,7 @@ func (m *Manager) End(term string) {
 		}
 		return true
 	}
+	var moved []Transfer
 	over := -keptPerTerm
 	m.jobs = slices.DeleteFunc(m.jobs, func(j *job) bool {
 		if j.t.Term == term {
@@ -226,6 +227,10 @@ func (m *Manager) End(term string) {
 			j.gone = true
 			if j.place == "" || j.rest == nil || ended(j.t.State) && !j.t.Resume {
 				return out(j)
+			}
+			if to := m.now[j.place]; to != "" && ended(j.t.State) {
+				j.t.Term, j.gone = to, false // as in work, when it ends after this
+				moved = append(moved, j.t)
 			}
 		}
 		if j.gone {
@@ -241,6 +246,11 @@ func (m *Manager) End(term string) {
 		return out(j)
 	})
 	m.mu.Unlock()
+	if m.Emit != nil {
+		for _, t := range moved {
+			m.Emit(t)
+		}
+	}
 	m.forget(old)
 }
 
