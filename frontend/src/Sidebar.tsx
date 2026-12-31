@@ -178,7 +178,10 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
       act.menu({ x: e.clientX, y: e.clientY, items: [{ label: t("New session here…"), run: () => act.editSession(null, "") }, { label: t("New folder"), run: () => act.editFolder(null, "") }] });
     }
   };
+  // For those who do not know the right-click, and for the keyboard. The list has the focus again when the menu closes.
+  const dots = (e: React.MouseEvent, r: Row, i: number) => { e.stopPropagation(); const at = e.currentTarget.getBoundingClientRect(); box.current!.focus(); menu({ clientX: at.left, clientY: at.bottom }, r, i); };
   const key = (e: React.KeyboardEvent) => {
+    if ((e.target as Element).closest(".dots") && (e.key === "Enter" || e.key === " ")) return; // the button's own
     const r = rows[cursor];
     const inSearch = e.target === searchRef.current;
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -254,7 +257,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
             const i = first + k, it = item(r), sel = it && picked.has(it.id), to = target(r);
             const position = positions[i];
             return (
-              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
+              <div key={r.kind === "session" ? r.key : r.id} id={`row${i}`} role="treeitem" aria-level={position.level} aria-posinset={position.posinset} aria-setsize={position.setsize} aria-labelledby={`rowname${i}`} aria-selected={!!sel} aria-expanded={r.kind === "session" ? undefined : r.open}
                 className={`row ${r.kind}${i === cursor ? " cursor" : ""}${sel ? " picked" : ""}${to !== null && overKey === `folder:${to}` ? " drop" : ""}`} style={{ top: i * H, paddingLeft: 8 + (position.level - 1) * 14 }}
                 title={it ? `${[it.name, it.host, paths.get(it.folderId)].filter(Boolean).join(" · ")}\n${on.has(it.id) ? `${says[on.get(it.id)!]}\n` : ""}${t("Double-click or press Enter to connect")}` : undefined}
                 data-folder={to ?? undefined} onPointerDown={(e) => { if (r.kind === "folder") carry(e, { k: "folder", folder: r.folder }, r.folder.name); else if (it) { const all = chosen(it); carry(e, { k: "items", items: all }, all.length === 1 ? it.name : t("{n} sessions", { n: all.length })); } }}
@@ -262,13 +265,15 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
                 {r.kind !== "session" && <span className={`twist${r.open ? " open" : ""}`}><Icon name="chevron" /></span>}
                 {r.kind === "folder" && <Icon name="folder" />}
                 {r.kind === "session" && <Icon name={it?.protocol === "local" || it?.protocol === "serial" ? "terminal" : "server"} />}
-                <span className={hits ? "label hit" : "label"}>
+                <span id={`rowname${i}`} className={hits ? "label hit" : "label"}>
                   <span className="name">{r.kind === "session" ? it?.name ?? "…" : r.kind === "folder" ? r.folder.name : r.name}</span>
                   {it && on.has(it.id) && <i key={it.id} className={`dot ${on.get(it.id)}`} role="img" aria-label={says[on.get(it.id)!]} />}
                   {it && it.host && it.host !== it.name && <span className="host">{it.host}</span>}
                   {hits && it && paths.has(it.folderId) && <span className="host where">{paths.get(it.folderId)}</span>}
                   {r.kind === "folder" && counts.get(r.id)! > 0 && <span className="host">{counts.get(r.id)}</span>}
                 </span>
+                {(it || r.kind === "folder" || (r.kind === "section" && r.id === "$all")) && <button className="dots" tabIndex={i === cursor ? 0 : -1} aria-haspopup="menu" title={t("Menu")} aria-label={t("Menu for {name}", { name: it ? it.name : r.kind === "folder" ? r.folder.name : t("Sessions") })}
+                  onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => dots(e, r, i)}><Icon name="dots" /></button>}
               </div>
             );
           })}

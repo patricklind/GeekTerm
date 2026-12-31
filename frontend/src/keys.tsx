@@ -112,10 +112,10 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
       <ul className="list keys">{list?.map((x) => <li key={x.id}>
         <span><b>{fileName(x.path)}</b><small>{x.type}{x.putty && " · PuTTY"}{x.comment && ` · ${x.comment}`}{x.encrypted ? "" : ` · ${t("no passphrase")}`}</small>{x.fingerprint && <small className="mono">{x.fingerprint}</small>}{x.cert && <small>{t("Certificate")}: {x.cert}</small>}</span>
         <div>
-          <button type="button" disabled={!x.public} onClick={() => Clipboard.SetText(x.public).then(() => { setErr(""); setDone(t("The public key is copied.")); }, fail)}>{t("Copy public key")}</button>
+          <button type="button" disabled={!x.public} aria-label={`${t("Copy public key")}: ${fileName(x.path)}`} onClick={() => Clipboard.SetText(x.public).then(() => { setErr(""); setDone(t("The public key is copied.")); }, fail)}>{t("Copy public key")}</button>
           <button type="button" disabled={!to || !target || !x.public} title={!to ? t("Connect the terminal to a server with SSH first.") : target ? undefined : targetError || t("Checking the connected server…")} aria-label={t("Put {name} ({fingerprint}) on server", { name: fileName(x.path), fingerprint: x.fingerprint })} onClick={() => go({ k: "install", key: { id: x.id, type: x.type, fingerprint: x.fingerprint, label: fileName(x.path) } })}>{t("Put on server…")}</button>
-          <button type="button" onClick={() => go({ k: "agent", key: x })}>{t("Add to agent…")}</button>
-          <button type="button" onClick={() => go({ k: "convert", key: x })}>{x.putty ? t("Convert…") : t("Save a copy…")}</button>
+          <button type="button" aria-label={`${t("Add to agent…")}: ${fileName(x.path)}`} onClick={() => go({ k: "agent", key: x })}>{t("Add to agent…")}</button>
+          <button type="button" aria-label={`${x.putty ? t("Convert…") : t("Save a copy…")}: ${fileName(x.path)}`} onClick={() => go({ k: "convert", key: x })}>{x.putty ? t("Convert…") : t("Save a copy…")}</button>
         </div></li>)}</ul>
       {agentKeys !== null && <section className="agent-keys"><h3>{t("SSH agent keys")}</h3>
         {agentKeys.length ? <ul className="list keys">{agentKeys.map((x) => <li key={x.key}>

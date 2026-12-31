@@ -103,7 +103,7 @@ export function CommandsDialog({ initial, onClose }: { initial: Command[]; onClo
       {err && <p className="error" role="alert">{err}</p>}
       {!list.length && <p className="note">{t("Saved commands are shown as buttons in the command line.")}</p>}
       <ul className="list">{list.map((x, i) => <li key={i}><span><b>{x.folder && <span className="note">{x.folder} / </span>}{x.name}</b><small className="mono clip">{x.text}</small></span><Move list={list} i={i} name={x.name} set={quick} />
-        <button type="button" onClick={() => { setAt(i); setC(x); }}>{t("Edit…")}</button><button type="button" onClick={() => setDrop(i)}>{t("Delete")}</button></li>)}</ul>
+        <button type="button" aria-label={`${t("Edit…")}: ${x.name}`} onClick={() => { setAt(i); setC(x); }}>{t("Edit…")}</button><button type="button" aria-label={`${t("Delete")}: ${x.name}`} onClick={() => setDrop(i)}>{t("Delete")}</button></li>)}</ul>
       <button type="button" onClick={() => { setAt(-1); setC({ name: "", text: "", enter: true, confirm: false, folder: "" }); }}>{t("New command")}</button>
     </Modal>
   );

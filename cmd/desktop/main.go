@@ -236,11 +236,7 @@ func (d *desktop) newWindow(action string) *application.WebviewWindow {
 	if action != "" {
 		url += "#" + neturl.PathEscape(action)
 	}
-	w := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
-		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
-		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
-	})
+	w := d.app.Window.NewWithOptions(windowOptions(url))
 	d.used(w.ID())
 	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
 		d.used(w.ID())

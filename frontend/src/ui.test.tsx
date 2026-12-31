@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("@wailsio/runtime", () => ({ Call: { ByName: () => new Promise(() => {}) }, Clipboard: {}, Events: { On: () => () => {} } }));
 vi.stubGlobal("navigator", { platform: "MacIntel", language: "en" });
 
-const { Modal, nameField, Row, Several } = await import("./ui");
+const { atSpot, Modal, nameField, Row, Several, spotOf } = await import("./ui");
 const { addWord, announce, listen } = await import("./spoken");
 
 test("a dialog has a place for messages, which is empty when it opens", () => {
@@ -52,4 +52,28 @@ test("the explanation also describes a field for several sessions", () => {
   const html = renderToString(<Several value={{ keys: new Set(["port"]), toggle() {} }}><Row k="port" label="Port" hint="Usually 22"><input /></Row></Several>);
   const id = /<small id="([^"]+)">/.exec(html)?.[1];
   expect(html).toContain(`<fieldset aria-label="Port" aria-describedby="${id}"`);
+});
+
+/** A dialog with one list, whose rows have the buttons that are named, and one button after it. */
+const listed = (rows: string[][], after = "New profile") => {
+  const button = (name: string, li: unknown = null) => ({ tagName: "BUTTON", disabled: name.startsWith("-"), textContent: name, getAttribute: () => null, closest: () => li });
+  const last = button(after), list = { children: [] as { parentElement: unknown; querySelectorAll: () => unknown[] }[], nextElementSibling: last };
+  for (const names of rows) { const li = { parentElement: list, querySelectorAll: () => all }, all: unknown[] = names.map((n) => button(n, li)); list.children.push(li); }
+  const buttons = () => [...list.children.flatMap((li) => li.querySelectorAll()), last];
+  return { box: { querySelectorAll: (s: string) => (s === "button" ? buttons() : [list]) } as never, get: (name: string) => buttons().find((b) => (b as typeof last).textContent === name) as unknown as Element };
+};
+const three = [["Edit a", "Delete a"], ["Edit b", "Delete b"], ["Edit c", "Delete c"]];
+/** Where the focus goes when the list comes back as another one. */
+const back = (pressed: string, rows: string[][]) => { const was = listed(three), now = listed(rows); return atSpot(now.box, spotOf(was.box, was.get(pressed)))?.textContent; };
+test("after a dialog about one row, the list has its place again", () => {
+  expect(back("Edit b", three)).toBe("Edit b");
+  expect(back("Edit b", [three[0], ["Edit x", "Delete x"], three[2]])).toBe("Edit x"); // it got another name
+  expect(back("Edit b", [["Edit 0", "Delete 0"], ...three])).toBe("Edit b"); // it moved
+  expect(back("New profile", three)).toBe("New profile");
+});
+test("and when the row is gone, the one that took its place, or what is after the list", () => {
+  expect(back("Delete b", [three[0], three[2]])).toBe("Delete c");
+  expect(back("Delete c", [three[0], three[1]])).toBe("Delete b");
+  expect(back("Delete b", [three[0], ["Edit c", "-Delete c"]])).toBe("Edit c"); // a button that is off cannot have it
+  expect(back("Delete a", [])).toBe("New profile");
 });

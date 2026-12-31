@@ -45,7 +45,7 @@ let arrive: (l: Listing) => void;
 beforeEach(async () => {
   hooks.kept = []; term++;
   vi.clearAllMocks();
-  api.files.mockResolvedValueOnce(listing("/old", [file("sub", true), file("same")]));
+  api.files.mockReset().mockResolvedValueOnce(listing("/old", [file("sub", true), file("same")]));
   draw();
   await settle();
   row("same").props.onClick({});
@@ -114,8 +114,9 @@ test("that some are missing is told outside the list, where it is seen", async (
 });
 
 const later = <T,>() => { let done!: (v: T) => void; return { wait: new Promise<T>((r) => { done = r; }), done }; };
+const button = { getBoundingClientRect: () => ({ left: 7, bottom: 9 }) };
 const uploadMenu = () => {
-  draw().find((e) => e.type === "button" && text(e) === "Upload")!.props.onClick({ clientX: 0, clientY: 0 });
+  draw().find((e) => e.type === "button" && text(e) === "Upload")!.props.onClick({ currentTarget: button });
   return draw().find((e) => e.type === "menu")!.props.at.items as { run: () => void }[];
 };
 
@@ -164,4 +165,20 @@ test("the question whether to replace waits for the window that is open", async 
   expect(modal()).toBeUndefined();
   expect(api.deleteFiles).not.toHaveBeenCalled();
   expect(api.upload.mock.calls).toEqual([[`t${term}`, "/old", "p1", true]]);
+});
+
+test("what is in the menu of a file can be reached from a button", async () => {
+  const more = () => draw().find((e) => e.type === "button" && text(e) === "More…")!;
+  expect(more().props.disabled).toBe(false); // "same" is chosen
+  more().props.onClick({ currentTarget: button });
+  const at = draw().find((e) => e.type === "menu")!.props.at;
+  expect([at.x, at.y]).toEqual([7, 9]);
+  expect(at.items.filter(Boolean).map((x: { label: string }) => x.label)).toEqual(["Download…", "Rename…", "Permissions…", "Delete…"]);
+  at.items.find((x: { label: string } | null) => x?.label === "Delete…").run();
+  await modal()!.props.onSubmit();
+  expect(api.deleteFiles.mock.calls).toEqual([[`t${term}`, "/old", ["same"]]]);
+});
+test("and is about nothing when nothing is chosen", () => {
+  row("same").props.onClick({ metaKey: true });
+  expect(draw().find((e) => e.type === "button" && text(e) === "More…")!.props.disabled).toBe(true);
 });
