@@ -263,7 +263,9 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if broken && s.conf.Join { // it cannot begin without knowing what it had
 		return nil, false, bad
 	}
-	if files == nil && bad != nil && !s.renew { // others may be damaged as well
+	// When only others are damaged, the file of this computer is written.
+	absent := !s.conf.Join && !errors.Is(bad, cloud.ErrFetch) && s.folder.Absent(s.conf.Device)
+	if files == nil && bad != nil && !s.renew && !absent {
 		return nil, false, bad
 	}
 	if !dirty && !news && !s.fresh {

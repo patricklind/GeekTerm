@@ -413,3 +413,39 @@ func TestSyncOffLeavesWhatItHasNotRead(t *testing.T) {
 		}
 	}
 }
+
+// After a start its own file is not there, and all others are damaged.
+func TestSyncWritesWhenOnlyDamagedFilesAreThere(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a := newMachine(t)
+	x := a.add(sessions.Session{Name: "s", Host: "h"})
+	a.start(dir, false)
+	p, other := fileOf(dir, a), filepath.Join(dir, cloud.Name, "other.gtsync")
+	must(0, os.WriteFile(other, []byte("bad"), 0o600))
+	again := func() {
+		must(0, os.Remove(p))
+		a.Sync.one.Lock()
+		a.Sync.folder = nil // as after a new start
+		a.Sync.one.Unlock()
+	}
+	// Something is still being fetched: it can be its own.
+	again()
+	late := filepath.Join(dir, cloud.Name, ".x.gtsync.icloud")
+	must(0, os.WriteFile(late, nil, 0o600))
+	if err := a.syn.Now(ctx); !errors.Is(err, cloud.ErrFetch) {
+		t.Error(err)
+	}
+	if _, err := os.Stat(p); err == nil {
+		t.Error("it did not wait")
+	}
+	must(0, os.Remove(late))
+	if err := a.syn.Now(ctx); !errors.Is(err, cloud.ErrDamaged) {
+		t.Error("the other file is not told about", err)
+	}
+	must(0, os.Remove(other))
+	b := newMachine(t)
+	if err := b.syn.Start(ctx, dir, syncPass, true); err != nil || b.get(x.ID) == nil {
+		t.Error("nothing was written", err)
+	}
+}
