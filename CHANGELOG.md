@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 ### New features
 - **File > Put Back a Backup** puts a backup in the place of the data, also in the first window and when the data cannot be opened. What you had is kept. Nothing in a backup starts by itself: schedules are turned off, no sessions open at the start, and GeekTerm says if sessions in it start a program on this computer.
