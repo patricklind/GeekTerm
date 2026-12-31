@@ -158,3 +158,31 @@ func TestSyncWritesOnceBesideACopyFromTheFuture(t *testing.T) {
 		t.Error("it writes its file at every look")
 	}
 }
+
+// The time of a clock that was ahead does not stay when it is set right.
+func TestSyncForgetsAClockThatWasAhead(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	a.add(sessions.Session{Name: "s", Host: "h"})
+	a.start(dir, false)
+	b.start(dir, true)
+	a.sync()
+	a.Sync.one.Lock()
+	var own *cloud.File
+	for _, x := range must2(a.Sync.folder.Read(ctx)) {
+		if x.Device == a.Sync.conf.Device {
+			own = x
+		}
+	}
+	ahead := *own
+	ahead.At = time.Now().Add(24 * time.Hour).UnixMilli()
+	must(0, a.Sync.folder.Write(ctx, &ahead))
+	a.Sync.one.Unlock()
+	a.add(sessions.Session{Name: "later", Host: "h"})
+	a.sync()
+	b.sync()
+	if l := b.syn.State().Others; len(l) != 1 || l[0].At > time.Now().Add(time.Minute).UnixMilli() {
+		t.Error("the clock still seems to be ahead", l)
+	}
+}

@@ -347,7 +347,11 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	s.had = s.had || mine != nil && !unread
 	// A copy of the data on another computer may have said that this one left.
 	if mine == nil || mine.Left || s.renew || !sameRecords(mine.Records, all) {
-		if err := s.write(ctx, s.folder, all, mine, false); err != nil {
+		var left *cloud.File
+		if mine != nil && mine.Left {
+			left = mine
+		}
+		if err := s.write(ctx, s.folder, all, left, false); err != nil {
 			return skipped, true, err
 		}
 		s.had, s.renew = true, false
@@ -833,9 +837,10 @@ func sorted(known map[string]cloud.Entry) []cloud.Record {
 	return all
 }
 
-// write makes the file of this computer. It is newer than was, the one that it
-// takes the place of. A copy of that from a clock that is ahead would otherwise
-// stay the newest, and the file would be written again at every look.
+// write makes the file of this computer. It is newer than was, which says that
+// this one left. A copy of such a file from a clock that is ahead would otherwise
+// stay the newest, and the file would be written again at every look. Otherwise
+// it has the time of now, so that a clock that was wrong is soon forgotten.
 func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record, was *cloud.File, left bool) error {
 	name, _ := os.Hostname()
 	at := time.Now().UnixMilli()
