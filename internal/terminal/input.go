@@ -24,6 +24,7 @@ type chunk struct {
 	paste bool
 	raw   bool // not text, so not in any character set
 	wipe  bool // may be a secret; cleared when it has been sent
+	mute  bool // is a secret; never shown by the terminal itself
 	tap   *Tap // the script it comes from
 }
 

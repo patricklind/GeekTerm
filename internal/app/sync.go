@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -36,6 +37,12 @@ type syncConfig struct {
 	ID     string `json:"id"`
 	Key    string `json:"key"`    // where in the keychain it is
 	Device string `json:"device"` // this computer
+	// Join is on until this computer has taken in what is in the folder.
+	// Before that, nothing here may count as newer than what is there.
+	Join bool `json:"join,omitempty"`
+	// Was is its name when it took part before, if what it knew then is still
+	// here. That is how it is named in there.
+	Was string `json:"was,omitempty"`
 }
 
 // SyncOther is another computer.
@@ -247,10 +254,14 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 			others[f.Device] = f
 		}
 	}
+	if s.conf.Join && (len(others) == 0 && s.conf.Was == "" || errors.Is(bad, cloud.ErrFetch)) {
+		return nil, false, cmp.Or(bad, cloud.ErrFetch)
+	}
 	all, w, need, err := s.merge(ctx, records)
 	if err != nil {
 		return nil, false, err
 	}
+	s.conf.Join, s.conf.Was = false, "" // merge has saved that
 	s.fresh, s.whole = false, time.Now()
 	for _, x := range w.skipped {
 		skipped = append(skipped, x.Error())
@@ -298,11 +309,13 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		was[k] = e
 	}
 	me := s.conf.Device
-	local, err := localData(ctx, tx, known, me)
+	// Under another name everything with something of its own would seem changed.
+	local, err := localData(ctx, tx, known, cmp.Or(s.conf.Was, me))
 	if err != nil {
 		return nil, w, nil, err
 	}
-	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), joined)
+	begins := s.conf.Join || len(known) == 0 && len(others) > 0
+	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), begins, joined)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -312,6 +325,14 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	if w, err = s.c.writeData(ctx, tx, todo); err != nil {
 		return nil, w, nil, err
+	}
+	// What comes from a version with terminal settings is sent on as such, also
+	// when there are none in it: they may have been cleared.
+	for _, r := range todo {
+		if e, ok := known[r.Key]; ok && knowsTerminal(r.Value) {
+			e.Seen = r.Value
+			known[r.Key] = e
+		}
 	}
 	if local, err = localData(ctx, tx, known, me); err != nil {
 		return nil, w, nil, err
@@ -324,7 +345,8 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		if !ok || local[key] == nil {
 			continue
 		}
-		e.Record = cloud.Record{Key: key, Value: local[key], At: max(time.Now().UnixMilli(), e.At+1), By: me}
+		// Hardly newer: a real change may still be on its way.
+		e.Record = cloud.Record{Key: key, Value: local[key], At: e.At + 1, By: me}
 		known[key] = e
 	}
 	for k, e := range known {
@@ -334,6 +356,13 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			continue
 		}
 		if err := saveKnown(ctx, tx, e); err != nil {
+			return nil, w, nil, err
+		}
+	}
+	if s.conf.Join { // together with what is known, which has the new name in it
+		conf := s.conf
+		conf.Join, conf.Was = false, ""
+		if err := writeSetting(ctx, tx, syncKey, string(pack(conf))); err != nil {
 			return nil, w, nil, err
 		}
 	}
@@ -476,8 +505,20 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 		undo()
 		return err
 	}
-	conf := syncConfig{Dir: f.Dir, ID: f.ID, Key: ref, Device: uuid.NewString()}
-	if _, err = s.c.DB.ExecContext(ctx, "DELETE FROM sync_records"); err == nil {
+	conf := syncConfig{Dir: f.Dir, ID: f.ID, Key: ref, Device: uuid.NewString(), Join: join}
+	was := syncConfig{}
+	text, err := s.c.DB.Setting(ctx, syncBefore)
+	if err == nil && (json.Unmarshal([]byte(text), &was) != nil || was.ID != f.ID) {
+		// Otherwise it goes on where it was turned off: what was changed and
+		// deleted here since is then seen as that, and not undone. The name is a
+		// new one all the same, as the data may be a copy from a computer that
+		// still takes part.
+		was, err = syncConfig{}, clearKnown(ctx, s.c)
+	}
+	if err == nil && was.Device != "" {
+		err = s.c.DB.QueryRowContext(ctx, "SELECT COALESCE((SELECT ? FROM sync_records LIMIT 1), '')", was.Device).Scan(&conf.Was)
+	}
+	if err == nil {
 		err = s.c.DB.SetSetting(ctx, syncKey, string(pack(conf)))
 	}
 	if err != nil {
@@ -494,9 +535,7 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	if s.c.Sync.passLocked(context.WithoutCancel(ctx), true) == nil {
 		// What this computer wrote under its former name is in the new file now.
 		// Otherwise it would be shown as another computer.
-		was := syncConfig{}
-		text, _ := s.c.DB.Setting(ctx, syncBefore)
-		if json.Unmarshal([]byte(text), &was) == nil && was.ID == f.ID {
+		if was.Device != "" {
 			if f.Forget(was.Device) == nil {
 				s.c.Sync.fresh = true
 				_ = s.c.Sync.passLocked(context.WithoutCancel(ctx), true)
@@ -558,9 +597,21 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 			slog.Error("synchronisation", "error", err)
 		}
 	}
-	before := pack(syncConfig{ID: s.c.Sync.conf.ID, Device: s.c.Sync.conf.Device})
-	if err := errors.Join(s.c.DB.SetSetting(ctx, syncBefore, string(before)), s.c.DB.SetSetting(ctx, syncKey, ""), clearKnown(ctx, s.c.Sync.c)); err != nil {
+	// What is known stays for when it is turned on again: see Start.
+	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device)}))
+	if all {
+		before = ""
+	}
+	if err := s.c.DB.SetSetting(ctx, syncBefore, before); err != nil {
 		return err
+	}
+	if err := s.c.DB.SetSetting(ctx, syncKey, ""); err != nil {
+		return err
+	}
+	if all { // of no use any more, and Start would do it too
+		if err := clearKnown(ctx, s.c); err != nil {
+			slog.Error("synchronisation", "error", err)
+		}
 	}
 	_ = credentials.Keychain{}.Delete(s.c.Sync.conf.Key)
 	_ = s.c.DB.Audit(ctx, "sync.off", s.c.Sync.conf.Dir)
@@ -586,6 +637,9 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 	known, err := loadKnown(ctx, tx)
 	if err != nil {
 		return err
+	}
+	if len(known) == 0 {
+		return nil // it never got as far as taking part
 	}
 	return s.write(ctx, f, sorted(known), true)
 }

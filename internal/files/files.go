@@ -92,6 +92,7 @@ func (m *Manager) limit() time.Duration {
 var (
 	errSilent = errors.New("the server does not answer")
 	errLost   = errors.New("the connection was lost")
+	errShort  = errors.New("the file ended before the size that the server gave; it may have been changed meanwhile")
 )
 
 // wait runs something that takes no context. What is left behind ends with

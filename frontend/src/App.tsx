@@ -213,7 +213,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       state: (state) => {
         patch({ state });
         if (state !== "connecting") hear(`${title}: ${state === "connected" ? t("Connected") : t("Disconnected")}`);
-        if (state !== "connecting") setAsks((a) => a.filter((x) => x.pane !== id));
+        // Also when it connects again: what the connection before asked is void.
+        setAsks((a) => a.filter((x) => x.pane !== id));
         // The protocol may have been changed since the terminal was opened.
         if (state === "connecting" && "sessionId" in spec) api.session(spec.sessionId).then((s) => patch({ plain: isPlain(s.protocol) }), () => {});
         if (state === "connected" && "sessionId" in spec) reloadSoon();

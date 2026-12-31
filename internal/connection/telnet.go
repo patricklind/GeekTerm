@@ -181,7 +181,17 @@ func (c *plainConn) Close() error {
 	return nil
 }
 
-func (c *plainConn) Write(p []byte) (int, error) {
+// Secret is implemented by connections that can show what they send.
+type Secret interface {
+	// WriteSecret sends without showing it.
+	WriteSecret(p []byte) (int, error)
+}
+
+func (c *plainConn) Write(p []byte) (int, error) { return c.write(p, false) }
+
+func (c *plainConn) WriteSecret(p []byte) (int, error) { return c.write(p, true) }
+
+func (c *plainConn) write(p []byte, secret bool) (int, error) {
 	if !c.telnet {
 		return c.nc.Write(p)
 	}
@@ -207,7 +217,9 @@ func (c *plainConn) Write(p []byte) (int, error) {
 			return start, err
 		}
 		// Until the server says that it echoes, the terminal must.
-		if echo {
+		if echo && secret {
+			c.pw.Write(bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'})))
+		} else if echo {
 			c.pw.Write(localEcho(part))
 		}
 	}

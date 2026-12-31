@@ -504,3 +504,109 @@ func TestSyncJoinsAgain(t *testing.T) {
 		t.Fatal(o)
 	}
 }
+
+// The cloud program can bring the file with the key before the data. Nothing
+// here may then count as newer than what the first computer has.
+func TestSyncJoinsBeforeTheDataIsThere(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	must(0, a.sys.SaveCommands(ctx, []Command{{Name: "one", Text: "show version"}, {Name: "two", Text: "show ip"}}))
+	must(0, a.sys.SaveScratchpad(ctx, "notes of a"))
+	must(0, b.sys.SaveCommands(ctx, []Command{{Name: "b", Text: "show clock"}}))
+	must(0, b.sys.SaveScratchpad(ctx, "notes of b"))
+	pr := must(a.sys.Preferences(ctx))
+	pr.Scrollback = 777
+	must(0, a.sys.SavePreferences(ctx, pr))
+	a.start(dir, false)
+	at := filepath.Join(dir, cloud.Name, a.Sync.conf.Device+".gtsync")
+	must(0, os.Rename(at, at+"-late"))
+	time.Sleep(3 * time.Millisecond)
+
+	must(0, b.syn.Start(ctx, dir, syncPass, true))
+	if s := b.syn.State(); !s.On || s.Error != cloud.ErrFetch.Error() {
+		t.Fatal(s)
+	}
+	// It leaves, comes back and starts the program again, still without any data.
+	must(0, b.syn.Stop(ctx, false))
+	must(0, b.syn.Start(ctx, dir, syncPass, true))
+	conf := syncConfig{}
+	must(0, json.Unmarshal([]byte(must(b.DB.Setting(ctx, syncKey))), &conf))
+	if !conf.Join || !errors.Is(b.syn.Now(ctx), cloud.ErrFetch) {
+		t.Fatal("it does not wait", conf)
+	}
+	if l, _ := filepath.Glob(filepath.Join(dir, cloud.Name, "*.gtsync")); len(l) != 0 {
+		t.Fatal("it wrote something", l)
+	}
+
+	must(0, os.Rename(at+"-late", at))
+	b.sync()
+	a.sync()
+	for _, m := range []*machine{a, b} {
+		if l := must(m.sys.Commands(ctx)); len(l) != 3 {
+			t.Error(l)
+		}
+		if p := must(m.sys.Scratchpad(ctx)); p != "notes of a\n\nnotes of b" {
+			t.Errorf("%q", p)
+		}
+		if n := m.prefs.Load().Scrollback; n != 777 {
+			t.Error(n)
+		}
+	}
+	must(0, json.Unmarshal([]byte(must(b.DB.Setting(ctx, syncKey))), &conf))
+	if b.Sync.conf.Join {
+		t.Error("it still waits")
+	}
+}
+
+// What is changed and deleted while it is off is not undone.
+func TestSyncOffAndOn(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	x := a.add(sessions.Session{Name: "changed", Host: "old.example"})
+	y := a.add(sessions.Session{Name: "deleted", Host: "d.example"})
+	z := a.add(sessions.Session{Name: "theirs", Host: "z.example"})
+	a.start(dir, false)
+	b.start(dir, true)
+	for _, lost := range []bool{false, true} { // also when the key is gone
+		if lost {
+			must(0, credentials.Keychain{}.Delete(b.Sync.conf.Key))
+			b.Sync.folder = nil
+		}
+		must(0, b.syn.Stop(ctx, false))
+		e := b.get(x.ID)
+		e.Host += ".new"
+		b.add(*e)
+		if !lost {
+			must(0, b.ss.Delete(ctx, []string{y.ID}))
+		}
+		made := b.add(sessions.Session{Name: "made", Host: "m.example"})
+		o := a.get(z.ID)
+		o.Host += ".new"
+		a.add(*o)
+		a.sync()
+		b.start(dir, true)
+		a.sync()
+		b.sync()
+		for _, m := range []*machine{a, b} {
+			if m.get(x.ID).Host != e.Host || m.get(y.ID) != nil || m.get(made.ID) == nil || m.get(z.ID).Host != o.Host {
+				t.Fatal(lost, m == a, m.get(x.ID), m.get(y.ID), m.get(z.ID))
+			}
+			if o := m.syn.State().Others; len(o) != 1 {
+				t.Fatal(o)
+			}
+		}
+	}
+	// In another folder it begins anew, and deletes nothing.
+	must(0, b.syn.Stop(ctx, false))
+	b.start(t.TempDir(), false)
+	if b.get(x.ID) == nil || b.get(z.ID) == nil {
+		t.Fatal("deleted something")
+	}
+	must(0, b.syn.Stop(ctx, true))
+	var n int
+	if b.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sync_records").Scan(&n); n != 0 {
+		t.Error("something is still known")
+	}
+}

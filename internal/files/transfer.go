@@ -643,9 +643,6 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 		}
 		if same {
 			at, how, more = r.half, os.O_RDWR|os.O_APPEND, i.Size()-r.got
-			if _, err := src.f.Seek(r.got, io.SeekStart); err != nil {
-				return err
-			}
 		} else {
 			// One of them changed. Remove the partial only if it still matches
 			// the proof saved when this transfer stopped; preserve user edits.
@@ -681,7 +678,7 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	}
 	x.held = false
 	m.note(j)
-	_, err = m.copy(j, func(w *meter) (int64, error) { return src.f.WriteTo(w) }, &meter{m: m, j: j, w: &tail{f: dst, at: r.got, left: more}, sum: sum, at: at, index: r.at})
+	_, err = m.copy(j, func(w *meter) (int64, error) { return pull(w, src.f, r.got, src.i.Size()) }, &meter{m: m, j: j, w: &tail{f: dst, at: r.got, left: more}, sum: sum, at: at, index: r.at})
 	if err2 := dst.Close(); err == nil {
 		err = here(err2)
 	}
@@ -691,6 +688,10 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 		m.update(j, false, func(t *Transfer) { t.Done -= n })
 		r.half, r.got, r.proof, r.whole = "", 0, "", ""
 		return m.get(j, c, root, x)
+	}
+	// It can end too early. One that grows meanwhile is fine.
+	if n, _ := sum.proof(); err == nil && n < src.i.Size() {
+		err = errShort
 	}
 	if err != nil {
 		m.keep(j, root, at, sum, err)
@@ -709,6 +710,55 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	r.half, r.got, r.proof, r.whole = "", 0, "", ""
 	m.note(j) // it may have got another name
 	return nil
+}
+
+// How much is asked for in one request, and how many requests are on their way.
+const (
+	pullSize  = 32 << 10
+	pullAhead = 64
+)
+
+// pull copies from a place in a file to its end. sftp.File.WriteTo would leave
+// a hole where the server answers with less than it was asked for, as it does
+// at the end of a file that grows. ReadAt asks for the rest. The size only
+// tells how far it is worth to ask ahead.
+func pull(w io.Writer, f io.ReaderAt, at, size int64) (done int64, err error) {
+	type block struct {
+		b   []byte
+		err error
+	}
+	var ahead []chan block // in the order of the file
+	free := make(chan []byte, pullAhead)
+	for {
+		for len(ahead) == 0 || len(ahead) < pullAhead && at < size {
+			ch, from := make(chan block, 1), at // nobody may be there to take it
+			ahead, at = append(ahead, ch), at+pullSize
+			var b []byte
+			select {
+			case b = <-free:
+			default:
+				b = make([]byte, pullSize)
+			}
+			go func() {
+				n, err := f.ReadAt(b, from)
+				ch <- block{b[:n], err}
+			}()
+		}
+		x := <-ahead[0]
+		ahead = ahead[1:]
+		if len(x.b) > 0 {
+			n, err := w.Write(x.b)
+			if done += int64(n); err != nil {
+				return done, err
+			}
+		}
+		if x.err == io.EOF {
+			return done, nil
+		} else if x.err != nil {
+			return done, x.err
+		}
+		free <- x.b[:pullSize]
+	}
 }
 
 // keep saves the beginning of a file for later, or removes it.
