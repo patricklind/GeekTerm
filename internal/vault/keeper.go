@@ -185,25 +185,26 @@ func (k Keeper) same(path string, b []byte) error {
 	return fmt.Errorf("there is another key in %s already, and an older backup may need it. Choose another name for the backup", path)
 }
 
-// CopyTo writes the file beside a copy of the database. It never replaces one.
-func (k Keeper) CopyTo(path string) error {
+// CopyTo writes the file beside a copy of the database. It never replaces one:
+// made tells whether the file is new, or was there with the same key.
+func (k Keeper) CopyTo(path string) (made bool, err error) {
 	b, err := os.ReadFile(k.path())
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Not by renaming, which would replace one that came there meanwhile.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
-		return k.same(path, b)
+		return false, k.same(path, b)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = f.Write(b)
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		os.Remove(path)
 	}
-	return err
+	return err == nil, err
 }
 
 // ToChain and FromChain keep a key in the keychain, which holds text.
