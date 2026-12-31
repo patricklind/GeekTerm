@@ -116,10 +116,10 @@ func TestRemoteSampleCheckDetectsSameSizeContentChange(t *testing.T) {
 	first := bytes.Repeat([]byte("a"), 256<<10)
 	changed := bytes.Clone(first)
 	changed[0] = 'b'
-	if equalSamples(bytes.NewReader(first), bytes.NewReader(changed), int64(len(first))) {
+	if same, err := equalSamples(bytes.NewReader(first), bytes.NewReader(changed), int64(len(first))); same || err != nil {
 		t.Fatal("same-size remote content change was accepted")
 	}
-	if !equalSamples(bytes.NewReader(first), bytes.NewReader(bytes.Clone(first)), int64(len(first))) {
+	if same, err := equalSamples(bytes.NewReader(first), bytes.NewReader(bytes.Clone(first)), int64(len(first))); !same || err != nil {
 		t.Fatal("unchanged remote content was rejected")
 	}
 }

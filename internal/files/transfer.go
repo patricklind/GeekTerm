@@ -373,7 +373,7 @@ func (m *Manager) work(j *job, before <-chan struct{}, after chan<- struct{}, c 
 		m.forget([]*job{j})
 	}
 	if c != nil && j.t.Up && context.Cause(ctx) != errLost {
-		late, stop := context.WithTimeout(context.Background(), min(m.limit(), 5*time.Second))
+		late, stop := context.WithTimeout(m.leaving(), min(m.limit(), 5*time.Second))
 		m.tidy(late, term, c)
 		stop()
 	}
@@ -652,6 +652,7 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 	at, how, more, sum := "", 0, int64(0), newTally()
 	if r.half != "" {
 		i, err := root.Lstat(r.half)
+		got := r.got
 		// A killed program can leave more than it noted. That part is compared
 		// with what comes: see tail.
 		same := err == nil && i.Mode().IsRegular() && i.Size() >= r.got && i.Size() <= x.size && src.i.Size() == x.size && src.i.ModTime().Equal(x.time)
@@ -661,8 +662,14 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 			if err != nil {
 				same = false
 			} else {
-				same = equalSamples(src.f, partial, r.got)
-				_ = partial.Close()
+				// A server that does not answer says nothing of the file.
+				same, err = wait(j.ctx, 10*m.limit(), func() (bool, error) {
+					defer partial.Close()
+					return equalSamples(src.f, partial, got)
+				})
+				if err != nil {
+					return err
+				}
 			}
 		}
 		if same {
@@ -1115,10 +1122,12 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 	} else if r.beside == "" {
 		return m.write(j, c, x, x.to, replace)
 	}
-	remove := func() {
-		_, _ = wait(context.Background(), m.limit(), func() (none, error) { return none{}, c.Remove(r.beside) })
-		r.beside, r.got, r.ours = "", 0, false
+	remove := func() bool {
+		beside := r.beside
+		_, err := wait(m.leaving(), m.limit(), func() (none, error) { return none{}, c.Remove(beside) })
+		return err == nil || errors.Is(err, fs.ErrNotExist)
 	}
+	gone := func() { r.beside, r.got, r.ours = "", 0, false }
 	err := m.write(j, c, x, r.beside, true)
 	if err == nil {
 		_, err = wait(j.ctx, m.limit(), func() (none, error) {
@@ -1136,13 +1145,14 @@ func (m *Manager) put(j *job, c *sftp.Client, x *item, replace bool) error {
 		if err != nil && j.ctx.Err() == nil && !r.stopped(j, err) {
 			// Such as a file that is mounted by itself. It can still be written.
 			remove()
+			gone()
 			r.direct = true
 			m.update(j, false, func(t *Transfer) { t.Done -= x.size })
 			return m.write(j, c, x, x.to, replace)
 		}
 	}
-	if err != nil && !r.stopped(j, err) {
-		remove()
+	if err != nil && !r.stopped(j, err) && remove() {
+		gone() // or else it is noted for the next time: see leftover
 	}
 	return err
 }
@@ -1277,7 +1287,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		go dst.Close()
 		return err
 	}
-	_, end := wait(context.Background(), m.limit(), func() (none, error) {
+	_, end := wait(m.leaving(), m.limit(), func() (none, error) {
 		end := dst.Close()
 		if drop {
 			_ = c.Remove(to)

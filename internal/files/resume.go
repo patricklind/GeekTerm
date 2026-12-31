@@ -286,16 +286,20 @@ func sampleOffsets(size int64) []int64 {
 	return out
 }
 
-func equalSamples(a, b io.ReaderAt, size int64) bool {
+// equalSamples compares a file on the server with one that is here. The error
+// is of a server that did not tell.
+func equalSamples(a, b io.ReaderAt, size int64) (bool, error) {
 	for _, at := range sampleOffsets(size) {
 		n := min(int64(32<<10), size-at)
 		x, y := make([]byte, n), make([]byte, n)
-		if n, err := a.ReadAt(x, at); err != nil || n != len(x) {
-			return false
+		if n, err := a.ReadAt(x, at); err != nil && err != io.EOF {
+			return false, err
+		} else if n != len(x) {
+			return false, nil
 		}
 		if n, err := b.ReadAt(y, at); err != nil || n != len(y) || !bytes.Equal(x, y) {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }

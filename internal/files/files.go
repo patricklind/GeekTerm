@@ -68,6 +68,8 @@ type Manager struct {
 	workers   sync.WaitGroup
 	closing   bool
 	closeDone chan struct{}
+	late      context.Context // see leaving
+	leave     context.CancelFunc
 	open      map[string]*channel
 	jobs      []*job
 	picks     map[string][]string
@@ -256,7 +258,19 @@ func (m *Manager) End(term string) {
 	m.forget(old)
 }
 
-// Close stops transfers. Download parts are kept only when their resumable
+// leaving is for what is still asked of a server when a transfer has ended. It
+// is over when the program quits and cannot wait any longer.
+func (m *Manager) leaving() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.late == nil {
+		m.late, m.leave = context.WithCancel(context.Background())
+	}
+	return m.late
+}
+
+// Close stops transfers. It ends in a few seconds, also when the network is
+// silent, as nothing here waits for a server without a limit. Download parts are kept only when their resumable
 // state can be saved; upload cleanup continues through the existing path.
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -287,6 +301,8 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	defer close(done)
+	m.leaving()
+	defer m.leave()
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		m.mu.Lock()
 		busy := slices.ContainsFunc(all, func(j *job) bool { return !ended(j.t.State) })
@@ -319,12 +335,19 @@ func (m *Manager) Close() {
 	}
 	tidy.Wait()
 	cancel()
-	if busy {
+	var shut sync.WaitGroup
+	hangUp := func() {
 		for _, c := range open {
-			_ = c.Close() // unblock any transfer still inside an SFTP operation
+			// It waits until the other end has hung up too, which a silent
+			// one never does.
+			shut.Go(func() { _ = c.Close() })
 		}
 	}
-	m.workers.Wait()
+	if busy {
+		m.leave()
+		hangUp() // unblock any transfer still inside an SFTP operation
+	}
+	m.workers.Wait() // for the state that is saved below
 	if !busy {
 		// A cancelled upload can record its remote leftover after the first
 		// tidy attempt. Sweep again now that every worker has finished.
@@ -333,9 +356,7 @@ func (m *Manager) Close() {
 			m.tidy(ctx, term, c)
 		}
 		cancel()
-	}
-	for _, c := range open {
-		_ = c.Close()
+		hangUp()
 	}
 	m.persistResumes()
 	m.mu.Lock()
@@ -344,6 +365,10 @@ func (m *Manager) Close() {
 	m.open = nil
 	m.mu.Unlock()
 	m.forget(all)
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	go func() { shut.Wait(); cancel() }()
+	<-ctx.Done()
 }
 
 // on runs one short operation on the server.
