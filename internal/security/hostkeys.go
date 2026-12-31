@@ -85,7 +85,12 @@ func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, err
 	if err != nil {
 		return Unknown, nil, err
 	}
-	return judge(files, addr, key)
+	v, old, err := judge(files, addr, key)
+	// With no file at all nothing has looked at it as a certificate.
+	if _, ok := key.(*ssh.Certificate); ok && err == nil && v == Unknown {
+		err = errors.New("the server only shows a certificate, and its authority is not known")
+	}
+	return v, old, err
 }
 
 func judge(files []ssh.HostKeyCallback, addr string, key ssh.PublicKey) (Verdict, []string, error) {
@@ -113,8 +118,10 @@ func (probeKey) Verify([]byte, *ssh.Signature) error { return errors.New("probe"
 
 // Prefer orders algs so that key types already on record for addr come first.
 // Otherwise a server with several keys could look as if its key had changed.
+// Without any line for addr there is no authority either that could vouch for a
+// certificate, so the server is asked for its plain key before that.
 func (h *HostKeys) Prefer(addr string, algs []string) []string {
-	_, old, _ := h.Check(addr, probeKey{})
+	_, old, err := h.Check(addr, probeKey{})
 	known := map[string]bool{}
 	for _, o := range old {
 		t, _, _ := strings.Cut(o, " ")
@@ -124,6 +131,10 @@ func (h *HostKeys) Prefer(addr string, algs []string) []string {
 		}
 	}
 	out := slices.Clone(algs)
+	if err == nil && len(old) == 0 {
+		cert := func(alg string) bool { return strings.Contains(alg, "-cert-v01@") }
+		return append(slices.DeleteFunc(slices.Clone(algs), cert), slices.DeleteFunc(out, func(alg string) bool { return !cert(alg) })...)
+	}
 	slices.SortStableFunc(out, func(a, b string) int {
 		switch {
 		case known[a] == known[b]:

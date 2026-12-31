@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -37,6 +38,9 @@ type Store struct {
 	reg *Registry
 	// Elsewhere tells whether something else than a profile uses a reference.
 	Elsewhere func(ctx context.Context, ref string) bool
+
+	mu    sync.Mutex
+	typed []string // see Keep
 }
 
 func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db: db, reg: reg} }
@@ -134,6 +138,31 @@ func (s *Store) Forget(ctx context.Context, refs ...string) {
 		}
 		_ = Keychain{}.Delete(ref) // already gone is fine
 	}
+}
+
+// Keep puts a password in the keychain for something that is not saved yet, and
+// remembers that, so that Discard can remove it again.
+func (s *Store) Keep(value string) (string, error) {
+	ref, err := Keychain{}.Store(value)
+	if err == nil {
+		s.mu.Lock()
+		s.typed = append(s.typed, ref)
+		s.mu.Unlock()
+	}
+	return ref, err
+}
+
+// Discard removes passwords that Keep has put in the keychain and nothing uses,
+// because the user cancelled: the ones given, or all without any. A password
+// that was there before GeekTerm started is never touched.
+func (s *Store) Discard(ctx context.Context, refs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mine := slices.Clone(s.typed)
+	if len(refs) > 0 {
+		mine = slices.DeleteFunc(mine, func(ref string) bool { return !slices.Contains(refs, ref) })
+	}
+	s.Forget(ctx, mine...)
 }
 
 // Delete refuses while a session or folder still points at the profile.

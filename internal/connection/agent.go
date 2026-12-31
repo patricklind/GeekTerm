@@ -19,7 +19,7 @@ func AddToAgent(ctx context.Context, socket string, k crypto.Signer, cert *ssh.C
 	if path == "" {
 		return errors.New("no agent available")
 	}
-	c, err := dialAgent(path)
+	c, err := dialAgent(ctx, path)
 	if err != nil {
 		return fmt.Errorf("SSH agent: %w", err)
 	}

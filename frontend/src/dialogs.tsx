@@ -8,6 +8,7 @@ import { credentialUsernameHint, folderPaths, holdsPassword, parseQuick, showHid
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 import { terminalPreferenceKeys } from "./sessionSettings";
+import { typedSecrets } from "./typed";
 
 // ---- inheritable settings ----
 type Setter = (p: Partial<Settings>) => void;
@@ -532,10 +533,10 @@ const managers: Record<string, { name: string; form: string }> = {
 const managerOf = (ref: string) => managers[ref.split("://")[0]]?.name;
 
 /** Edits a reference. A typed secret goes straight to the keychain and is never kept here. */
-export function RefField({ label, quiet, value, onChange, keychain, none }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string }) {
+export function RefField({ label, quiet, value, onChange, keychain, none, stored }: { label: string; quiet?: boolean; value: string; onChange: (v: string) => void; keychain?: boolean; none: string; /** Told what was put in the keychain. */ stored?: (ref: string) => void }) {
   const [mode, setMode] = useState(managerOf(value) ? value.split("://")[0] : value.startsWith("keychain://") ? "kc" : "");
   const [pick, setPick] = useState(false), [secret, setSecret] = useState(""), [shown, setShown] = useState(""), [err, setErr] = useState("");
-  const store = () => api.storeInKeychain(secret).then((ref) => { setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));
+  const store = () => api.storeInKeychain(secret).then((ref) => { stored?.(ref); setSecret(""); setErr(""); onChange(ref); }, (e) => setErr(message(e)));
   return (
     <div className="field"><span>{!quiet && label}</span><div>
       <select aria-label={label} value={mode} onChange={(e) => { setMode(e.target.value); onChange(""); setPick(!!e.target.value && e.target.value !== "kc" && e.target.value !== "vault"); setShown(""); }}>
@@ -561,18 +562,20 @@ const blank: Profile = { id: "", name: "", username: "", usernameRef: "", passwo
 export function ProfileDialog({ initial, done, onClose }: { initial?: Profile; done: (p: Profile) => void; onClose: () => void }) {
   const [p, setP] = useState(initial ?? blank), [err, setErr] = useState("");
   const up = (x: Partial<Profile>) => setP({ ...p, ...x });
+  const [typed] = useState(() => typedSecrets(api.discardFromKeychain));
+  useEffect(() => typed.close, []);
   return (
-    <Modal title={p.id ? t("Edit profile") : t("New profile")} wide guard onClose={onClose} onSubmit={async () => done(await api.saveProfile(p))}>
+    <Modal title={p.id ? t("Edit profile") : t("New profile")} wide guard onClose={onClose} onSubmit={async () => done(await typed.save(api.saveProfile(p)))}>
       {err && <p className="error" role="alert">{err}</p>}
       <Row label={t("Name")}><input data-first="" required value={p.name} onChange={(e) => up({ name: e.target.value })} /></Row>
       <Row label={t("User name")}><input value={p.username} disabled={!!p.usernameRef} onChange={(e) => up({ username: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
       {!p.username && <RefField label={t("User name")} quiet none={t("Ask when connecting")} value={p.usernameRef} onChange={(usernameRef) => up({ usernameRef })} />}
-      <RefField label={t("Password")} none={t("Ask when connecting")} keychain value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
+      <RefField label={t("Password")} none={t("Ask when connecting")} keychain stored={typed.add} value={p.passwordRef} onChange={(passwordRef) => up({ passwordRef })} />
       <RefField label={t("One-time code")} none={t("Ask when connecting")} value={p.otpRef} onChange={(otpRef) => up({ otpRef })} />
       <Row label={t("SSH agent")}><select value={p.agentSocket} onChange={(e) => up({ agentSocket: e.target.value })}><option value="system">{t("System agent")}</option><option value="1password">{t("1Password agent")}</option><option value="none">{t("Do not use an agent")}</option>{!["system", "1password", "none"].includes(p.agentSocket) && <option>{p.agentSocket}</option>}</select></Row>
       <div className="field"><span>{t("Private key file")}</span><div className="split wideleft"><input aria-label={t("Private key file")} value={p.keyPath} placeholder="~/.ssh/id_ed25519" onChange={(e) => up({ keyPath: e.target.value })} spellCheck={false} /><button type="button" onClick={() => api.pickKeyFile().then((f) => { setErr(""); if (f) up({ keyPath: f }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button></div></div>
       <Row label={t("Certificate file")} hint={t("Only needed when it is not beside the key, as key-cert.pub. Its key may also be in the agent.")}><input value={p.certPath ?? ""} onChange={(e) => up({ certPath: e.target.value })} spellCheck={false} autoCapitalize="off" /></Row>
-      {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
+      {p.keyPath && <RefField label={t("Passphrase")} none={t("Ask when connecting")} keychain stored={typed.add} value={p.passphraseRef} onChange={(passphraseRef) => up({ passphraseRef })} />}
       <p className="note">{t("Only references are stored. The password is fetched when you connect.")}</p>
     </Modal>
   );

@@ -207,6 +207,7 @@ export const api = {
   saveProfile: (p: Profile) => c<Profile>("Save", p),
   deleteProfile: (id: string) => c<void>("Delete", id),
   storeInKeychain: (v: string) => c<string>("StoreInKeychain", v),
+  discardFromKeychain: (refs: string[]) => c<void>("DiscardFromKeychain", refs),
   scripts: () => r<Script[]>("List"),
   saveScript: (x: Script, before: string) => r<Script>("Save", x, before),
   deleteScript: (id: string) => r<void>("Delete", id),
