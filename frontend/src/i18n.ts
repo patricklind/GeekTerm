@@ -347,7 +347,7 @@ const da: Record<string, string> = {
   "Save as session…": "Gem som session…",
   "Open another": "Åbn en til",
   "Close tab": "Luk fane",
-  "New connection": "Ny forbindelse", "1 result": "1 resultat", "{n} results": "{n} resultater", "{i} of {n}": "{i} af {n}", "For the terminal {name}": "Til terminalen {name}",
+  "New connection": "Ny forbindelse", "1 result": "1 resultat", "{n} results": "{n} resultater", "{i} of {n}": "{i} af {n}", "For the terminal {name}": "Til terminalen {name}", "Leave the password out of the address. You are asked for it when you connect.": "Udelad adgangskoden i adressen. Du bliver spurgt om den, når du forbinder.",
   "Close the other tabs": "Luk de andre faner",
   "Width of the session list": "Bredde på sessionslisten",
   "Width of the panel": "Bredde på panelet",

@@ -16,6 +16,7 @@
 
 ### Fixes
 - The close button, the middle mouse button and Delete on a split tab close the whole tab, after a question when a terminal is connected. They closed one terminal of it.
+- An address with a password in it, such as `admin:secret@sw1`, is refused in Quick connect, as it is on the command line. The password became a part of the user name, which is shown and saved.
 - Enter in an empty search field no longer connects to a session that is not shown as chosen.
 
 ### Tests

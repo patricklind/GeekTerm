@@ -223,6 +223,8 @@ export const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 10, 20, 30, 60][Math.min(tries, 6)] * (1 + random * 0.3);
 
 // ---- quick connect ----
+/** user:password@host, as links have it. The password would be shown, and kept as a user name. */
+export const holdsPassword = (s: string) => /:.*@/.test(s.trim().replace(/^ssh(:\/\/|\s)/, ""));
 export interface Quick { user: string; host: string; port: number }
 export function parseQuick(s: string): Quick | null {
   // A command as it is written in a shell, with the two options that say where to.
@@ -236,6 +238,7 @@ export function parseQuick(s: string): Quick | null {
   const at = s.lastIndexOf("@");
   const user = at >= 0 ? s.slice(0, at) : "";
   const rest = s.slice(at + 1);
+  if (user.includes(":")) return null; // holdsPassword; -l takes a name that has one
   let target: URL;
   try {
     const address = rest.startsWith("[") || rest.split(":").length <= 2 ? rest : `[${rest}]`;

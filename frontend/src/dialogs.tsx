@@ -4,7 +4,7 @@ import { KeyList } from "./desk";
 import { allSchemes, schemeName } from "./schemes";
 import { terr, t } from "./i18n";
 import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies";
-import { credentialUsernameHint, folderPaths, parseQuick, showHidden, splitAddress, type Quick, keyText } from "./logic";
+import { credentialUsernameHint, folderPaths, holdsPassword, parseQuick, showHidden, splitAddress, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
 
@@ -565,7 +565,7 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
 /** The address is typed; what is saved already is offered while typing. */
 export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item[]; onClose: () => void; onConnect: (q: Quick) => void; open: (i: Item) => void }) {
   const [v, setV] = useState(""), [at, setAt] = useState(-1), [found, setFound] = useState<{ want: string; list: Item[] }>({ want: "", list: [] });
-  const id = useId(), ul = useRef<HTMLUListElement>(null), q = parseQuick(v), want = q?.host ?? v.trim();
+  const id = useId(), ul = useRef<HTMLUListElement>(null), q = parseQuick(v), want = q?.host ?? (holdsPassword(v) ? "" : v.trim());
   useEffect(() => {
     if (!want) return;
     let on = true;
@@ -586,6 +586,7 @@ export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item
   return (
     <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!q && now < 0} onClose={onClose} onSubmit={() => { if (now >= 0) return pick(list[now]); onClose(); onConnect(q!); }}>
       <input data-first="" className="big" role="combobox" aria-expanded={list.length > 0} aria-controls={id} aria-autocomplete="list" aria-activedescendant={now >= 0 ? `${id}-${now}` : undefined} autoComplete="off" value={v} aria-label={t("Host, user@host or host:port")} placeholder={t("Host, user@host or host:port")} onKeyDown={key} onChange={(e) => { setV(e.target.value); setAt(-1); }} spellCheck={false} autoCapitalize="off" />
+      <p className="note" role="status" hidden={!!q || !holdsPassword(v)}>{!q && holdsPassword(v) && t("Leave the password out of the address. You are asked for it when you connect.")}</p>
       {list.length > 0 && <p className="note">{want ? t("Saved sessions. Use the arrow keys to choose one.") : t("Used last. Use the arrow keys to choose one.")}</p>}
       <ul ref={ul} id={id} role="listbox" aria-label={t("Saved sessions")} className="palette quick" hidden={!list.length}>{list.map((x, i) => <li key={x.id} id={`${id}-${i}`} role="option" aria-selected={i === now} onClick={() => pick(x)}><span>{x.name}</span><small className="clip">{x.host}</small></li>)}</ul>
     </Modal>

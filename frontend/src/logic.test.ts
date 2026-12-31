@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
-import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
+import { around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -80,7 +80,10 @@ test("quick connect addresses", () => {
   expect(parseQuick("2001:db8::1")).toEqual({ user: "", host: "2001:db8::1", port: 0 });
   expect(parseQuick("x@[2001:db8::1]:22")).toEqual({ user: "x", host: "2001:db8::1", port: 22 });
   expect(parseQuick("ssh://a@b/")).toEqual({ user: "a", host: "b", port: 0 });
-  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
+  for (const bad of ["", "a b", "h:99999", "h:0", "user@", "ssh -v h", "ssh a@b reload", "ssh h -p 0", "me too@h", "host/path", "a:secret@h", "a:secret@b@h", "ssh a:secret@h", "ssh://a:secret@h:22", "[not an IPv6 address]", "[::1]extra"]) expect(parseQuick(bad)).toBeNull();
+  expect(parseQuick("ssh -l a:b h")).toEqual({ user: "a:b", host: "h", port: 0 });
+  for (const s of ["a:secret@h", " ssh://a:secret@h:22", "ssh a:secret@h"]) expect(holdsPassword(s)).toBe(true);
+  for (const s of ["", "a@h:22", "ssh://a@h:22", "2001:db8::1", "x@[2001:db8::1]:22", "ssh -p 22 a@h"]) expect(holdsPassword(s)).toBe(false);
   expect(parseQuick("ssh a@b:2022")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick("ssh -p 2022 a@b")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(parseQuick(" ssh  -l root b -p 22 ")).toEqual({ user: "root", host: "b", port: 22 });
