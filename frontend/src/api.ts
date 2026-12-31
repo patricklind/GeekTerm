@@ -139,7 +139,7 @@ export interface SetupResult { need: string; action: string }
 export interface PlaceChoice { dir: string; data: boolean; error: string }
 export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
 export interface Place { kind: string; name: string; path: string }
-export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[] }
+export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -183,6 +183,7 @@ export const api = {
   syncLook: (dir: string) => sy<boolean>("Look", dir),
   syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
   syncNow: () => sy<void>("Now"),
+  syncRemake: () => sy<void>("Remake"),
   syncPassword: (password: string) => sy<void>("Password", password),
   syncStop: (all: boolean) => sy<void>("Stop", all),
 
