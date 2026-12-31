@@ -1,6 +1,6 @@
 // Pure functions, kept apart from React so they can be tested directly.
 import type { Folder, Tree } from "./api";
-import type { Spec } from "./term";
+import type { Question, Spec } from "./term";
 
 // ---- split layout ----
 /** Sizes as people read them, with 1024 to a step. */
@@ -468,3 +468,7 @@ export function divisions(bits: number, width: number): { bits: number; parts: b
   }
   return out;
 }
+
+/** A question a terminal waits for an answer to. Its number is never used again. */
+export interface Ask { pane: string; id: number; q: Question }
+export const putAsk = (all: Ask[], a: Ask): Ask[] => (all.some((x) => x.pane === a.pane && x.id === a.id) ? all : [...all, a]);

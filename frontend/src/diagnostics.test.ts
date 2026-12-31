@@ -61,4 +61,57 @@ describe("offline terminal diagnostics", () => {
   test("rejects oversized pasted output before parsing", () => {
     expect(diagnose("x".repeat(MAX_DIAGNOSTIC_CHARS + 1))[0]).toMatchObject({ severity: "warning", title: "Terminal output is too large to analyze" });
   });
+
+  const NOTHING = "No supported fault was found in the captured output";
+  test("finds a port with a description in the table of ports", () => {
+    const table = (state: string, name = "Uplink to core") => `Port      Name               Status       Vlan       Duplex  Speed Type\nGi1/0/5   ${name.padEnd(18)} ${state.padEnd(12)} 10           auto   auto 10/100/1000BaseTX`;
+    expect(diagnose(table("err-disabled"))).toMatchObject([{ severity: "alarm", title: "Interface is error-disabled" }]);
+    expect(diagnose(table("notconnect"))).toMatchObject([{ severity: "warning", title: "Interface is down" }]);
+    expect(diagnose(table("connected"))[0].title).toBe(NOTHING);
+    expect(diagnose(table("connected", "was err-disabled 1"))[0].title).toBe(NOTHING);
+    expect(diagnose("The port was err-disabled 10 full days ago")[0].title).toBe(NOTHING);
+  });
+
+  test("finds what a log says as the equipment writes it", () => {
+    const down = "The log says that an interface went down";
+    for (const [line, title] of [
+      ["*Mar  1 00:04:11.123: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/1, changed state to down", down],
+      ["Dec 31 12:00:00: %LINEPROTO-5-UPDOWN: Line protocol on Interface Gi1/0/1, changed state to down", down],
+      ["RP/0/RSP0/CPU0:Dec 31 12:00:00.123 : ifmgr[234]: %PKT_INFRA-LINK-3-UPDOWN : Interface GigabitEthernet0/0/0/1, changed state to Down", down],
+      ["2026 Dec 31 12:00:00 n9k %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/1 is down (Link failure)", down],
+      ["Dec 31 2026 12:00:00 HUAWEI %%01IFNET/4/IF_STATE(l)[3]:Interface GigabitEthernet0/0/1 has turned into DOWN state.", down],
+      ["Dec 31 12:00:00  mx1 mib2d[1234]: SNMP_TRAP_LINK_DOWN: ifIndex 520, ifAdminStatus up(1), ifOperStatus down(2), ifName ge-0/0/1", down],
+      ["Dec 31 12:00:00: %PM-4-ERR_DISABLE: bpduguard error detected on Gi1/0/5, putting Gi1/0/5 in err-disable state", "The log says that an interface was error-disabled"],
+    ]) expect(diagnose(line).map((f) => f.title), line).toEqual([title]);
+    for (const line of [
+      "Dec 31 12:00:00: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/1, changed state to up",
+      "Dec 31 12:00:00: %LINEPROTO-5-UPDOWN: Line protocol on Interface Gi1/0/1, changed state to up",
+      "Dec 31 12:00:00: %PM-4-ERR_RECOVER: Attempting to recover from bpduguard err-disable state on Gi1/0/5",
+    ]) expect(diagnose(line)[0].title, line).toBe(NOTHING);
+  });
+
+  test("finds the counters of Linux", () => {
+    const counted = "Interface has errors or dropped traffic";
+    for (const text of [
+      "        RX errors 5  dropped 0  overruns 0  frame 5",
+      "        TX errors 0  dropped 0 overruns 0  carrier 7  collisions 0",
+      "     rx_crc_errors: 12",
+      "     port.rx_dropped: 3",
+    ]) expect(diagnose(text).map((f) => f.title), text).toEqual([counted]);
+    const link = (errors: number, dropped: number) => `2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:01 brd ff:ff:ff:ff:ff:ff
+    RX: bytes  packets  errors  dropped missed  mcast
+    8127381    81273    ${errors}       ${dropped}       0       12
+    TX: bytes  packets  errors  dropped carrier collsns
+    912837     9128     0       0       0       0`;
+    expect(diagnose(link(5, 3))).toMatchObject([{ title: counted, evidence: "eth0: RX errors 5, dropped 3" }]);
+    for (const text of [link(0, 0), "RX errors 0  dropped 0  overruns 0  frame 0\nTX errors 0  dropped 0 overruns 0  carrier 0  collisions 0", "rx_crc_errors: 0\nrx_packets: 81273"]) expect(diagnose(text)[0].title, text).toBe(NOTHING);
+  });
+
+  test("does not take a threshold that stands before the measurement for the measurement", () => {
+    const text = (rx: string) => ["Te0/0/1 is up, line protocol is up", "Rx optical power low alarm threshold: -18.0 dBm", "Rx optical power low warning threshold: -15.0 dBm", `Rx optical power: ${rx} dBm`].join("\n");
+    expect(diagnose(text("-5.0"))[0].title).toBe(NOTHING);
+    expect(diagnose(text("-16.0"))).toMatchObject([{ severity: "warning", evidence: "Te0/0/1: Rx optical power: -16.0 dBm; low warning threshold -15.0 dBm" }]);
+    expect(diagnose(text("-20.0"))).toMatchObject([{ severity: "alarm" }]);
+  });
 });
