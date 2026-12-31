@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/zalando/go-keyring"
@@ -58,5 +60,70 @@ func TestCancelledProfileLeavesNoPassword(t *testing.T) {
 	}
 	if !there(saved.PasswordRef) || !there(before) {
 		t.Error("quitting removed a password that was not cancelled")
+	}
+}
+
+// A profile is saved just as its password is being removed. Either the password
+// stays, or the profile is not saved without it.
+func TestSaveWhileThePasswordIsRemoved(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s := NewCredentialService(c)
+	ref, err := s.StoreInKeychain("synthetic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	was, first := c.Profiles.Elsewhere, true
+	c.Profiles.Elsewhere = func(ctx context.Context, r string) bool {
+		if first { // the list of profiles has been read
+			first = false
+			go func() {
+				_, err := s.Save(t.Context(), credentials.Profile{Name: "R", PasswordRef: ref})
+				saved <- err
+			}()
+			time.Sleep(300 * time.Millisecond)
+		}
+		return was(ctx, r)
+	}
+	s.DiscardFromKeychain(ctx, []string{ref})
+	err = <-saved
+	_, missing := credentials.Keychain{}.Resolve(ctx, ref)
+	if err == nil && missing != nil {
+		t.Error("the profile was saved without its password")
+	}
+	if list, _ := s.List(ctx); err != nil && len(list) != 0 {
+		t.Error("a save that failed left a profile", list)
+	}
+}
+
+func TestEveryReferenceOfAProfileIsInUse(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s := NewCredentialService(c)
+	var refs [4]string
+	for i := range refs {
+		if refs[i], err = s.StoreInKeychain("synthetic"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Save(ctx, credentials.Profile{Name: "P", UsernameRef: refs[0], PasswordRef: refs[1], OTPRef: refs[2], PassphraseRef: refs[3]}); err != nil {
+		t.Fatal(err)
+	}
+	s.DiscardFromKeychain(ctx, refs[:])
+	for i, ref := range refs {
+		if _, err := (credentials.Keychain{}).Resolve(ctx, ref); err != nil {
+			t.Error(i, err)
+		}
 	}
 }

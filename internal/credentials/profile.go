@@ -14,6 +14,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/google/uuid"
+	"github.com/zalando/go-keyring"
 )
 
 // Profile describes how to authenticate. Fields ending in Ref are references
@@ -33,14 +34,21 @@ type Profile struct {
 	AgentSocket string `json:"agentSocket"`
 }
 
+func (p *Profile) refs() []string {
+	return []string{p.UsernameRef, p.PasswordRef, p.OTPRef, p.PassphraseRef}
+}
+
 type Store struct {
 	db  *database.DB
 	reg *Registry
 	// Elsewhere tells whether something else than a profile uses a reference.
 	Elsewhere func(ctx context.Context, ref string) bool
 
+	// mu is held from the look at what is in use until it is removed, and while
+	// a profile is saved.
 	mu    sync.Mutex
-	typed []string // see Keep
+	typed []string        // see Keep
+	gone  map[string]bool // removed from the keychain
 }
 
 func NewStore(db *database.DB, reg *Registry) *Store { return &Store{db: db, reg: reg} }
@@ -108,6 +116,13 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	if err := p.validate(s.reg); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ref := range p.refs() {
+		if s.gone[ref] {
+			return errors.New("the password has been removed from the keychain; type it again")
+		}
+	}
 	if p.ID == "" {
 		p.ID = uuid.NewString()
 	}
@@ -119,7 +134,7 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 	now := time.Now().Unix()
 	_, err = s.db.ExecContext(ctx, saveProfile, p.ID, p.Name, string(b), now, now)
 	if err == nil && old != nil {
-		s.Forget(ctx, old.PasswordRef, old.PassphraseRef)
+		s.forget(ctx, old.PasswordRef, old.PassphraseRef)
 	}
 	return err
 }
@@ -127,16 +142,29 @@ func (s *Store) Save(ctx context.Context, p *Profile) error {
 // Forget removes what is in the keychain and nothing uses any more. When that
 // cannot be told, it stays.
 func (s *Store) Forget(ctx context.Context, refs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forget(ctx, refs...)
+}
+
+func (s *Store) forget(ctx context.Context, refs ...string) {
 	list, err := s.List(ctx)
 	if err != nil {
 		return
 	}
 	for _, ref := range refs {
 		if !strings.HasPrefix(ref, keychainScheme+"://") || s.Elsewhere != nil && s.Elsewhere(ctx, ref) ||
-			slices.ContainsFunc(list, func(p Profile) bool { return ref == p.PasswordRef || ref == p.PassphraseRef }) {
+			slices.ContainsFunc(list, func(p Profile) bool { return slices.Contains(p.refs(), ref) }) {
 			continue
 		}
-		_ = Keychain{}.Delete(ref) // already gone is fine
+		if err := (Keychain{}).Delete(ref); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			continue // Discard tries again
+		}
+		if s.gone == nil {
+			s.gone = map[string]bool{}
+		}
+		s.gone[ref] = true
+		s.typed = slices.DeleteFunc(s.typed, func(x string) bool { return x == ref })
 	}
 }
 
@@ -162,7 +190,7 @@ func (s *Store) Discard(ctx context.Context, refs ...string) {
 	if len(refs) > 0 {
 		mine = slices.DeleteFunc(mine, func(ref string) bool { return !slices.Contains(refs, ref) })
 	}
-	s.Forget(ctx, mine...)
+	s.forget(ctx, mine...)
 }
 
 // Delete refuses while a session or folder still points at the profile.
@@ -176,6 +204,8 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if n > 0 {
 		return fmt.Errorf("the profile is used by %d sessions or folders", n)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	p, err := s.Get(ctx, id)
 	if err != nil {
 		return err
@@ -183,6 +213,6 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM credential_profiles WHERE id=?", id); err != nil {
 		return err
 	}
-	s.Forget(ctx, p.PasswordRef, p.PassphraseRef)
+	s.forget(ctx, p.PasswordRef, p.PassphraseRef)
 	return nil
 }
