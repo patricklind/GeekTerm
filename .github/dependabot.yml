@@ -4,21 +4,30 @@ version: 2
 # so that a hijacked one is likely to be found before it gets here.
 updates:
   - package-ecosystem: gomod
+    commit-message: { prefix: "chore(deps)" }
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
+    commit-message: { prefix: "chore(deps)" }
     directory: /frontend
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ["*"] } }
   - package-ecosystem: github-actions
+    commit-message: { prefix: ci }
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups: { actions: { patterns: ["*"] } }
   - package-ecosystem: docker
+    commit-message: { prefix: "test(lab)" }
     directory: /test/lab
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: docker
+    commit-message: { prefix: ci }
+    directory: /test/ci
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }

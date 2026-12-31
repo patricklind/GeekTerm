@@ -17,7 +17,7 @@ say() { # <notice or warning> <text>
 # What people download is made from these.
 changed() {
 	! git diff --quiet "v$v" HEAD -- cmd internal frontend packaging go.mod go.sum Makefile \
-		':!*_test.go' ':!*.test.ts' ':!*.test.tsx' ':!*.test.mjs' ':!packaging/release'
+		':!*_test.go' ':!*.test.ts' ':!*.test.tsx' ':!*.test.mjs' ':!packaging/release' ':!packaging/version'
 }
 
 dispatch_release() {
@@ -90,6 +90,7 @@ if ! git diff --quiet HEAD FETCH_HEAD -- .github/workflows; then
 	say warning "v$v was not tagged here, as main has newer workflows. The build of $(git rev-parse FETCH_HEAD) does it."
 	exit 0
 fi
-git tag "v$v"
+git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+	tag -a "v$v" -m "GeekTerm $v"
 git push origin "refs/tags/v$v"
 dispatch_release

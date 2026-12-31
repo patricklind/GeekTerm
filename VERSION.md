@@ -17,6 +17,8 @@ Apply the highest relevant level. Evaluate session data, configuration, CLI beha
 
 **Before v1.0.0**, GeekTerm is under development. APIs and features can change faster. Use PATCH for compatible fixes and MINOR for new features. An unavoidable breaking change during v0 requires explicit review, at least a MINOR bump, a prominent warning and documented migration and recovery. Moving to v1.0.0 requires a deliberate stability decision backed by compatibility commitments, security checks, platform tests and proven upgrades.
 
+`packaging/version` applies these rules. It reads the headings under `## Unreleased` and the types of the commits since the last tag, and takes the larger. New features raise MINOR; Fixes, Improvements, Security and Performance raise PATCH; Breaking changes raise MINOR before v1.0.0 and MAJOR after. Tests, Documentation and Known limitations raise nothing, and an unknown heading is an error. It only proposes: a person merges the pull request that publishes.
+
 **Internal format exception.** Go, npm, installer filenames and changelog headings use the numeric value, for example `1.2.3`. The Git tag is `v1.2.3`. Scripts add or strip the prefix. Preserve this distinction for packaging, version checks and note extraction. Follow `docs/RELEASING.md` for explicitly requested prereleases with a suffix.
 
 ## 2. Establish the baseline
@@ -41,7 +43,7 @@ gh run list --repo patricklind/GeekTerm --workflow build.yml --limit 10
 ## 3. Prepare the change
 
 1. Start from verified main on a focused development branch. Use a reviewed pull request. The release branch is `main`.
-2. When authorized to prepare a version bump, match `const Version` in `internal/app/services.go`, `version` in `frontend/package.json`, and both the top-level version and `packages[""].version` in `frontend/package-lock.json`. Avoid unrelated dependency changes.
+2. When authorized to prepare a version bump, use the branch `release/next` or `go run ./packaging/version -write`. They match `const Version` in `internal/app/services.go`, `version` in `frontend/package.json`, and both the top-level version and `packages[""].version` in `frontend/package-lock.json`. Avoid unrelated dependency changes.
 3. Add a nonempty section such as `## 1.2.3` to `CHANGELOG.md`. Until approved, keep changes under `## Unreleased`. Use level-three subheadings because release scripts split sections at level two.
 4. Review `packaging/release/notes.md`, links and installation instructions. The script `packaging/release/notes.sh` combines this template and the changelog. Check every installation scope.
 5. Check `docs/RELEASING.md`, `packaging/release/tag.sh` and `.github/workflows/build.yml` at the candidate revision. Resolve discrepancies between policy, versions and workflow before continuing.
