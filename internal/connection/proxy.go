@@ -58,7 +58,7 @@ func (d *Dialer) open(ctx context.Context, via *ssh.Client, t *Target) (net.Conn
 		dctx, cancel := context.WithTimeout(ctx, t.timeout())
 		defer cancel()
 		if via == nil {
-			nc, err = (&net.Dialer{}).DialContext(dctx, "tcp", addr)
+			nc, err = (&net.Dialer{Control: keepUrgent}).DialContext(dctx, "tcp", addr)
 		} else {
 			nc, err = via.DialContext(dctx, "tcp", addr)
 		}
