@@ -305,7 +305,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), joined)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
-			if e.Seen == nil && !e.Gone && local[k] == nil && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
+			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
 				todo = append(todo, e.Record)
 			}
 		}
@@ -315,6 +315,17 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	if local, err = localData(ctx, tx, known, me); err != nil {
 		return nil, w, nil, err
+	}
+	// A client that predates terminal settings may have replaced a session or
+	// folder without those fields. Publish what was preserved here as a new
+	// record, so every other computer receives the same values.
+	for _, key := range w.preserved {
+		e, ok := known[key]
+		if !ok || local[key] == nil {
+			continue
+		}
+		e.Record = cloud.Record{Key: key, Value: local[key], At: max(time.Now().UnixMilli(), e.At+1), By: me}
+		known[key] = e
 	}
 	for k, e := range known {
 		e.Seen = local[k]

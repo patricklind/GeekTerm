@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,119 @@ func TestInheritanceAndRoute(t *testing.T) {
 	}
 	if _, err := st.Route(ctx, s); err == nil {
 		t.Fatal("loop not detected")
+	}
+}
+
+func TestTerminalPreferencesResolveIndependentlyAndPersist(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	globalSize, globalBlink, globalBell, globalReconnect, globalRetries := 13, true, "mark", true, 30
+	st.Defaults = func() Settings {
+		return Settings{FontSize: p(globalSize), CursorBlink: p(globalBlink), Bell: p(globalBell), Reconnect: p(globalReconnect), Retries: p(globalRetries)}
+	}
+	folderSize, folderBlink := 16, false
+	f := must(st.SaveFolder(ctx, Folder{Name: "ops", Settings: Settings{FontSize: p(folderSize), CursorBlink: p(folderBlink)}}))(t)
+	localSize := 19
+	a := &Session{Name: "a", Protocol: ProtocolSSH, Host: "a.example", FolderID: f.ID, Settings: Settings{FontSize: p(localSize)}}
+	b := &Session{Name: "b", Protocol: ProtocolSSH, Host: "b.example", FolderID: f.ID}
+	if err := st.Save(ctx, a, b); err != nil {
+		t.Fatal(err)
+	}
+	ea := must(st.Effective(ctx, a))(t)
+	if ea.FontSize != localSize || ea.Origin["fontSize"] != "session" || ea.CursorBlink || ea.Origin["cursorBlink"] != "ops" || ea.Bell != globalBell || ea.Origin["bell"] != "settings" || !ea.Reconnect || ea.Retries != globalRetries {
+		t.Fatalf("unexpected effective values: %+v", ea)
+	}
+	eb := must(st.Effective(ctx, b))(t)
+	if eb.FontSize != folderSize || eb.Origin["fontSize"] != "ops" || eb.CursorBlink || eb.Origin["cursorBlink"] != "ops" {
+		t.Fatalf("sibling session did not resolve independently: %+v", eb)
+	}
+	a.Settings.FontSize = nil // reset to the folder value
+	if err := st.Save(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	reopened := must(st.Get(ctx, a.ID))(t)
+	if reopened.Settings.FontSize != nil {
+		t.Fatal("reset override was not persisted")
+	}
+	ea = must(st.Effective(ctx, reopened))(t)
+	if ea.FontSize != folderSize || ea.Origin["fontSize"] != "ops" {
+		t.Fatalf("reset did not inherit folder setting: %+v", ea)
+	}
+}
+
+func TestUnknownSettingsSurviveSessionEditsAndKeySave(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	var session *Session
+	if err := json.Unmarshal([]byte(`{"name":"router","protocol":"ssh","host":"router.example","settings":{"key":"~/keys/old","futurePreference":{"enabled":true,"mode":"new"}}}`), &session); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	session, err := st.Get(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Settings.FontSize = p(18)
+	if err := st.Save(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetKey(ctx, session.ID, "~/keys/new"); err != nil {
+		t.Fatal(err)
+	}
+	session, err = st.Get(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(js(session.Settings)), &encoded); err != nil {
+		t.Fatal(err)
+	}
+	var future struct {
+		Enabled bool   `json:"enabled"`
+		Mode    string `json:"mode"`
+	}
+	if err := json.Unmarshal(encoded["futurePreference"], &future); err != nil || !future.Enabled || future.Mode != "new" {
+		t.Fatalf("unknown setting was lost or changed: %s (%v)", encoded["futurePreference"], err)
+	}
+	if session.Settings.Key == nil || *session.Settings.Key != "~/keys/new" || session.Settings.FontSize == nil || *session.Settings.FontSize != 18 {
+		t.Fatalf("known settings were not saved: %+v", session.Settings)
+	}
+}
+
+func TestSetKeyChangesOnlyTheSavedSessionKey(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	fontSize := 17
+	one := &Session{Name: "one", Protocol: ProtocolSSH, Host: "one.example", Settings: Settings{FontSize: p(fontSize)}}
+	two := &Session{Name: "two", Protocol: ProtocolSSH, Host: "two.example"}
+	local := &Session{Name: "local", Protocol: ProtocolLocal}
+	if err := st.Save(ctx, one, two, local); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.ExecContext(ctx, "UPDATE sessions SET settings=? WHERE id=?", `{"fontSize":17,"futureSetting":{"kept":true}}`, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	key := "agent:system:SHA256:" + strings.Repeat("a", 43)
+	if err := st.SetKey(ctx, one.ID, key); err != nil {
+		t.Fatal(err)
+	}
+	got := must(st.Get(ctx, one.ID))(t)
+	if got.Settings.Key == nil || *got.Settings.Key != key || got.Settings.FontSize == nil || *got.Settings.FontSize != fontSize {
+		t.Fatalf("key update changed unrelated settings: %+v", got.Settings)
+	}
+	var raw string
+	if err := st.db.QueryRowContext(ctx, "SELECT settings FROM sessions WHERE id=?", one.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var preserved map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &preserved); err != nil || len(preserved["futureSetting"]) == 0 {
+		t.Fatalf("an unknown setting was dropped: %s (%v)", raw, err)
+	}
+	other := must(st.Get(ctx, two.ID))(t)
+	if other.Settings.Key != nil {
+		t.Fatalf("another session was modified: %+v", other.Settings)
+	}
+	if err := st.SetKey(ctx, local.ID, "/tmp/key"); err == nil {
+		t.Fatal("a local session accepted an SSH key")
 	}
 }
 

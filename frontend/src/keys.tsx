@@ -2,14 +2,14 @@
 import { useEffect, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
 import { api, message, type KeyInfo, type KeyTarget } from "./api";
-import { t } from "./i18n";
+import { t, terr } from "./i18n";
 import { Modal, Row } from "./ui";
 
 type InstallKey = Pick<KeyInfo, "id" | "type" | "fingerprint"> & { label: string };
 type AgentChoice = { key: string; fingerprint: string; type: string; comment: string; public: string; source: string };
 type Step = null | { k: "new" } | { k: "convert" | "agent"; key: KeyInfo } | { k: "install"; key: InstallKey };
 /** The server the terminal in use is connected to. */
-export interface Server { term: string; title: string }
+export interface Server { term: string; title: string; sessionId: string }
 
 const fileName = (p: string) => p.split(/[\\/]/).pop()!;
 
@@ -73,9 +73,10 @@ export function KeysDialog({ server, onClose }: { server: Server | null; onClose
       const x = step.key;
       return (
         <Modal key="install" title={t("Put the key on {name}?", { name: to!.title })} submit={t("Put on the server")} onClose={() => go(null)}
-          onSubmit={async () => { const added = await api.installKey(x.id, to!.term, target!); finish(added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title })); }}>
+          onSubmit={async () => { const result = await api.installKey(x.id, to!.term, to!.sessionId, target!); const installed = result.added ? t("The key can now be used to log in to {name}.", { name: to!.title }) : t("{name} already has the key.", { name: to!.title }); if (result.saveError) { go(null); setErr(`${installed} ${t("The key was not chosen for this session: {error}", { error: terr(result.saveError) })}`); } else finish(result.sessionSaved ? `${installed} ${t("Saved for this session. It will be used next time you connect; other sessions are unchanged.")}` : installed); }}>
           <p>{t("Whoever has this key can then log in as the user the terminal is logged in as. Only the public key is sent. It is added to ~/.ssh/authorized_keys.")}</p>
           {target && <p><b>{t("Connected as")}</b><br /><span className="mono">{target.user}@{target.address}</span></p>}
+          {to!.sessionId ? <p>{t("This changes the key choice for the saved session {name} only. Other sessions are unchanged. The new key is used next time this session connects.", { name: to!.title })}</p> : <p>{t("This terminal has no saved session, so no session settings will be changed.")}</p>}
           <p className="mono finger">{x.type} {x.fingerprint}<br />{x.label}</p>
         </Modal>
       );
