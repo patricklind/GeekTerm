@@ -315,7 +315,8 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		return nil, w, nil, err
 	}
 	begins := s.conf.Join || len(known) == 0 && len(others) > 0
-	todo := cloud.Merge(known, local, others, me, time.Now().UnixMilli(), begins, joined)
+	now := time.Now().UnixMilli()
+	todo := cloud.Merge(known, local, others, me, now, begins, joined)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -323,15 +324,31 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			}
 		}
 	}
-	if w, err = s.c.writeData(ctx, tx, todo); err != nil {
+	// Where terminal settings may be told about. What is here counts from when it
+	// was changed. At the same time, the record that was known goes first.
+	records := slices.Clone(others)
+	for k, v := range local {
+		e := was[k]
+		if e.Value != nil {
+			records = append(records, e.Record)
+		}
+		r := cloud.Record{Key: k, Value: v, At: e.At}
+		if !bytes.Equal(e.Seen, v) {
+			if r.At, r.By = e.At+1, me; !begins {
+				r.At = max(now, r.At)
+			}
+		}
+		records = append(records, r)
+	}
+	if w, err = s.c.writeData(ctx, tx, todo, lastTerminal(records)); err != nil {
 		return nil, w, nil, err
 	}
 	// What comes from a version with terminal settings is sent on as such, also
 	// when there are none in it: they may have been cleared.
-	for _, r := range todo {
-		if e, ok := known[r.Key]; ok && knowsTerminal(r.Value) {
-			e.Seen = r.Value
-			known[r.Key] = e
+	for _, key := range w.knowing {
+		if e, ok := known[key]; ok {
+			e.Seen = pack(sentFolder{TerminalSettingsVersion: terminalSettingsSyncVersion})
+			known[key] = e
 		}
 	}
 	if local, err = localData(ctx, tx, known, me); err != nil {
@@ -339,14 +356,15 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	// A client that predates terminal settings may have replaced a session or
 	// folder without those fields. Publish what was preserved here as a new
-	// record, so every other computer receives the same values.
+	// record, so every other computer receives the same values,
+	// also when they were cleared.
 	for _, key := range w.preserved {
 		e, ok := known[key]
 		if !ok || local[key] == nil {
 			continue
 		}
 		// Hardly newer: a real change may still be on its way.
-		e.Record = cloud.Record{Key: key, Value: local[key], At: e.At + 1, By: me}
+		e.Record = cloud.Record{Key: key, Value: samePlace(local[key], e.Value), At: e.At + 1, By: me}
 		known[key] = e
 	}
 	for k, e := range known {
@@ -373,6 +391,17 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		s.c.arrived(ctx, w)
 	}
 	return sorted(known), w, missing(local, me), nil
+}
+
+// samePlace keeps the folder that a session came with, when that folder cannot
+// be used here. The others may have it.
+func samePlace(mine, came json.RawMessage) json.RawMessage {
+	var x, y sentSession
+	if json.Unmarshal(mine, &x) != nil || json.Unmarshal(came, &y) != nil || x.Protocol == "" || x.FolderID == y.FolderID {
+		return mine
+	}
+	x.FolderID = y.FolderID
+	return pack(x)
 }
 
 // arrived tells the rest of the program about it.
