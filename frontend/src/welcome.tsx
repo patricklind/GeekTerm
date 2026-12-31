@@ -2,9 +2,10 @@
 // the few things that are good to decide at once. All of it can be skipped, and
 // changed later in the settings.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, message, type PlaceChoice, type Preferences, type SetupResult, type SetupState } from "./api";
+import { api, message, type BackupInfo, type PlaceChoice, type Preferences, type SetupResult, type SetupState } from "./api";
 import { Choice, Covers, Forget, good, PasswordPair, SyncForm, Travels, type NewPassword, type SyncChoice } from "./data";
 import { setLanguage, t } from "./i18n";
+import { BackupFields, missing } from "./restore";
 import { Logo } from "./ui";
 
 const steps = () => [t("Your data"), t("Protection"), t("Several computers"), t("Ready")];
@@ -32,31 +33,48 @@ function Step({ at, title, lead, children, next, back, skip, disabled, onNext, b
   </form>;
 }
 
+type Way = "" | "own" | "backup" | "empty";
+
 /** Shown before the data is open. */
 export function Gate({ first }: { first: SetupState }) {
-  const [need, setNeed] = useState(first.need), [own, setOwn] = useState<PlaceChoice | null>(null), [other, setOther] = useState(false), [pw, setPw] = useState(""), [err, setErr] = useState("");
-  const go = (r: SetupResult) => {
-    if (r.need) return setNeed(r.need);
+  const [st, setSt] = useState(first), [own, setOwn] = useState<PlaceChoice | null>(null), [way, setWay] = useState<Way>(""), [out, setOut] = useState(false), [pw, setPw] = useState(""), [err, setErr] = useState("");
+  const [info, setInfo] = useState<BackupInfo | null>(null), [backupPw, setBackupPw] = useState("");
+  const { need } = st;
+  const go = async (r: SetupResult) => {
+    if (r.need) { setSt(await api.setup()); setWay(""); setOut(false); return; }
     location.hash = r.action ? encodeURIComponent(r.action) : "";
     location.reload();
   };
-  const pick = () => api.setupPick().then((c) => { if (c) { setOwn(c); setOther(true); setErr(""); } }, (e) => setErr(message(e)));
-  const folder = <Choice name="place" on={other} pick={() => (own ? setOther(true) : void pick())} icon="folder" title={t("Another folder")} note={own?.dir ?? t("Such as an encrypted disk, or a folder that already has GeekTerm data.")}>
+  const pick = () => api.setupPick().then((c) => { if (c) { setOwn(c); setWay("own"); setErr(""); } }, (e) => setErr(message(e)));
+  const folder = !st.fixed && <Choice name="place" on={way === "own"} pick={() => (own ? setWay("own") : void pick())} icon="folder" title={t("Another folder")} note={own?.dir ?? t("Such as an encrypted disk, or a folder that already has GeekTerm data.")}>
     {own?.error && <p className="error" role="alert">{message(own.error)}</p>}
     {own?.data && !own.error && <p role="status">{t("There is GeekTerm data in this folder. It is opened, and nothing in it is changed.")}</p>}
     <button type="button" onClick={() => void pick()}>{t("Choose another…")}</button></Choice>;
+  const backup = <Choice name="place" on={way === "backup"} pick={() => setWay("backup")} icon="file" title={t("Put back a backup")} note={need === "place" || need === "drive" ? t("A file that was made with “Back up database…”. The data is put in the standard folder.") : t("What is there now is kept in a folder beside it.")}>
+    <BackupFields pick={api.setupPickBackup} info={info} set={setInfo} password={backupPw} setPassword={setBackupPw} /></Choice>;
+  const empty = <Choice name="place" on={way === "empty"} pick={() => setWay("empty")} icon="plus" title={t("Start again with empty data")} note={t("The old data stays in {folder}, in case the password or a copy is found.", { folder: st.dir })} />;
+  const wait = way === "own" ? !own || !!own.error : way === "backup" && missing(info, backupPw);
+  const act = () => (way === "own" ? api.setupUse(own!.dir) : way === "backup" ? api.setupRestore(backupPw) : way === "empty" ? api.setupEmpty() : need === "place" ? api.setupUse("") : api.setupAgain()).then(go);
+  const label = (or: string) => (way === "own" ? t("Use this folder") : way === "backup" ? t("Put back") : way === "empty" ? t("Start again") : or);
   let step: ReactNode;
-  if (need === "key") step = <Step key="key" title={t("Type the password for the data")} lead={<p>{t("The data is encrypted, and the key is not in the keychain of this computer. That is so on a new computer, or when the keychain has been reset.")}</p>} next={t("Open")} disabled={!pw} onNext={() => api.setupUnlock(pw).then(go)}>
+  if (need === "key" && !out) step = <Step key="key" title={t("Type the password for the data")} lead={<p>{t("The data is encrypted, and the key is not in the keychain of this computer. That is so on a new computer, or when the keychain has been reset.")}</p>} next={t("Open")} disabled={!pw} onNext={() => api.setupUnlock(pw).then(go)} skip={{ text: t("I do not have the password"), go: () => { setOut(true); setWay("backup"); } }}>
     <input type="password" autoFocus autoComplete="off" aria-label={t("Password for the data")} placeholder={t("Password for the data")} maxLength={256} value={pw} onChange={(e) => setPw(e.target.value)} />
     <p className="note">{t("The key is put in the keychain again, so you are only asked this once.")}</p>
   </Step>;
-  else if (need === "drive") step = <Step key="drive" title={t("The folder with the data is not there")} lead={<><p>{t("GeekTerm looked here:")}</p><p className="mono finger">{first.dir}</p><p>{t("Is it on a disk that must be connected or opened first?")}</p></>} next={other ? t("Use this folder") : t("Look again")} disabled={other && (!own || !!own.error)} onNext={() => (other ? api.setupUse(own!.dir) : api.setupAgain()).then(go)}>
-    <div className="choices" role="radiogroup" aria-label={t("The folder with the data is not there")}>
-      <Choice name="place" on={!other} pick={() => setOther(false)} icon="refresh" title={t("Look again")} note={t("When the disk is there.")} />{folder}</div>
+  else if (need === "key") step = <Step key="out" title={t("Without the password")} lead={<p>{t("It is the password that was chosen when the data was encrypted, not the one for the lock or the computer. Look in your password manager first. Nobody can open the data without it, but nothing is deleted here.")}</p>} next={label("")} disabled={wait} back={() => { setOut(false); setWay(""); }} onNext={act}>
+    <div className="choices" role="radiogroup" aria-label={t("Without the password")}>{backup}{folder}{empty}</div>
   </Step>;
-  else step = <Step key="place" at={0} title={t("Welcome to GeekTerm")} lead={<p>{t("GeekTerm needs no account and sends nothing to anybody. Your sessions are in a folder on this computer. Where is it to be?")}</p>} next={t("Continue")} disabled={other && (!own || !!own.error)} onNext={() => api.setupUse(other ? own!.dir : "").then(go)}>
+  else if (need === "repair") step = <Step key="repair" title={t("The data cannot be opened")} lead={<><p className="error" role="alert">{message(st.problem)}</p><p>{t("It is in this folder, and nothing in it is changed:")}</p><p className="mono finger">{st.dir}</p></>} next={label(t("Try again"))} disabled={wait} onNext={act}>
+    <div className="choices" role="radiogroup" aria-label={t("The data cannot be opened")}>
+      <Choice name="place" on={way === ""} pick={() => setWay("")} icon="refresh" title={t("Try again")} note={t("When another program that used the data is closed, or a missing file is put back.")} />{backup}{folder}{empty}</div>
+  </Step>;
+  else if (need === "drive") step = <Step key="drive" title={t("The folder with the data is not there")} lead={<><p>{t("GeekTerm looked here:")}</p><p className="mono finger">{st.dir}</p><p>{t("Is it on a disk that must be connected or opened first?")}</p></>} next={label(t("Look again"))} disabled={wait} onNext={act}>
+    <div className="choices" role="radiogroup" aria-label={t("The folder with the data is not there")}>
+      <Choice name="place" on={way === ""} pick={() => setWay("")} icon="refresh" title={t("Look again")} note={t("When the disk is there.")} />{folder}{backup}</div>
+  </Step>;
+  else step = <Step key="place" at={0} title={t("Welcome to GeekTerm")} lead={<p>{t("GeekTerm needs no account and sends nothing to anybody. Your sessions are in a folder on this computer. Where is it to be?")}</p>} next={way === "backup" ? t("Put back") : t("Continue")} disabled={wait} onNext={act}>
     <div className="choices" role="radiogroup" aria-label={t("Your data")}>
-      <Choice name="place" on={!other} pick={() => setOther(false)} icon="terminal" title={t("The standard folder on this computer")} tag={t("Recommended")} note={first.standard} />{folder}</div>
+      <Choice name="place" on={way === ""} pick={() => setWay("")} icon="terminal" title={t("The standard folder on this computer")} tag={t("Recommended")} note={st.standard} />{folder}{backup}</div>
     <p className="note">{t("Do not choose a folder in iCloud, OneDrive or Google Drive here. In a moment you can choose to synchronise through one of them, encrypted.")}</p>
   </Step>;
   return <main className="welcome">{step}{err && <p className="error" role="alert">{err}</p>}</main>;

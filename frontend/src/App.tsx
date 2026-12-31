@@ -1,7 +1,7 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Effective, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Settings, type Transfer, type Tree, type LockState, type OwnScheme, type UpdateState } from "./api";
+import { api, message, type Command, type Effective, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Settings, type Transfer, type Tree, type LockState, type OwnScheme, type Restored, type UpdateState } from "./api";
 import { KeysDialog } from "./keys";
 import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
@@ -17,6 +17,7 @@ import { isShut, useShut } from "./shut";
 import { type Offer, CommandBar, CommandsDialog, FillDialog, HighlightDialog, type Scope } from "./commands";
 import { SCRIPT, USUAL, isAction, LayoutsDialog, MappingDialog, OpenDialog, Scratchpad, type Act } from "./desk";
 import { DataDialog, SyncDialog } from "./data";
+import { BackupDone, RestoreDialog, RestoredDialog } from "./restore";
 import { Welcome } from "./welcome";
 import { FilesPanel } from "./files";
 import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
@@ -47,7 +48,7 @@ interface Pane { id: string; title: string; detail: string; state: State; term: 
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 interface Confirm { title: string; body: ReactNode; submit: string; danger?: boolean; run: () => Promise<void> | void; cancel?: () => void }
 type Dock = "" | "files" | "scratchpad" | "scripts" | "configs" | "network";
-type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
+type Dialog = { k: "session"; v: Session; page?: number; from?: string } | { k: "folder"; v: Folder } | { k: "import"; v: Preview } | { k: "template"; v: Session } | { k: "several"; v: Item[]; done: () => void } | { k: "fill"; v: Command; scope: Scope } | { k: "credentials" | "keys" | "startup" | "hostkeys" | "proxies" | "inventory" | "schedules" | "settings" | "quick" | "commands" | "highlight" | "layouts" | "open-list" | "key-map" | "palette" | "tftp" | "update" | "templates" | "import-from" | "report" | "data" | "sync" | "welcome" | "restore" } | { k: "restored"; v: Restored } | { k: "backup-done"; path: string } | { k: "place"; what: Layout; focus: string; name: string } | { k: "modem"; pane: Pane } | { k: "lock"; v: LockState } | { k: "schemes"; v: OwnScheme[] } | null;
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const newSession = (folderId: string): Session => ({ id: "", folderId, name: "", host: "", protocol: "ssh", favorite: false, description: "", tags: [], meta: {}, settings: {} });
@@ -712,6 +713,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   // Dialogs give the focus back themselves, unless its owner is gone.
   useEffect(() => { if (!busy && document.activeElement === document.body) focusTerm(); }, [busy]);
 
+  // What the last start has done with the data is told once.
+  useEffect(() => { api.data().then((d) => { if (d.restored) setDialog((now) => now ?? { k: "restored", v: d.restored! }); }, () => {}); }, []);
+
   const exportFolder = (id: string) => api.export(id).then((p) => p && say(`${t("Sessions exported")}: ${p}`), fail);
 
   const moving = useRef({ on: new Set<string>(), n: 0 });
@@ -812,7 +816,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
       case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
-      case "highlight": case "layouts": case "open-list": case "palette": case "tftp": case "update": case "templates": case "report": case "data": case "sync": case "welcome": return setDialog({ k: a });
+      case "highlight": case "layouts": case "open-list": case "palette": case "tftp": case "update": case "templates": case "report": case "data": case "sync": case "welcome": case "restore": return setDialog({ k: a });
       case "log": case "log-pause": {
         if (!pane) return;
         if (pane.state !== "connected") return say(t("No connected terminals"), true);
@@ -833,7 +837,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "break": return pane?.term.sendBreak();
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
       case "local": return openLocal();
-      case "backup": return void api.backup().then(async (p) => { if (p && (await api.data()).encrypted) say(t("The backup is encrypted. Keep the file {file} with it, and remember the password: both are needed to use it.", { file: p.split(/[\\/]/).pop()!.replace(/\.[^.]*$/, "") + ".key" })); if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
+      case "backup": return void api.backup().then(async (p) => { if (p && (await api.data()).encrypted) setDialog({ k: "backup-done", path: p }); if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
       case "import": return setDialog({ k: "import-from" });
       case "import-openssh": case "import-putty": return void api.readImport(a === "import-openssh" ? "openssh" : "putty").then((v) => v && setDialog({ k: "import", v }), fail);
       case "export": return void exportFolder("");
@@ -1095,7 +1099,10 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       {dialog?.k === "keys" && <KeysDialog server={pane?.files ? { term: pane.files, title: pane.title, sessionId: "sessionId" in (pane.term.spec) ? pane.term.spec.sessionId : "" } : null} onClose={() => setDialog(null)} />}
       {dialog?.k === "credentials" && <CredentialsDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "hostkeys" && <HostKeysDialog onClose={() => setDialog(null)} />}
-      {dialog?.k === "data" && <DataDialog onClose={() => setDialog(null)} />}
+      {dialog?.k === "restore" && <RestoreDialog onClose={() => setDialog(null)} />}
+      {dialog?.k === "restored" && <RestoredDialog v={dialog.v} onClose={() => setDialog(null)} />}
+      {dialog?.k === "backup-done" && <BackupDone path={dialog.path} onClose={() => setDialog(null)} />}
+      {dialog?.k === "data" && <DataDialog open={after} onClose={() => setDialog(null)} />}
       {dialog?.k === "sync" && <SyncDialog onClose={() => setDialog(null)} />}
       {dialog?.k === "welcome" && <Welcome fresh={!!fresh} prefs={prefs} save={(p) => api.changePreferences(p).then(() => setPrefs((old) => ({ ...old, ...p })))} run={after} done={() => setDialog(null)} />}
       {dialog?.k === "startup" && <StartupDialog onClose={() => setDialog(null)} />}

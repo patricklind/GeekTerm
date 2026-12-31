@@ -133,11 +133,14 @@ export interface ScheduleEnd { name: string; changed: number; failed: number; sa
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
 export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
-/** What is needed before the data can be opened: "", "place", "drive" or "key". */
-export interface SetupState { need: string; dir: string; standard: string; language: string }
+/** What is needed before the data can be opened: "", "place", "drive", "key", or "repair" when it is there but does not open. */
+export interface SetupState { need: string; dir: string; standard: string; language: string; fixed: boolean; problem: string }
 export interface SetupResult { need: string; action: string }
 export interface PlaceChoice { dir: string; data: boolean; error: string }
-export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string }
+export interface DataState { dir: string; standard: string; fixed: boolean; cloud: string; encrypted: boolean; next: string; old: string; failed: string; ready: number; kept: { name: string; dir: string; at: number }[]; restored: Restored | null }
+/** A backup that was chosen. password: it must be typed. */
+export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
+export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string }
 export interface Place { kind: string; name: string; path: string }
 export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 
@@ -168,7 +171,15 @@ export const api = {
   setupUse: (dir: string) => su<SetupResult>("Use", dir),
   setupAgain: () => su<SetupResult>("Again"),
   setupUnlock: (password: string) => su<SetupResult>("Unlock", password),
+  setupPickBackup: () => su<BackupInfo | null>("PickBackup"),
+  setupRestore: (password: string) => su<SetupResult>("Restore", password),
+  setupEmpty: () => su<SetupResult>("Empty"),
   data: () => da<DataState>("State"),
+  pickBackup: () => da<BackupInfo | null>("PickBackup"),
+  restore: (lock: string, password: string) => da<void>("Restore", lock, password),
+  cancelRestore: () => da<void>("CancelRestore"),
+  restoreSeen: () => da<void>("RestoreSeen"),
+  deleteKept: (name: string) => da<void>("DeleteKept", name),
   dataPick: () => da<PlaceChoice | null>("Pick"),
   moveData: (dir: string) => da<void>("Move", dir),
   deleteOldData: () => da<void>("DeleteOld"),
