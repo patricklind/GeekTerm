@@ -1,7 +1,7 @@
 // Typed access to the Go services. Calls travel over the web view's own
 // scheme handler; no port is opened.
 import { Call } from "@wailsio/runtime";
-import { terr } from "./i18n";
+import { terr, type Lang } from "./i18n";
 
 export interface Settings {
   username?: string;
@@ -72,7 +72,7 @@ export interface Profile {
 }
 export interface OPEntry { id: string; label: string; info: string }
 export interface OPField { label: string; purpose: string; type: string; ref: string }
-export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
+export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | Lang; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
   confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings; /** Functions that are turned off; see features.ts. */ off: string[] }
@@ -132,7 +132,7 @@ export interface ScheduleState extends Schedule { names: Record<string, string>;
 export interface ScheduleEnd { name: string; changed: number; failed: number; same: number; error: string }
 /** direct: a report can be sent without the browser and an account. */
 export interface ReportState { direct: boolean; version: string; system: string }
-export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: "da" | "en"; shells: { id: string; name: string }[]; noUpdate: string }
+export interface Info { version: string; os: string; arch: string; dataDir: string; logDir: string; language: Lang; shells: { id: string; name: string }[]; noUpdate: string }
 /** What is needed before the data can be opened: "", "place", "drive", "key", or "repair" when it is there but does not open. */
 export interface SetupState { need: string; dir: string; standard: string; language: string; fixed: boolean; problem: string }
 export interface SetupResult { need: string; action: string }

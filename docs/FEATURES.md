@@ -106,7 +106,7 @@ Status: 61 done, 35 partly, 20 not started, of 116.
 |  | Scratchpad | Done | One text for the whole application, stored unprotected | 2 |
 |  | Dark and light mode follow the system | Done |  | 1 |
 |  | Customise toolbar and menus, window transparency | No |  | 7 |
-|  | Danish and English interface | Done | Follows the language of the system, or a choice | 1 |
+|  | Interface in 14 languages | Partly | Danish, English, Swedish, Norwegian (Bokmål), Finnish, Icelandic, Faroese, German, French, Spanish, Italian, Dutch, Polish and Portuguese (Brazil). Follows the language of the system, or a choice. All but Danish and English are translated by a machine and not read by native speakers | 1 |
 |  | Turn functions off and on | Done | Settings > Functions, 11 functions, per computer. The core refuses to start what is off. Tried on macOS | 1 |
 | Automation | Scripts without code | Done | Steps to fill in, kept as Starlark. Tested with a simulated switch, not with equipment. See [SCRIPTING.md](SCRIPTING.md) | 5 |
 |  | Python scripting | Partly | Starlark, a dialect of Python without modules: send, wait, run with paging, passwords from the profile, files, several terminals at once. Each script runs in a process of its own and is stopped when it uses more than 512 MB of memory. Tested against a simulated switch, a local shell and OpenSSH in Docker, not against network devices. See [SCRIPTING.md](SCRIPTING.md) | 5 |

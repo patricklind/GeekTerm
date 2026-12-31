@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -505,7 +506,7 @@ type Info struct {
 	Arch    string `json:"arch"`
 	DataDir string `json:"dataDir"`
 	LogDir  string `json:"logDir"` // when none is chosen
-	// Language is what the interface uses when it follows the system: da or en.
+	// Language is what the interface uses when it follows the system: one of Languages.
 	Language string `json:"language"`
 	// Shells are those that a local terminal can run.
 	Shells []connection.Shell `json:"shells"`
@@ -539,7 +540,7 @@ func (s *SystemService) ShowFolder(what string) error {
 
 type Preferences struct {
 	Theme      string `json:"theme"`    // system, dark, light
-	Language   string `json:"language"` // system, da, en
+	Language   string `json:"language"` // system, or one of Languages
 	FontFamily string `json:"fontFamily"`
 	FontSize   int    `json:"fontSize"`
 	Scrollback int    `json:"scrollback"`
@@ -625,7 +626,7 @@ func (p Preferences) validate() error {
 	switch {
 	case p.Theme != "system" && p.Theme != "dark" && p.Theme != "light":
 		return errors.New("unknown theme")
-	case p.Language != "system" && p.Language != "da" && p.Language != "en":
+	case p.Language != "system" && !slices.Contains(Languages, p.Language):
 		return errors.New("unknown language")
 	case !fontName.MatchString(p.FontFamily):
 		return errors.New("invalid font name")

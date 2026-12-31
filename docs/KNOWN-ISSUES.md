@@ -120,3 +120,11 @@
 - Ping with packets under about 16 bytes can show “No answer” while it runs.
 - The login window cannot save a password in the keychain. Use **Save a password…** in the session.
 - The Danish menus and the save window were checked in a packaged program on an Apple Silicon Mac. The interface in a small window was checked in a browser with the real core.
+
+## Languages
+
+- Only Danish and English were written with a person reading along. The other twelve languages were translated by a machine in December 2026, and no native speaker has read them. Expect odd words. A better word is welcome as a bug report or a pull request.
+- Icelandic and Faroese are the least certain, Faroese most of all.
+- There is no Greenlandic and no Sami, as a machine cannot write them well enough. A computer in one of them gets the next language in its list that GeekTerm has. Norwegian Nynorsk gets Bokmål, and Portuguese is that of Brazil.
+- The catalogue of faults and the explanations of log messages are in English in all languages, as are messages from servers and from the system.
+- The Windows installer has no Icelandic and no Faroese, and is then in English. The file windows of macOS have neither.

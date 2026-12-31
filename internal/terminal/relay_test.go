@@ -281,3 +281,35 @@ func TestAQuestionThatIsWithdrawnDoesNotMove(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAnswerReadDuringAMoveIsNotTakenAfterIt(t *testing.T) {
+	old, next := newStream(), newStream()
+	r := &relay{e: &Engine{}, at: old, freed: make(chan struct{})}
+	r.ctx, r.cancel = context.WithCancel(context.Background())
+	defer r.cancel()
+	r.ask(7, []byte{frameControl})
+	r.leave()
+	old.in <- append([]byte{frameControl}, `{"type":"reply","id":7}`...)
+	if _, err := r.Receive(); err != nil {
+		t.Fatal(err)
+	}
+	// The move is over before the terminal has looked at what it read.
+	r.mu.Lock()
+	ticket := r.ticket
+	r.packed = true
+	close(r.ready)
+	r.mu.Unlock()
+	if r.join(ticket, next) == nil {
+		t.Fatal("it did not move")
+	}
+	if r.answered(7) || len(r.asks) != 1 {
+		t.Fatal("the window it left answered the question")
+	}
+	next.in <- append([]byte{frameControl}, `{"type":"reply","id":7}`...)
+	if _, err := r.Receive(); err != nil {
+		t.Fatal(err)
+	}
+	if !r.answered(7) || len(r.asks) != 0 {
+		t.Fatal("the new window could not answer it")
+	}
+}

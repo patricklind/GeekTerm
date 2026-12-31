@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -384,10 +385,14 @@ func (d *desktop) shutdown() {
 }
 
 func (d *desktop) tr(da, en string) string {
-	if d.lang.Load() == "en" {
+	l, _ := d.lang.Load().(string)
+	switch l {
+	case "en":
 		return en
+	case "da", "":
+		return da
 	}
-	return da
+	return cmp.Or(words(l)[en], en)
 }
 
 // updateMenu builds the menu in the chosen language and with the functions that

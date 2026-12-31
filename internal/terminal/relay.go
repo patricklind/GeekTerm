@@ -52,6 +52,7 @@ type relay struct {
 	held   [][]byte // came while it was moving
 	timer  *time.Timer
 	asks   []asked // questions nobody has answered yet
+	late   bool    // the frame read last came while it was moving
 }
 
 // A question belongs to the terminal and not to a window. The one that shows
@@ -199,16 +200,18 @@ func (r *relay) settle(id int) {
 	r.asks = slices.DeleteFunc(r.asks, func(a asked) bool { return a.id == id })
 }
 
-// answered settles a question, unless the terminal is on its way: then the
-// window that gets it asks, and an answer from the one it leaves is too much.
+// answered settles a question, unless its answer came while the terminal was on
+// its way: then the window that gets it asks, and an answer from the one it
+// leaves is too much. The move may be over by now, so what counts is when the
+// answer was read.
 func (r *relay) answered(id int) bool {
 	r.mu.Lock()
-	moving := r.ticket != ""
+	late := r.late
 	r.mu.Unlock()
-	if !moving {
+	if !late {
 		r.settle(id)
 	}
-	return !moving
+	return !late
 }
 
 func (r *relay) Receive() ([]byte, error) {
@@ -224,6 +227,7 @@ func (r *relay) Receive() ([]byte, error) {
 		b, err := at.Receive()
 		r.mu.Lock()
 		moved := r.at != at
+		r.late = r.ticket != ""
 		r.mu.Unlock()
 		if moved {
 			continue // nothing more is taken from the window it has left

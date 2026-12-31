@@ -1,5 +1,25 @@
 import { expect, test } from "vitest";
-import { setLanguage, t, terr } from "./i18n";
+import { danish, LANGUAGES, language, loadLanguage, locale, setLanguage, setSystemLanguage, t, terr } from "./i18n";
+
+test("a language is shown when its texts have been read, and not before", async () => {
+  globalThis.document ??= { documentElement: {} } as Document;
+  setLanguage("en");
+  expect(setLanguage("de")).toBe(false);
+  expect([language(), t("Cancel")]).toEqual(["en", "Cancel"]);
+  await loadLanguage("de");
+  expect(setLanguage("de")).toBe(true);
+  expect([language(), document.documentElement.lang, t("Cancel")]).toEqual(["de", "de", "Abbrechen"]);
+  expect(t("Not a text of the program")).toBe("Not a text of the program");
+  setSystemLanguage("sv");
+  expect(setLanguage("system")).toBe(false);
+  await loadLanguage("system");
+  expect(setLanguage("system") && t("Cancel")).toBe("Avbryt");
+  await loadLanguage("xx");
+  expect(setLanguage("xx")).toBe(false);
+  for (const [l] of LANGUAGES) await loadLanguage(l);
+  setSystemLanguage("en");
+  setLanguage("en");
+});
 
 test("errors from the core are translated with their values", () => {
   globalThis.document ??= { documentElement: {} } as Document;
@@ -87,5 +107,57 @@ test("what goes wrong most often is told in plain words", () => {
   }
   expect(terr(texts[15])).toBe("Proxyen p.lan:1080 afviste forbindelsen. Tjek porten, og at tjenesten er slået til.");
   expect(terr("the proxy is used by 3 sessions or folders")).not.toContain("is used"); // no wide pattern takes it
+  // The words that are left out are also words in one of these languages.
+  for (const [l] of LANGUAGES) if (l !== "en") {
+    setLanguage(l);
+    for (const x of texts) {
+      expect(terr(x), `${l}: ${x}`).not.toBe(x);
+      expect(terr(x), `${l}: ${x}`).not.toMatch(/\b(the|and|your|with|this|check)\b|ssh: |dial tcp|x509|\bEOF\b/);
+    }
+  }
+  setLanguage("en");
+});
+
+const FILES = import.meta.glob<Record<string, string>>("./lang/*.json", { import: "default", eager: true });
+const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(" ");
+
+test("every language has every text, and nothing that is not used", () => {
+  const da = Object.keys(danish);
+  expect(Object.keys(FILES).map((f) => f.slice(7, -5)).sort()).toEqual(LANGUAGES.map(([l]) => l).filter((l) => l !== "da" && l !== "en").sort());
+  for (const [file, texts] of Object.entries(FILES)) {
+    expect(da.filter((k) => !texts[k]?.trim()), `${file} lacks`).toEqual([]);
+    expect(Object.keys(texts).filter((k) => !(k in danish)), `${file} has too much`).toEqual([]);
+  }
+});
+
+test("names and numbers have their place in every language", () => {
+  for (const [file, texts] of [...Object.entries(FILES), ["Danish", danish] as const]) {
+    const bad = Object.entries(texts).filter(([k, v]) => holes(k) !== holes(v) || k.endsWith("…") !== v.endsWith("…") || /^\s/.test(k) !== /^\s/.test(v) || /\s$/.test(k) !== /\s$/.test(v));
+    expect(bad, file).toEqual([]);
+  }
+});
+
+test("the core and the interface have the same languages", () => {
+  const [go] = Object.values(import.meta.glob("../../internal/app/language.go", { query: "?raw", import: "default", eager: true }) as Record<string, string>);
+  const core = [.../var Languages = \[\]string\{([^}]*)\}/.exec(go)![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  expect(core.sort()).toEqual(LANGUAGES.map(([l]) => l).sort());
+});
+
+test("the menus use the same words as the interface", () => {
+  const menus = import.meta.glob<Record<string, string>>("../../cmd/desktop/lang/*.json", { import: "default", eager: true });
+  expect(Object.keys(menus)).toHaveLength(Object.keys(FILES).length);
+  for (const [file, texts] of Object.entries(menus)) {
+    const page = FILES[`./lang/${file.split("/").at(-1)}`];
+    expect(Object.entries(texts).filter(([k, v]) => page[k] && page[k] !== v && k !== "Quit GeekTerm"), file).toEqual([]);
+  }
+});
+
+test("dates are written as the language does", () => {
+  for (const [l] of LANGUAGES) {
+    setLanguage(l);
+    expect(new Date(2026, 11, 31).toLocaleDateString(locale(), { dateStyle: "medium" }), l).toContain("2026");
+  }
+  setLanguage("de");
+  expect(new Date(2026, 11, 31).toLocaleDateString(locale(), { dateStyle: "medium" })).toBe("31.12.2026");
   setLanguage("en");
 });

@@ -80,14 +80,15 @@ func (d *desktop) firstMenu() *application.Menu {
 // systemLabels puts the system's own items on a Mac in the chosen language. They
 // come in English, with the name of the program where it belongs.
 func (d *desktop) systemLabels(m *application.Menu) {
-	if d.tr("da", "en") != "da" {
+	if d.lang.Load() == "en" {
 		return
 	}
 	for role, label := range map[application.Role]string{
-		application.About: "Om GeekTerm", application.ServicesMenu: "Tjenester", application.Hide: "Skjul GeekTerm",
-		application.HideOthers: "Skjul andre", application.UnHide: "Vis alle", application.Quit: "Slut GeekTerm",
-		application.WindowMenu: "Vindue", application.Minimise: "Minimer", application.Zoom: "Zoom",
-		application.Front: "Anbring alle forrest",
+		application.About: d.tr("Om GeekTerm", "About GeekTerm"), application.ServicesMenu: d.tr("Tjenester", "Services"),
+		application.Hide: d.tr("Skjul GeekTerm", "Hide GeekTerm"), application.HideOthers: d.tr("Skjul andre", "Hide Others"),
+		application.UnHide: d.tr("Vis alle", "Show All"), application.Quit: d.tr("Slut GeekTerm", "Quit GeekTerm"),
+		application.WindowMenu: d.tr("Vindue", "Window"), application.Minimise: d.tr("Minimer", "Minimize"),
+		application.Zoom: d.tr("Zoom", "Zoom"), application.Front: d.tr("Anbring alle forrest", "Bring All to Front"),
 	} {
 		if it := m.FindByRole(role); it != nil {
 			it.SetLabel(label)

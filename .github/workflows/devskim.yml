@@ -23,7 +23,8 @@ jobs:
       - uses: microsoft/DevSkim-Action@4b5047945a44163b94642a1cecc0d93a3f428cc6 # v1.0.16
         with:
           # Libraries are watched by npm audit, Dependabot and the dependency review.
-          ignore-globs: "**/.git/**,**/bin/**,**/node_modules/**"
+          # frontend/src/lang holds only translated texts: "CTS" is a cable signal there, not a cipher.
+          ignore-globs: "**/.git/**,**/bin/**,**/node_modules/**,**/frontend/src/lang/**"
           # "localhost" is no leftover here: people connect to it, and tests do.
           exclude-rules: DS162092
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
