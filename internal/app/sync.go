@@ -652,6 +652,9 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	if !filepath.IsAbs(dir) {
 		return errors.New("choose a folder")
 	}
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
+	}
 	s.c.Sync.one.Lock()
 	defer s.c.Sync.one.Unlock()
 	if s.c.Sync.conf.ID != "" {
@@ -765,6 +768,9 @@ func (s *SyncService) Password(ctx context.Context, password string) error {
 func (s *SyncService) Stop(ctx context.Context, all bool) error {
 	if s.c.Locked() {
 		return errors.New("GeekTerm is locked")
+	}
+	if waiting(s.c.Dir) != nil {
+		return errWaiting
 	}
 	s.c.Sync.one.Lock()
 	defer s.c.Sync.one.Unlock()

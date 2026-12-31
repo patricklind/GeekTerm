@@ -33,6 +33,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 An Intel Mac
 - [ ] 👤 The new Windows parts by hand: private permissions of a new key file, a proxy command that is stopped with its programs, and the SSH configuration of the system. So far only tested on GitHub's computers
 - [ ] 👤 Screen readers: VoiceOver and Narrator
+- [ ] 👤 Put back a backup in the packaged program, on macOS and Windows
+- [ ] 👤 Open an exported table in Excel and Numbers, change it, and import it again
 - [ ] 💻 In the real window: find on Windows (tried on macOS in a local terminal), copy, column selection, paste question, context menus, files dropped from Finder and Explorer, changed host key
 - [ ] 💻 Run vttest, and correct what it finds
 

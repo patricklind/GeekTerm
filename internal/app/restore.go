@@ -449,6 +449,9 @@ func prepare(ctx context.Context, path string, key []byte, here *syncConfig, p *
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	if err := db.Genuine(ctx); err != nil {
+		return err
+	}
 	if err := quiet(ctx, db, p); err != nil {
 		return err
 	}
@@ -489,7 +492,8 @@ func prepare(ctx context.Context, path string, key []byte, here *syncConfig, p *
 
 // quiet turns off what would open or run without anyone asking for it.
 func quiet(ctx context.Context, db *database.DB, p *plan) error {
-	for _, k := range []string{"startup", "workspace"} {
+	// The last two are files on servers that GeekTerm would delete or go on with.
+	for _, k := range []string{"startup", "workspace", leftoverSetting, resumeSetting} {
 		v, err := db.Setting(ctx, k)
 		if err != nil {
 			return err
@@ -499,7 +503,24 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 			return err
 		}
 	}
-	v, err := db.Setting(ctx, schedulesKey)
+	// The program for local terminals can be any, also one on the network.
+	prefs := map[string]json.RawMessage{}
+	v, err := db.Setting(ctx, "preferences")
+	if err != nil {
+		return err
+	}
+	if v != "" && json.Unmarshal([]byte(v), &prefs) == nil {
+		for k, x := range prefs { // a name is found in any case
+			if strings.EqualFold(k, "shell") {
+				p.Quiet = p.Quiet || string(x) != `""`
+				delete(prefs, k)
+			}
+		}
+		if err := db.SetSetting(ctx, "preferences", string(pack(prefs))); err != nil {
+			return err
+		}
+	}
+	v, err = db.Setting(ctx, schedulesKey)
 	if err != nil {
 		return err
 	}
@@ -758,7 +779,10 @@ func (s *SetupService) replace(ctx context.Context, ready func(dir string) error
 		back = func() error { return was.save(s.place.Dir) }
 	}
 	if err := swap(dir); err != nil {
-		return SetupResult{}, errors.Join(err, back())
+		if exists(filepath.Join(dir, readyDir, dbName)) { // or the data is here now
+			err = errors.Join(err, back())
+		}
+		return SetupResult{}, err
 	}
 	if r := readRestored(dir); r != nil && r.Failed != "" {
 		return SetupResult{}, errors.Join(errors.New(r.Failed), back())

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### New features
+- **File > Put Back a Backup** puts a backup in the place of the data, also in the first window and when the data cannot be opened. What you had is kept. Nothing in a backup starts by itself: schedules are turned off, no sessions open at the start, and GeekTerm says if sessions in it start a program on this computer.
+- Sessions can be exported as a table for a spreadsheet, and imported again. Cells that a spreadsheet would run as a formula are made text, and own fields that sound like a password are left out.
+- Files: **Send only the new ones** when some of the files are on the server already, a name filter, a choice of order, tick boxes for permissions, and **Show in folder** when a transfer is done.
+- Sessions: **Save a password…** without making a credential profile first, **Move to folder…**, and port forwards as fields instead of a syntax.
+- **I use a screen reader** in the first steps and in the command palette.
+
+### Improvements
+- When a connection or a login fails, GeekTerm says in plain words what is wrong and what to do, also for keys, jump hosts, proxies, certificates, serial ports and files.
+- A closed terminal can be given another name or address before it connects again, and a saved password that is missing in the keychain is asked for instead of ending the login.
+- What a server writes in a login question is marked as coming from the server.
+- Network tools take addresses, ports and lists as people write them, and give the result in words. **Owner** also takes a name.
+- The command palette and the settings are found by everyday words, such as “backup” or “password”.
+- Highlighting: a rule can be plain text, the rules that come with GeekTerm say what they find, and **Keep always** saves a text that was highlighted for the moment.
+- The command line keeps the text until it is sent, and Escape goes back to the terminal.
+- A proxy is written as a kind, an address and a port. The export and the import say what comes along.
+- The interface can be used in a small window and at 200% size, all buttons can be reached with Tab on macOS, and lists keep their place after Edit and Delete.
+- The menus and the file windows of macOS follow the language of GeekTerm.
+- **Forget Typed Passwords** is the new name of Lock and Forget Passwords. A bug report can be copied and sent without an account on GitHub.
+- **Duplicate** opens a copy that is not saved until you choose Save.
+
 ### Fixes
 - Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.
 - Files: an upload goes to the folder that was shown when Upload was chosen, and one that waits for a silent server can be cancelled.

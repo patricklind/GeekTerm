@@ -68,7 +68,7 @@ Status: 61 done, 35 partly, 20 not started, of 116.
 |  | Line and character send delay, wait for prompt | Done | For pastes; the command line has its own pace | 2 |
 |  | Anti-idle text | Done | Not while a line is half written or a password is asked for | 2 |
 |  | Open links | Done | Always shows the real address first. Opens with a click, or with Cmd or Ctrl and a click; also a choice for a folder or a session | 1 |
-|  | Keyword highlighting: words, regular expressions, colours | Done | One list for the whole application; no per-session lists | 2 |
+|  | Keyword highlighting: words, regular expressions, colours | Done | Plain text or a pattern; a text marked for the moment can be kept. One list for the whole application; no per-session lists | 2 |
 |  | Ad hoc highlighting of a selected text | Done | From the right-click menu, in all terminals of the window until it closes | 2 |
 | Keyboard | Key mapping per session: text, script, menu, program | Partly | Text, script and menu, for the application, a folder or a session. A key cannot start another program | 2 |
 |  | Graphical keymap editor | Partly | A list where the keys are pressed; no picture of a keyboard | 2 |

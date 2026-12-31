@@ -10,7 +10,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -274,6 +277,52 @@ func Look(ctx context.Context, path string, key []byte) error {
 		err = fmt.Errorf("%w (schema %d, supported %d)", ErrNewerSchema, v, len(names))
 	}
 	return err
+}
+
+// Genuine refuses a database whose tables are not made as GeekTerm makes them. A
+// default value or a foreign key can change the data later, behind the back of
+// what was looked at. It must have been brought to this version.
+func (db *DB) Genuine(ctx context.Context) error {
+	dir, err := os.MkdirTemp("", "geekterm-schema-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	fresh, err := OpenWith(ctx, filepath.Join(dir, "x.db"), nil)
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	want, err := fresh.schema(ctx)
+	if err != nil {
+		return err
+	}
+	have, err := db.schema(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(want, have) {
+		return ErrNotOurs
+	}
+	return nil
+}
+
+func (db *DB) schema(ctx context.Context) (l []string, err error) {
+	rows, err := db.QueryContext(ctx, "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_schema")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, name, table, text string
+		if err := rows.Scan(&kind, &name, &table, &text); err != nil {
+			return nil, err
+		}
+		// The ends of lines are those of the computer that GeekTerm was built on.
+		l = append(l, strings.Join([]string{kind, name, table, strings.Join(strings.Fields(text), " ")}, "\x00"))
+	}
+	slices.Sort(l)
+	return l, rows.Err()
 }
 
 func flush(path string) error {
