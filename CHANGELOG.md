@@ -8,6 +8,9 @@
 ### Improvements
 - A table for a spreadsheet has semicolons between the columns when the computer uses one of the new languages, as spreadsheets expect there.
 
+### Fixes
+- When a terminal moves to another window while a login question is open, a late answer from the window it left is no longer taken for the answer.
+
 ## 0.14.0
 
 ### New features
