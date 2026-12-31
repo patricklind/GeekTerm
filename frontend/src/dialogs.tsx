@@ -7,6 +7,7 @@ import { AddressInput, isSaved, LoginRow, proxyName, proxyRef } from "./proxies"
 import { credentialUsernameHint, folderPaths, holdsPassword, parseQuick, showHidden, splitAddress, type Quick, keyText } from "./logic";
 import type { Question } from "./term";
 import { Icon, Modal, Row, Several, Pages } from "./ui";
+import { terminalPreferenceKeys } from "./sessionSettings";
 
 // ---- inheritable settings ----
 type Setter = (p: Partial<Settings>) => void;
@@ -93,7 +94,7 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew }:
   </>;
 }
 
-function Tri({ label, hint, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
+function Tri({ label, hint, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager" | "screenReader" | "cursorBlink" | "boldBright" | "activity" | "typeScrolls" | "keepErased" | "middlePaste" | "confirmPaste" | "copySelect" | "forceSelect" | "reconnect" | "optionMeta"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k];
   return <Row k={k} label={label} hint={hint}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
     <option value="">{inheritedText(inh, k, inh?.[k] ? t("On") : t("Off"))}</option><option value="true">{t("On")}</option><option value="false">{t("Off")}</option></select></Row>;
@@ -107,6 +108,39 @@ function AdvancedSettings({ s, set, inh, port, ssh = true, agent = ssh }: { ssh?
     <Row k="termType" label={t("Terminal type")}><input list="termtypes" value={s.termType ?? ""} placeholder={inheritedText(inh, "termType")} onChange={(e) => set({ termType: e.target.value || undefined })} spellCheck={false} />
       <datalist id="termtypes">{["xterm-256color", "xterm", "vt100", "vt220", "linux"].map((x) => <option key={x} value={x} />)}</datalist></Row>
     {agent && <Tri label={t("Forward SSH agent")} k="agentForwarding" s={s} set={set} inh={inh} />}
+  </>;
+}
+
+/** What Settings says about terminals, for one folder or session. */
+function TerminalSettings({ s, set, inh }: { s: Settings; set: Setter; inh: Effective | null }) {
+  const mac = navigator.platform.startsWith("Mac"), of = { s, set, inh };
+  const number = (k: "fontSize" | "scrollback" | "letterSpacing" | "lineHeight" | "scrollSpeed" | "fastScroll" | "retries", label: string, min: number, max: number, hint?: string, step = 1) =>
+    <Row k={k} label={label} hint={hint}><input type="number" min={min} max={max} step={step} value={s[k] ?? ""} placeholder={inheritedText(inh, k)} onChange={(e) => set({ [k]: num(e.target.value) })} /></Row>;
+  const pick = (k: "cursorStyle" | "bell" | "rightClick" | "contrast" | "linkClick", label: string, all: [string | number | boolean, string][], hint?: string) => {
+    const own = s[k], shown = (v: unknown) => all.find(([x]) => x === v)?.[1] ?? String(v ?? "");
+    return <Row k={k} label={label} hint={hint}><select value={own === undefined ? "$inherit" : String(own)} onChange={(e) => set({ [k]: all.find(([x]) => String(x) === e.target.value)?.[0] ?? (e.target.value === "$inherit" ? undefined : own) })}>
+      <option value="$inherit">{inheritedText(inh, k, shown(inh?.[k]))}</option>{own !== undefined && !all.some(([x]) => x === own) && <option value={String(own)}>{String(own)}</option>}{all.map(([x, name]) => <option key={String(x)} value={String(x)}>{name}</option>)}</select></Row>;
+  };
+  return <>
+    <Row k="fontFamily" label={t("Terminal font")} hint={s.fontFamily ? t("Must be installed on this computer.") : undefined}><input value={s.fontFamily ?? ""} placeholder={inheritedText(inh, "fontFamily", inh?.fontFamily || t("Standard"))} maxLength={64} onChange={(e) => set({ fontFamily: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+    {number("fontSize", t("Font size"), 6, 72)}{number("lineHeight", t("Line height"), 1, 2, undefined, 0.05)}{number("letterSpacing", t("Space between letters"), 0, 10)}
+    {pick("cursorStyle", t("Cursor"), [["block", t("Block")], ["bar", t("Bar")], ["underline", t("Underline")]])}<Tri k="cursorBlink" label={t("Blinking cursor")} {...of} />
+    <Tri k="boldBright" label={t("Bold text in bright colours")} {...of} />
+    {pick("contrast", t("Contrast"), [[1, t("As the program chose")], [3, t("Normal")], [4.5, t("High")], [7, t("Highest")]], t("Makes text that is hard to read darker or lighter."))}
+    <Tri k="screenReader" label={t("Support screen readers")} {...of} />
+    <hr />
+    {number("scrollback", t("Scrollback lines"), 0, 1_000_000, t("For each terminal. A high number uses much memory with many terminals."))}
+    <Tri k="typeScrolls" label={t("Go to the bottom when typing")} {...of} /><Tri k="keepErased" label={t("Keep the text when a program clears the screen")} hint={t("It is moved up into the scrollback.")} {...of} />
+    {number("scrollSpeed", t("Scroll speed"), 1, 10)}{number("fastScroll", t("Scroll speed with {key} held down", { key: mac ? "Option" : "Alt" }), 1, 50)}
+    <hr />
+    <Tri k="copySelect" label={t("Copy when text is selected")} {...of} /><Tri k="confirmPaste" label={t("Ask before pasting several lines")} {...of} />
+    {pick("rightClick", t("Right mouse button"), [["menu", t("Shows a menu")], ["paste", t("Pastes")]])}<Tri k="middlePaste" label={t("Paste with the middle mouse button")} {...of} />
+    <Row k="separators" label={t("Characters that end a word")} hint={t("For a double click.")}><input className="mono" maxLength={64} value={s.separators ?? ""} placeholder={inheritedText(inh, "separators")} onChange={(e) => set({ separators: e.target.value || undefined })} spellCheck={false} autoCapitalize="off" /></Row>
+    {pick("linkClick", t("Open links with"), [[false, mac ? t("Cmd and a click") : t("Ctrl and a click")], [true, t("A click")]], t("The address is always shown first."))}
+    {mac && <><Tri k="forceSelect" label={t("Select text with Option held down")} hint={t("Also in programs that use the mouse themselves.")} {...of} /><Tri k="optionMeta" label={t("Option key as Meta")} hint={t("Sends Esc before the letter, as Emacs and shells expect. Characters such as @ and { can then not be typed with Option.")} {...of} /></>}
+    <hr />
+    {pick("bell", t("Bell"), [["off", t("Ignore")], ["mark", t("Mark the tab")], ["sound", t("Mark the tab and play a sound")]])}<Tri k="activity" label={t("Mark tabs with new output")} {...of} />
+    <Tri k="reconnect" label={t("Reconnect by itself")} hint={t("Never after a refused login.")} {...of} />{number("retries", t("Number of attempts"), 1, 1000)}
   </>;
 }
 
@@ -297,13 +331,15 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     const y = apart(x), settings = { ...y.settings };
     if (!ssh && settings.key === "?") delete settings.key; // the row is not shown
     if (net) checkChosen(settings);
+    // The key assistant may have chosen a key after this window was opened.
+    if (x.id && settings.key === initial.settings.key) settings.key = (await api.session(x.id).catch(() => initial)).settings.key;
     const made = await api.saveSession({ ...y, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...settings, forwards: settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
     if (!x.id !== also) connect(made);
   };
   const c = x.settings, has = (...v: unknown[]) => v.some((y) => y !== undefined && y !== "" && y !== false && !(Array.isArray(y) && !y.length));
-  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
+  const tabs: [number, string, boolean?][] = [[0, t("Connection")], [1, t("Details"), has(x.description, tags, c.deviceKind, c.noPager, c.configCommand, c.charset, c.scheme, c.columns, ...Object.values(x.meta))], [6, t("Terminal settings"), terminalPreferenceKeys.some((k) => c[k] !== undefined)], ...(net || serial ? [[4, t("Automatic login"), has(c.loginSteps)] as [number, string, boolean]] : []),
     [3, t("Log and input"), has(c.logEnabled, c.logName, c.logAppend, c.logDaily, c.logLine, c.logHeader, c.logFooter, c.lineDelayMs, c.charDelayMs, c.pastePrompt, c.antiIdleSec, c.antiIdleText)],
     [5, t("Own keys"), has(c.maps)],
     ...(net ? [[2, t("Advanced"), has(c.proxy, c.proxyCommand, c.keepaliveSec, c.connectTimeoutSec, c.termType, c.agentForwarding, c.remoteCommand, c.forwards, c.legacyAlgorithms)] as [number, string, boolean]] : [])];
@@ -330,6 +366,7 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
         <hr /><LookSettings s={x.settings} set={set} inh={inh} />
         {(net || serial) && <><hr /><DeviceSettings s={x.settings} set={set} inh={inh} /></>}
       </div>
+      <div key={`6${template}`} data-page={6} role="tabpanel" aria-label={named(6)} hidden={tab !== 6}><TerminalSettings s={x.settings} set={set} inh={inh} /></div>
       <div key={`4${template}`} data-page={4} role="tabpanel" aria-label={named(4)} hidden={tab !== 4}>{(net || serial) && <LoginSteps s={x.settings} set={set} inh={inh} profiles={profiles} />}</div>
       <div key={`3${template}`} data-page={3} role="tabpanel" aria-label={named(3)} hidden={tab !== 3}><LogSettings s={x.settings} set={set} inh={inh} /><hr /><InputSettings idle={net || serial} s={x.settings} set={set} inh={inh} /></div>
       <div key={`5${template}`} data-page={5} role="tabpanel" aria-label={named(5)} hidden={tab !== 5}><KeySettings s={x.settings} set={set} inh={inh} /></div>
@@ -384,6 +421,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Appearance")} s={initial.settings} keys={["scheme", "columns"]}><LookSettings s={f.settings} set={set} inh={inh} /></Fold>
+      <Fold name={t("Terminal settings")} s={initial.settings} keys={terminalPreferenceKeys}><TerminalSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Equipment")} s={initial.settings} keys={EQUIPMENT}><DeviceSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Pasting and anti-idle")} s={initial.settings} keys={INPUT}><InputSettings s={f.settings} set={set} inh={inh} /></Fold>
       <Fold name={t("Own keys")} s={initial.settings} keys={["maps"]}><KeySettings s={f.settings} set={set} inh={inh} /></Fold>

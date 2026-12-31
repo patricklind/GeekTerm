@@ -117,6 +117,7 @@ Session logs contain whatever the device printed. If a device echoes a password,
 - New keys are saved with access for the owner only. On Windows, Go does not set this: the file gets the permissions of its folder.
 - A PuTTY key file is used only if its checksum is right and its private part belongs to its public part. How much memory and time it may ask for is limited.
 - Putting a key on a server gives whoever has the key access to it. It is done only after a confirmation that names the server, sends only the public part, and is noted in the audit list.
+- After a successful install (including when the public key was already present), GeekTerm stores the selected key reference on the saved SSH session that started the action. Agent keys remain stable agent references; local keys are stored by their actual path. Quick Connect has no saved session to update. The open connection does not change its login key; the choice takes effect on the next connection.
 - Key files in `~/.ssh` are read into memory when they are used for login. Use an agent if keys must stay outside GeekTerm.
 - A server that you accept sees the public keys that are offered to it, as with `ssh`. `IdentitiesOnly yes` in `~/.ssh/config`, or a key chosen for the session, limits it to one.
 - A password is never sent, nor asked for, on a connection where you said no to a passphrase or that the server has closed. When the agent refuses to sign, you are told so and no other keys are tried in its place.

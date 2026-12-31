@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/connection"
 	"github.com/geekterm/geekterm/internal/database"
 	"github.com/google/uuid"
 )
@@ -28,9 +29,10 @@ type entry struct {
 // Store is the only writer of folders and sessions; the search index it keeps
 // in memory is therefore always current (the app is single-instance).
 type Store struct {
-	db    *database.DB
-	mu    sync.RWMutex
-	index map[string]*entry
+	db      *database.DB
+	mu      sync.RWMutex
+	writeMu sync.Mutex // from reading a session until what was changed in it is written
+	index   map[string]*entry
 
 	// Defaults, when set, gives what applies where neither the session nor a
 	// folder says anything.
@@ -286,10 +288,55 @@ func (st *Store) Save(ctx context.Context, list ...*Session) error {
 	return st.insert(ctx, nil, list)
 }
 
+// SetKey changes only the chosen key on one saved SSH session. Updating the
+// JSON value in its own transaction preserves every other session setting.
+func (st *Store) SetKey(ctx context.Context, id, key string) error {
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var protocol, raw string
+	if err := tx.QueryRowContext(ctx, "SELECT protocol,settings FROM sessions WHERE id=?", id).Scan(&protocol, &raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if protocol != ProtocolSSH {
+		return errors.New("the saved session is not an SSH session")
+	}
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return err
+	}
+	if err := connection.CheckKey(key); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(key)
+	if err != nil {
+		return err
+	}
+	settings["key"] = encoded
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET settings=?,updated_at=? WHERE id=?", js(settings), time.Now().Unix(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 const insertFolder = "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)"
 
 // insert writes checked folders and sessions in one transaction.
 func (st *Store) insert(ctx context.Context, folders []Folder, list []*Session) error {
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
+	return st.put(ctx, folders, list)
+}
+
+// put is insert for somebody who has writeMu.
+func (st *Store) put(ctx context.Context, folders []Folder, list []*Session) error {
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -723,6 +770,8 @@ func (st *Store) Edit(ctx context.Context, c Change) error {
 		return m
 	}
 	from := raw(c.Settings)
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
 	var list []*Session
 	for _, id := range c.IDs {
 		s, err := st.Get(ctx, id)
@@ -755,7 +804,7 @@ func (st *Store) Edit(ctx context.Context, c Change) error {
 		}
 		list = append(list, s)
 	}
-	return st.insert(ctx, nil, list)
+	return st.put(ctx, nil, list)
 }
 
 // Below returns the sessions in a folder and the folders in it.
@@ -852,6 +901,9 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 	}
 	layers := []layer{{"session", s.Settings}}
 	for _, f := range chain {
+		if f.Name == "settings" || f.Name == "default" {
+			f.Name += " " // these mean something else as an origin
+		}
 		// A folder's jump host does not apply to the jump host itself, which
 		// uses the one from the folder above.
 		if j := f.Settings.JumpHostID; j != nil && *j == s.ID && s.ID != "" {

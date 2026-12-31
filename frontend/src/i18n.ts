@@ -1,5 +1,15 @@
 // English text is the key. A new language is one more dictionary.
 const da: Record<string, string> = {
+  "Terminal settings": "Terminalindstillinger",
+  "The key was not chosen for this session: {error}": "Nøglen blev ikke valgt for denne session: {error}",
+  "the key may have been added, but this could not be checked; try again": "nøglen kan være lagt på, men det kunne ikke kontrolleres; prøv igen",
+  "the selected session does not match this terminal": "den valgte session passer ikke til denne terminal",
+  "the terminal session changed before its key choice could be saved": "terminalen skiftede session, før nøglevalget kunne gemmes",
+  "the session now points to another server or user": "sessionen peger nu på en anden server eller bruger",
+  "the saved session is not an SSH session": "den gemte session er ikke en SSH-session",
+  "Saved for this session. It will be used next time you connect; other sessions are unchanged.": "Gemt for denne session. Nøglen bruges næste gang, der forbindes; andre sessioner er uændrede.",
+  "This changes the key choice for the saved session {name} only. Other sessions are unchanged. The new key is used next time this session connects.": "Dette ændrer kun nøglevalget for den gemte session {name}. Andre sessioner er uændrede. Den nye nøgle bruges næste gang, sessionen forbinder.",
+  "This terminal has no saved session, so no session settings will be changed.": "Denne terminal har ingen gemt session, så ingen sessionsindstillinger ændres.",
   "From {profile}": "Fra {profile}",
   "The SSH session could not be inspected. Reconnect it and reopen SSH keys.": "SSH-sessionen kunne ikke kontrolleres. Forbind igen, og åbn SSH-nøgler på ny.",
   "the connected server changed; reopen SSH keys to confirm the destination again": "Den forbundne server er ændret. Åbn SSH-nøgler igen for at bekræfte destinationen på ny.",

@@ -50,7 +50,45 @@ func (k keptBy) elsewhere(what, me string) bool {
 
 type sentSession struct {
 	sessions.Session
-	Kept keptBy `json:"kept,omitempty"`
+	Kept                    keptBy `json:"kept,omitempty"`
+	TerminalSettingsVersion int    `json:"terminalSettingsVersion,omitempty"`
+}
+
+type sentFolder struct {
+	sessions.Folder
+	TerminalSettingsVersion int `json:"terminalSettingsVersion,omitempty"`
+}
+
+// Versions before the terminal settings drop them from what they send. A record
+// tells therefore when it comes from one that knows them: if it has some, or had
+// some the last time. The others stay as they were, or an update of GeekTerm
+// would look as if the user had changed every session.
+const terminalSettingsSyncVersion = 1
+
+func terminalVersion(s sessions.Settings, seen json.RawMessage) int {
+	if s.HasTerminalSettings() || knowsTerminal(seen) {
+		return terminalSettingsSyncVersion
+	}
+	return 0
+}
+
+func knowsTerminal(v json.RawMessage) bool {
+	var x struct {
+		TerminalSettingsVersion int `json:"terminalSettingsVersion"`
+	}
+	return json.Unmarshal(v, &x) == nil && x.TerminalSettingsVersion >= terminalSettingsSyncVersion
+}
+
+// lostTerminal tells whether this computer had the record when its version could
+// not use the terminal settings in it.
+func lostTerminal(e cloud.Entry, local json.RawMessage) bool {
+	if e.Gone || e.Seen == nil || !bytes.Equal(e.Seen, local) || knowsTerminal(e.Seen) || !knowsTerminal(e.Value) {
+		return false
+	}
+	var x struct {
+		Settings sessions.Settings `json:"settings"`
+	}
+	return json.Unmarshal(e.Value, &x) == nil && x.Settings.HasTerminalSettings()
 }
 
 type sentProfile struct {
@@ -169,11 +207,14 @@ func localData(ctx context.Context, tx *sql.Tx, known map[string]cloud.Entry, me
 	}
 	for _, f := range folders {
 		key(&f.Settings)
-		out["folder/"+f.ID] = pack(f)
+		k := "folder/" + f.ID
+		out[k] = pack(sentFolder{f, terminalVersion(f.Settings, known[k].Seen)})
 	}
 	for _, s := range list {
 		k := "session/" + s.ID
-		out[k] = pack(sendSession(*s, before(known[k].Value), me, key))
+		x := sendSession(*s, before(known[k].Value), me, key)
+		x.TerminalSettingsVersion = terminalVersion(s.Settings, known[k].Seen)
+		out[k] = pack(x)
 	}
 	profiles, err := credentials.AllIn(ctx, tx)
 	if err != nil {
@@ -263,7 +304,7 @@ func sendSession(s sessions.Session, k keptBy, me string, key func(*sessions.Set
 	s.Meta = maps.Clone(s.Meta)
 	delete(s.Meta, sessions.InventoryField)
 	key(set)
-	return sentSession{s, k}
+	return sentSession{Session: s, Kept: k}
 }
 
 // joined puts together what two computers had before they were kept alike.
@@ -320,17 +361,22 @@ func checkWhole(key string, v json.RawMessage) error {
 
 // written is what came in, and what has to happen after it is saved.
 type written struct {
-	changed []string
-	forget  []string // references in the keychain
-	skipped []error
+	changed   []string
+	forget    []string // references in the keychain
+	skipped   []error
+	preserved []string // records that lacked terminal settings which are here
 }
 
 // writeData carries out what other computers have changed. What cannot be used
 // here is left out and told about.
 func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (w written, err error) {
-	_, list, err := sessions.AllIn(ctx, tx)
+	folders, list, err := sessions.AllIn(ctx, tx)
 	if err != nil {
 		return w, err
+	}
+	places := map[string]sessions.Folder{}
+	for _, f := range folders {
+		places[f.ID] = f
 	}
 	mine := map[string]*sessions.Session{}
 	for _, s := range list {
@@ -360,14 +406,17 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 		kind, id, _ := strings.Cut(r.Key, "/")
 		switch kind {
 		case "folder":
-			f := sessions.Folder{}
+			f := sentFolder{}
 			if r.Gone {
 				tree.GoneFolders = append(tree.GoneFolders, id)
 			} else if err := errors.Join(json.Unmarshal(r.Value, &f), f.Check()); err != nil || f.ID != id {
 				bad(r, err)
 				continue
 			} else {
-				tree.Folders = append(tree.Folders, f)
+				if old, ok := places[id]; ok && f.TerminalSettingsVersion < terminalSettingsSyncVersion && f.Settings.PreserveTerminalSettingsFrom(old.Settings) {
+					w.preserved = append(w.preserved, r.Key)
+				}
+				tree.Folders = append(tree.Folders, f.Folder)
 			}
 			note("sessions")
 		case "session":
@@ -386,6 +435,9 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record) (
 				}
 				delete(s.Meta, sessions.InventoryField)
 				if old := mine[id]; old != nil {
+					if x.TerminalSettingsVersion < terminalSettingsSyncVersion && s.Settings.PreserveTerminalSettingsFrom(old.Settings) {
+						w.preserved = append(w.preserved, r.Key)
+					}
 					if v := old.Meta[sessions.InventoryField]; v != "" {
 						s.Meta[sessions.InventoryField] = v
 					}

@@ -42,7 +42,7 @@ func Install(ctx context.Context, c *ssh.Client, line string, limit time.Duratio
 	}
 	// Some equipment accepts any command and does nothing.
 	if old, err = run(ctx, c, readKeys, "", limit); err != nil {
-		return false, err
+		return false, fmt.Errorf("the key may have been added, but this could not be checked; try again: %w", err)
 	}
 	if !has(old, pub) {
 		return false, errors.New("the server did not keep the key")
