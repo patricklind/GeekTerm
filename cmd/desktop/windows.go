@@ -11,6 +11,18 @@ import (
 // desk is what moving terminals between windows needs to know of them.
 type desk struct{ d *desktop }
 
+// windowOptions is how every window begins.
+func windowOptions(url string) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Title: "GeekTerm", Width: 1280, Height: 800, MinWidth: 720, MinHeight: 440,
+		URL: url, BackgroundColour: application.NewRGB(20, 27, 37),
+		DefaultContextMenuDisabled: true, UseApplicationMenu: true, EnableFileDrop: true,
+		// Without it Tab passes by buttons and tick boxes on a Mac, unless the
+		// system is set to something else, so that nothing could be confirmed.
+		Mac: application.MacWindow{WebviewPreferences: application.MacWebviewPreferences{TabFocusesLinks: application.Enabled}},
+	}
+}
+
 // used notes that a window came to the front.
 func (d *desktop) used(id uint) {
 	d.mu.Lock()
