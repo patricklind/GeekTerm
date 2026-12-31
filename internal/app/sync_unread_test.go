@@ -86,14 +86,16 @@ func TestSyncAsksWhenItsOwnFileDoesNotCome(t *testing.T) {
 	r, b, _, _, dir := restored(t)
 	p := fileOf(dir, r)
 	unread(t, p, "placeholder")
-	r.waitFor(20 * time.Millisecond)
+	r.waitFor(time.Hour)
 	_ = r.syn.Now(ctx)
 	if r.syn.State().Damaged {
 		t.Error("it asks at once")
 	}
-	time.Sleep(30 * time.Millisecond)
+	r.waitFor(0)
 	told := false
+	r.Sync.one.Lock()
 	r.Sync.emit = func() { told = true }
+	r.Sync.one.Unlock()
 	if err := r.syn.Now(ctx); !errors.Is(err, cloud.ErrFetch) || !r.syn.State().Damaged || !told {
 		t.Fatal("it does not ask", err, r.syn.State(), told)
 	}
