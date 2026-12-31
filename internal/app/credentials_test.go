@@ -127,3 +127,46 @@ func TestEveryReferenceOfAProfileIsInUse(t *testing.T) {
 		}
 	}
 }
+
+// The keychain is locked and waits for the user. What was removed before is not
+// asked about again.
+func TestQuittingDoesNotWaitForTheKeychain(t *testing.T) {
+	keyring.MockInit()
+	ctx := t.Context()
+	c, err := NewCore(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewCredentialService(c)
+	removed, _ := s.StoreInKeychain("synthetic-1")
+	if _, err := s.StoreInKeychain("synthetic-2"); err != nil {
+		t.Fatal(err)
+	}
+	s.DiscardFromKeychain(ctx, []string{removed})
+	free, again := make(chan bool), make(chan bool, 1)
+	defer close(free)
+	// It is asked right before the keychain is, and stands in for it.
+	c.Profiles.Elsewhere = func(_ context.Context, ref string) bool {
+		if ref == removed {
+			again <- true
+			return true
+		}
+		<-free
+		return true
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Error("quitting waits for the keychain")
+	}
+	select {
+	case <-again:
+		t.Error("a password that is already removed was looked at again")
+	default:
+	}
+}
