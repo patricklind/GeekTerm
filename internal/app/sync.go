@@ -29,6 +29,8 @@ const (
 	syncLook   = 30 * time.Second // how often the folder is looked at
 	syncWhole  = 10 * time.Minute // how often everything is, also without a reason
 	syncSoon   = 2 * time.Second  // after a change here
+	syncOwn    = "sync-own"       // what this computer had for itself when it began
+	syncMend   = 2 * time.Minute  // how long its file must be damaged before it is made anew
 )
 
 // syncConfig is saved in the database, without the key.
@@ -74,6 +76,7 @@ type syncer struct {
 	folder *cloud.Folder
 	fresh  bool // the first time since the start
 	whole  time.Time
+	mend   time.Duration // shorter in tests
 
 	mu    sync.Mutex
 	state SyncState
@@ -85,7 +88,7 @@ type syncer struct {
 }
 
 func newSyncer(c *Core) *syncer {
-	return &syncer{c: c, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
+	return &syncer{c: c, mend: syncMend, wake: make(chan struct{}, 1), emit: func() { changed("sync") },
 		state: SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}}
 }
 
@@ -235,6 +238,16 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 		return nil, false, err
 	}
 	files, news, bad := s.folder.Read(ctx)
+	// Damaged, and not on its way: this computer has everything that was in it.
+	// Its data is not touched, and the file is kept under another name.
+	since, broken := s.folder.Damaged(s.conf.Device)
+	if broken && since >= s.mend {
+		if err := s.setAside(ctx); err != nil {
+			return nil, false, err
+		}
+		files, news, bad = s.folder.Read(ctx)
+		dirty, broken = true, false
+	}
 	if files == nil && bad != nil {
 		return nil, false, bad
 	}
@@ -278,11 +291,28 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	slices.SortFunc(list, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
 	s.show(func(x *SyncState) { x.Others, x.Missing = list, need })
 	if mine == nil || !sameRecords(mine.Records, all) {
+		if broken { // the others do not have to wait
+			if err := s.setAside(ctx); err != nil {
+				return skipped, true, err
+			}
+		}
 		if err := s.write(ctx, s.folder, all, false); err != nil {
 			return skipped, true, err
 		}
 	}
 	return skipped, true, bad
+}
+
+// setAside keeps the damaged file of this computer under another name.
+func (s *syncer) setAside(ctx context.Context) error {
+	name, err := s.folder.SetAside(s.conf.Device)
+	if err != nil {
+		return err
+	}
+	slog.Warn("synchronisation: the file of this computer was damaged and is made again", "kept", name)
+	_ = s.c.DB.Audit(ctx, "sync.damaged", name)
+	s.show(func(*SyncState) { s.dirty = true }) // until the new one is written
+	return nil
 }
 
 func sameRecords(a, b []cloud.Record) bool {
