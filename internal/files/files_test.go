@@ -20,6 +20,7 @@ import (
 )
 
 type bench struct {
+	key ssh.PublicKey // of the server
 	*Manager
 	far, near string // folders on this computer
 	dir       string // far, as the server writes it
@@ -44,7 +45,7 @@ func start2(t *testing.T, o testssh.Options) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	b.client = c
+	b.client, b.key = c, srv.Key.PublicKey()
 	b.Manager = &Manager{
 		Client: func(id string) (*ssh.Client, error) {
 			if id != "t" {
