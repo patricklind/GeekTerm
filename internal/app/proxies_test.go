@@ -73,7 +73,7 @@ func TestSavedProxies(t *testing.T) {
 			t.Fatal(err)
 		}
 		name := t.Name() + path
-		if _, err := plan.Apply(ctx, c.Sessions, c.Profiles, transfer.Choices{Folder: name[len(name)-60:], Profiles: profiles, Proxies: mine}); err != nil {
+		if _, err := plan.Apply(ctx, c.Sessions, c.Profiles, transfer.Choices{Folder: name[max(0, len(name)-60):], Profiles: profiles, Proxies: mine}); err != nil {
 			t.Fatal(err)
 		}
 		folders, _ := c.Sessions.Folders(ctx)

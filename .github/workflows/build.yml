@@ -31,12 +31,6 @@ jobs:
           v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
           for f in package.json package-lock.json; do test "$v" = "$(jq -r .version "frontend/$f")"; done
           DRY_RUN=1 sh packaging/release/tag.sh
-      - name: The tag matches the version in the program and the changelog
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
-          test "v$v" = "$GITHUB_REF_NAME"
-          grep -q "^## $v" CHANGELOG.md
       - name: Go files are formatted
         run: |
           out=$(gofmt -l cmd internal packaging)
@@ -45,6 +39,15 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
+          pipx run zizmor==1.34.0 --offline --persona regular .github
+      - name: Shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+      # GitHub stops known kinds of secrets when they are pushed. This also looks
+      # for the kinds it does not know, in everything that was ever committed.
+      - name: Secrets
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --exit-code 1 .
 
   # Stops a pull request that brings in a library with a known vulnerability.
   dependencies:
@@ -102,6 +105,41 @@ jobs:
       # The race detector needs a C compiler, which only the Mac has ready.
       - run: go test ${{ runner.os == 'macOS' && '-race' || '' }} ./cmd/... ./internal/...
 
+  # No packages are made for Linux, but the core is meant to work there.
+  linux:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - name: Libraries for the window
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go vet ./cmd/... ./internal/... ./packaging/...
+      - run: go test -race ./internal/... ./packaging/...
+
+  # Against the real programs of others, in containers on the runner.
+  lab:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - name: Libraries for the window
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: make lab
+      - name: What the servers said
+        if: failure()
+        run: docker compose -f test/lab/compose.yaml logs --no-color --tail 200
+        env: { LAB_PASSWORD: x }
+
+  # The jobs that make what people download use no cache, as other jobs on main
+  # can write to it.
   macos:
     if: github.event_name != 'schedule'
     runs-on: macos-latest
@@ -110,9 +148,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
+        with: { node-version: 26, package-manager-cache: false }
       - run: make deps pkg sbom scan
       - name: Install the package
         run: |
@@ -138,9 +176,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
+        with: { node-version: 26, package-manager-cache: false }
       - run: make deps windows
       - name: Check Windows PE architecture validation
         run: node --test packaging/windows/pe.test.mjs
@@ -223,18 +261,65 @@ jobs:
           packaging/windows/smoke.ps1 build/windows/arm64/GeekTerm.exe
           packaging/windows/msi.ps1 (Get-Item build\GeekTerm-*-arm64.msi).FullName
 
+  # One result for all of the above, so that a rule for main needs only one name.
+  passed:
+    if: always()
+    needs: [check, dependencies, scan, test, linux, lab, macos, windows, start-on-arm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed, or was not meant to run
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e --arg event "$EVENT" '
+            to_entries | all(.value.result == "success" or (.value.result == "skipped" and
+              ($event == "schedule" and .key != "scan" or $event != "pull_request" and .key == "dependencies"))
+            )' <<< "$NEEDS"
+
   # A new version on main becomes a tag only after the complete platform build.
   # The tag job then hands this run’s artifacts to the tag-scoped release workflow.
   tag:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [check, test, scan, macos, windows, start-on-arm]
+    needs: [check, scan, test, linux, lab, macos, windows, start-on-arm]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     permissions: { contents: write, actions: write }
     steps:
+      # Otherwise a newer version could be tagged first, and the older one is
+      # then refused.
+      - name: Let older builds of main finish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          while :; do
+            n=$(gh run list -R "$GITHUB_REPOSITORY" -w build.yml -b main -e push -L 30 --json databaseId,status \
+              --jq "[.[] | select(.status != \"completed\" and .databaseId < $GITHUB_RUN_ID)] | length")
+            if [ "$n" = 0 ]; then break; fi
+            echo "$n older still running"
+            sleep 20
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 } # and the token, which pushes the tag
+        with: { fetch-depth: 0 } # zizmor: ignore[artipacked] the token pushes the tag, and nothing is uploaded
       - name: Tag a new version
         env: { GH_TOKEN: "${{ github.token }}" }
         run: sh packaging/release/tag.sh
 
+  # GitHub tells nobody when main fails after a merge by a program, and a mail is
+  # easily missed. An issue stays until a later build is good again.
+  report:
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    needs: [passed, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, issues: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event_name == 'schedule' && 'The weekly scan fails' || 'The build of main fails' }}
+          RESULTS: ${{ needs.passed.result }} ${{ needs.tag.result }}
+        run: sh packaging/release/report.sh "$TITLE" $RESULTS

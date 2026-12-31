@@ -53,6 +53,7 @@
 - With Kermit, a server whose receiving program has died gets one packet of the file without a line end, and GeekTerm then clears the line. Equipment that only answers after a line end, or takes more than five seconds each time, is the exception.
 - With Xmodem and Ymodem a server whose receiving program has died gets up to 1 KB of the file as if it was typed, up to ten times. Zmodem escapes line ends, so nothing is run there.
 - TFTP has no login and no encryption. Anyone who can reach the computer from the allowed networks can read the files while the server runs. On Windows, a computer with several addresses may answer from another one than the equipment asked, and then the equipment gets nothing. If GeekTerm is stopped by force during an upload, an empty file and one that ends in `.part` stay and must be deleted.
+- On Linux it is not known whether disconnecting ends a paste that the equipment does not read on a serial line without flow control. With a pseudo-terminal it does not, and a real line has not been tried.
 - On Linux an ordinary user cannot use port 69. The TFTP server has not been tried on Windows, whose firewall asks the first time.
 - Dropping files on the panel has been tried with a simulated core only, not from Finder or Explorer.
 - A paste that waits for the prompt drops the rest if none comes within 30 seconds; it says so in the terminal.
