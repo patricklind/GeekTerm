@@ -111,6 +111,8 @@ export class Term {
   private globalPrefs: Preferences;
   private sessionSettings: Settings | null = null;
   private inherited: Effective | null = null;
+  private turn = 0; // of the last question about the settings
+  private ready: Promise<void> = Promise.resolve();
   private columns = 0; // a fixed width, 0 follows the window
   private asked = 0; // the width the equipment has chosen
   private ackTimer = 0;
@@ -190,10 +192,19 @@ export class Term {
     this.globalPrefs = p;
     this.prefs = this.withSessionSettings(p);
     this.dark = isDark;
-    if (!p.reconnect) this.stopRetry();
+    if (!this.prefs.reconnect) this.stopRetry();
     Object.assign(this.xterm.options, this.look(this.prefs, isDark));
     this.marks.refresh(themeOf(this.prefs, isDark, this.own));
     this.fit();
+  }
+
+  /**
+   * Fetches what the session and its folders say. Only the latest answer counts,
+   * and the terminal goes on as it is if the session is not there any more.
+   */
+  follow(read: () => Promise<[Settings, Effective]>): Promise<void> {
+    const turn = ++this.turn;
+    return (this.ready = read().then(([s, e]) => { if (turn === this.turn && !this.gone) this.applySession(s, e); }, () => {}));
   }
 
   applySession(settings: Settings, inherited: Effective) {
@@ -227,7 +238,8 @@ export class Term {
       this.opened = true;
       this.xterm.open(this.el);
       this.fit();
-      if (this.ticket) this.listen((st) => { if (this.stream === st) this.control({ type: "move-join", ticket: this.ticket }); });
+      // The text comes at once, and the session may keep more lines than the rest.
+      if (this.ticket) void this.ready.then(() => { if (!this.gone) this.listen((st) => { if (this.stream === st) this.control({ type: "move-join", ticket: this.ticket }); }); });
       else if (this.idle) this.note(t("Press Enter to connect"));
       else this.connect();
     }
@@ -333,7 +345,7 @@ export class Term {
     if (this.own === l.scheme && this.marks.kind === l.kind) { if (!same) this.fit(); return; }
     this.own = l.scheme;
     this.marks.kind = l.kind;
-    this.apply(this.prefs, this.dark);
+    this.apply(this.globalPrefs, this.dark);
   }
 
   // ---- going to another window ----

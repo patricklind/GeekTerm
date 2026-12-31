@@ -1,7 +1,7 @@
 import { Clipboard, Events, Window } from "@wailsio/runtime";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, message, type Command, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Transfer, type Tree, type LockState, type OwnScheme, type UpdateState } from "./api";
+import { api, message, type Command, type Effective, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Settings, type Transfer, type Tree, type LockState, type OwnScheme, type UpdateState } from "./api";
 import { KeysDialog } from "./keys";
 import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
@@ -68,6 +68,9 @@ function Host({ term, visible }: { term: Term; visible: boolean }) {
   useEffect(() => term.visible(visible), [term, visible]);
   return <div className="xthost" ref={ref} />;
 }
+
+/** What a session chooses itself, and what it gets from its folders. */
+const ownSettings = async (id: string): Promise<[Settings, Effective]> => { const s = await api.session(id); return [s.settings, await api.inherited(s.folderId)]; };
 
 export function App({ initial, fresh }: { initial: Preferences; /** Somebody who is new. */ fresh?: boolean }) {
   const [saved, setPrefs] = useState(initial), [preview, setPreview] = useState<Partial<Preferences> | null>(null);
@@ -167,8 +170,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       if (e.data === "sessions") {
         void reload();
         for (const p of Object.values(live.current.panes)) if ("sessionId" in p.term.spec) {
-          const term = p.term, sessionId = p.term.spec.sessionId;
-          void api.session(sessionId).then(async (s) => term.applySession(s.settings, await api.inherited(s.folderId))).catch(fail);
+          const id = p.term.spec.sessionId;
+          void p.term.follow(() => ownSettings(id));
         }
       }
       if (e.data === "commands") void load();
@@ -249,9 +252,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       },
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? turnTo(x, id) : x))),
     }, idle, ticket);
-    if ("sessionId" in spec) {
-      void api.session(spec.sessionId).then(async (s) => term.applySession(s.settings, await api.inherited(s.folderId))).catch(fail);
-    }
+    if ("sessionId" in spec) void term.follow(() => ownSettings(spec.sessionId));
     return { id, title, detail, state: idle && !ticket ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
   };
   const addTab = (p: Pane, front = true) => {

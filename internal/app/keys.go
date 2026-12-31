@@ -265,6 +265,9 @@ func (s *KeyService) Target(term string) (KeyTarget, error) {
 // choice was updated. A key that already exists still updates that choice.
 func (s *KeyService) Install(ctx context.Context, id, term, sessionID string, expected KeyTarget) (KeyInstallResult, error) {
 	var result KeyInstallResult
+	if _, err := s.c.Engine.SSH(term); err != nil {
+		return result, err
+	}
 	activeSession := s.c.Engine.SessionID(term)
 	if sessionID != activeSession {
 		return result, errors.New("the selected session does not match this terminal")
@@ -310,11 +313,18 @@ func (s *KeyService) Install(ctx context.Context, id, term, sessionID string, ex
 			result.SaveError = "the terminal session changed before its key choice could be saved"
 			return result, nil
 		}
+		if same, err := s.c.Engine.SameServer(ctx, term); err != nil || !same {
+			result.SaveError = "the session now points to another server or user"
+			if err != nil {
+				result.SaveError = err.Error()
+			}
+			return result, nil
+		}
 		choice := id
 		if !strings.HasPrefix(id, "agent:") {
 			choice, err = s.path(id)
 			if err != nil {
-				result.SaveError = "its key file path could not be saved: " + err.Error()
+				result.SaveError = err.Error()
 				return result, nil
 			}
 		}

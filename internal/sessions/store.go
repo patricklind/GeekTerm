@@ -31,7 +31,7 @@ type entry struct {
 type Store struct {
 	db      *database.DB
 	mu      sync.RWMutex
-	writeMu sync.Mutex
+	writeMu sync.Mutex // from reading a session until what was changed in it is written
 	index   map[string]*entry
 
 	// Defaults, when set, gives what applies where neither the session nor a
@@ -332,6 +332,11 @@ const insertFolder = "INSERT INTO folders(id,parent_id,name,settings,created_at,
 func (st *Store) insert(ctx context.Context, folders []Folder, list []*Session) error {
 	st.writeMu.Lock()
 	defer st.writeMu.Unlock()
+	return st.put(ctx, folders, list)
+}
+
+// put is insert for somebody who has writeMu.
+func (st *Store) put(ctx context.Context, folders []Folder, list []*Session) error {
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -765,6 +770,8 @@ func (st *Store) Edit(ctx context.Context, c Change) error {
 		return m
 	}
 	from := raw(c.Settings)
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
 	var list []*Session
 	for _, id := range c.IDs {
 		s, err := st.Get(ctx, id)
@@ -797,7 +804,7 @@ func (st *Store) Edit(ctx context.Context, c Change) error {
 		}
 		list = append(list, s)
 	}
-	return st.insert(ctx, nil, list)
+	return st.put(ctx, nil, list)
 }
 
 // Below returns the sessions in a folder and the folders in it.
@@ -894,6 +901,9 @@ func (st *Store) Effective(ctx context.Context, s *Session) (Effective, error) {
 	}
 	layers := []layer{{"session", s.Settings}}
 	for _, f := range chain {
+		if f.Name == "settings" || f.Name == "default" {
+			f.Name += " " // these mean something else as an origin
+		}
 		// A folder's jump host does not apply to the jump host itself, which
 		// uses the one from the folder above.
 		if j := f.Settings.JumpHostID; j != nil && *j == s.ID && s.ID != "" {

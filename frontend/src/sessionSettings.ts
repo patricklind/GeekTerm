@@ -14,8 +14,3 @@ export function withTerminalSettings(global: Preferences, local: Settings | null
   }
   return out as unknown as Preferences;
 }
-
-/** A nil pointer value removes a local override and resumes inheritance. */
-export function resetTerminalOverride<K extends typeof terminalPreferenceKeys[number]>(key: K): Pick<Settings, K> {
-  return { [key]: undefined } as Pick<Settings, K>;
-}

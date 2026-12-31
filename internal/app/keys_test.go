@@ -240,6 +240,43 @@ func TestKeyServiceInstallsAgentPublicKeyToConfirmedSession(t *testing.T) {
 	if err != nil || len(afterQuick) != len(beforeQuick) {
 		t.Fatalf("Quick Connect created a saved session: before=%d after=%d err=%v", len(beforeQuick), len(afterQuick), err)
 	}
+	movedID := x.session("edited while connected", sessions.ProtocolSSH, srv.Host, srv.Port, nil)
+	movedTerm := x.open(movedID).term
+	movedTarget, err := service.Target(movedTerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := x.c.Sessions.Get(x.ctx, movedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, port := "somebody else", srv.Port+1
+	for name, edit := range map[string]func(*sessions.Session){
+		"host": func(s *sessions.Session) { s.Host = "other.example" },
+		"port": func(s *sessions.Session) { s.Settings.Port = &port },
+		"user": func(s *sessions.Session) { s.Settings.Username = &other },
+	} {
+		edited := *original
+		edit(&edited)
+		if err := x.c.Sessions.Save(x.ctx, &edited); err != nil {
+			t.Fatal(err)
+		}
+		moved, err := service.Install(x.ctx, present.Key, movedTerm, movedID, movedTarget)
+		if err != nil || moved.SessionSaved || !strings.Contains(moved.SaveError, "another server or user") {
+			t.Fatalf("%s: a key was chosen for another login: %+v %v", name, moved, err)
+		}
+		if now, err := x.c.Sessions.Get(x.ctx, movedID); err != nil || now.Settings.Key != nil {
+			t.Fatalf("%s: the key was stored: %+v %v", name, now, err)
+		}
+	}
+	renamed := *original
+	renamed.Name = "renamed while connected"
+	if err := x.c.Sessions.Save(x.ctx, &renamed); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := service.Install(x.ctx, present.Key, movedTerm, movedID, movedTarget); err != nil || !kept.SessionSaved {
+		t.Fatalf("a new name prevented saving the key: %+v %v", kept, err)
+	}
 	missingID := x.session("removed while connected", sessions.ProtocolSSH, srv.Host, srv.Port, nil)
 	missingTerm := x.open(missingID).term
 	missingTarget, err := service.Target(missingTerm)

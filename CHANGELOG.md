@@ -8,7 +8,10 @@
 
 ### Fixes
 - Public Key Assistant now checks that the session id supplied by the interface belongs to the active terminal before installing a key, and reports when server installation succeeded but saving the session choice failed.
-- Session saves retain unrecognized settings fields, and synchronization carries terminal overrides forward when an older client saves the same session.
+- Public Key Assistant does not choose the key for a session that was changed to another server or user while the terminal was open, and says so when it could not check whether the key was added.
+- Session saves retain unrecognized settings fields, and synchronization carries terminal overrides forward when an older client saves the same session or folder. Updating GeekTerm on a second computer neither removes them nor counts as a change of every session.
+- Settings that are never accepted from other computers or imported files, such as a proxy command, are also refused when their names are written with other capital letters.
+- A setting from a newer version among the defaults for all sessions no longer makes GeekTerm ignore the other defaults.
 
 ### Tests
 - Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.

@@ -15,6 +15,8 @@ import (
 
 	"github.com/geekterm/geekterm/internal/charset"
 	"github.com/geekterm/geekterm/internal/connection"
+	"maps"
+	"reflect"
 )
 
 const (
@@ -147,8 +149,18 @@ type Settings struct {
 
 	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
 
-	unknown map[string]json.RawMessage `json:"-"`
+	unknown map[string]json.RawMessage // of a newer version
 }
+
+// settingNames are the names that this version knows.
+var settingNames = func() (names []string) {
+	for f := range reflect.TypeFor[Settings]().Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); f.IsExported() && name != "" {
+			names = append(names, name)
+		}
+	}
+	return
+}()
 
 // UnmarshalJSON keeps fields written by a newer version so ordinary session
 // edits in this version do not silently erase settings it does not understand.
@@ -162,17 +174,12 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	knownJSON, err := json.Marshal(decoded)
-	if err != nil {
-		return err
-	}
-	var known map[string]json.RawMessage
-	if err := json.Unmarshal(knownJSON, &known); err != nil {
-		return err
-	}
-	for key := range known {
-		delete(raw, key)
-	}
+	// A known name in other letters is read into its field too. Kept here as
+	// well, it would bring back what is taken away later, such as a command
+	// that is not accepted from other computers.
+	maps.DeleteFunc(raw, func(key string, _ json.RawMessage) bool {
+		return slices.ContainsFunc(settingNames, func(name string) bool { return strings.EqualFold(name, key) })
+	})
 	*s = Settings(decoded)
 	if len(raw) != 0 {
 		s.unknown = raw
@@ -198,6 +205,13 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return json.Marshal(fields)
+}
+
+// HasTerminalSettings tells whether something is chosen that a version before
+// the terminal settings would lose.
+func (s Settings) HasTerminalSettings() bool {
+	var none Settings
+	return none.PreserveTerminalSettingsFrom(s)
 }
 
 // PreserveTerminalSettingsFrom carries newer terminal preferences through a
@@ -516,7 +530,7 @@ func (s Settings) Common() Settings {
 		Bell: s.Bell, Activity: s.Activity, ScrollSpeed: s.ScrollSpeed, FastScroll: s.FastScroll, TypeScrolls: s.TypeScrolls,
 		KeepErased: s.KeepErased, Separators: s.Separators, RightClick: s.RightClick, MiddlePaste: s.MiddlePaste,
 		ConfirmPaste: s.ConfirmPaste, CopySelect: s.CopySelect, LinkClick: s.LinkClick, ForceSelect: s.ForceSelect,
-		Reconnect: s.Reconnect, Retries: s.Retries, OptionMeta: s.OptionMeta}
+		Reconnect: s.Reconnect, Retries: s.Retries, OptionMeta: s.OptionMeta, unknown: s.unknown}
 }
 
 func (s *Settings) Check() error { return s.validate() }

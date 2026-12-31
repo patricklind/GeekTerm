@@ -130,6 +130,29 @@ func (e *Engine) SessionID(id string) string {
 	return found.sid
 }
 
+// SameServer tells whether the saved session of a terminal still leads to the
+// server and user that the terminal was connected with.
+func (e *Engine) SameServer(ctx context.Context, id string) (bool, error) {
+	e.mu.Lock()
+	var sid, way string
+	for t := range e.live {
+		if t.id == id {
+			sid, way = t.waySID, t.way
+		}
+	}
+	e.mu.Unlock()
+	s, err := e.Sessions.Get(ctx, sid)
+	if err != nil {
+		return false, err
+	}
+	eff, err := e.Sessions.Effective(ctx, s)
+	return err == nil && way == wayTo(s.Host, eff), err
+}
+
+func wayTo(host string, eff sessions.Effective) string {
+	return fmt.Sprintf("%q %d %q %q", host, eff.Port, eff.Username, eff.CredentialID)
+}
+
 // Close ends every terminal, so that logs get their last lines. It waits no
 // longer than the limit.
 func (e *Engine) Close(limit time.Duration) {
@@ -247,9 +270,11 @@ type term struct {
 	calls     modem.Watch
 	route     sync.Mutex // held while output is handed on
 
-	id    string // guarded by Engine.mu, like ssh and place
-	place string
-	ssh   *ssh.Client
+	id     string // guarded by Engine.mu, like ssh and place
+	place  string
+	way    string // where the session waySID led to
+	waySID string
+	ssh    *ssh.Client
 
 	promptWait time.Duration
 	alone      *unattended // nil when there is a window
@@ -318,6 +343,7 @@ func (e *Engine) Serve(s Stream) {
 	if client != nil {
 		// With the address and the user, as a session can be changed in
 		// between, and the key, as an address can lead to another server.
+		t.waySID, t.way = t.sid, wayTo(t.host, t.eff)
 		t.place = fmt.Sprintf("%q %q %d %q %s", t.sid, t.host, t.eff.Port, client.User(), connection.HostKey(conn))
 	}
 	e.mu.Unlock()

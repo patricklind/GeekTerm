@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Effective, Preferences, Settings } from "./api";
-import { resetTerminalOverride, withTerminalSettings } from "./sessionSettings";
+import { withTerminalSettings } from "./sessionSettings";
 
 const global = { fontSize: 13, cursorBlink: true, bell: "mark" } as Preferences;
 const folder = { fontSize: 16, cursorBlink: false, bell: "sound", origin: { fontSize: "Operations", cursorBlink: "Operations", bell: "settings" } } as unknown as Effective;
@@ -18,7 +18,6 @@ describe("terminal settings inheritance", () => {
     const got = withTerminalSettings(global, local, folder);
     expect(got.fontSize).toBe(20);
     expect(got.cursorBlink).toBe(true);
-    expect(resetTerminalOverride("cursorBlink")).toEqual({ cursorBlink: undefined });
     expect(withTerminalSettings(global, { fontSize: 20 }, folder).cursorBlink).toBe(false);
   });
 
