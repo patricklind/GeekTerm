@@ -66,6 +66,10 @@ type DataState struct {
 	Next      string `json:"next"` // it is moved when GeekTerm starts
 	Old       string `json:"old"`  // the data is still there too
 	Failed    string `json:"failed"`
+
+	Ready    int64      `json:"ready"`    // a backup from then is put back at the next start
+	Kept     []KeptData `json:"kept"`     // what was there before that was done
+	Restored *Restored  `json:"restored"` // what the user has not been told yet
 }
 
 // DataService is about the data as a whole.
@@ -73,12 +77,17 @@ type DataService struct {
 	c     *Core
 	place Home
 	mu    sync.Mutex
+
+	backup picked
 }
 
 func NewDataService(c *Core, p Home) *DataService { return &DataService{c: c, place: p} }
 
 func (s *DataService) State() (DataState, error) {
-	x := DataState{Dir: s.c.Dir, Standard: s.place.Dir, Fixed: s.place.Fixed, Cloud: cloud.In(s.c.Dir), Encrypted: s.c.DB.Encrypted()}
+	x := DataState{Dir: s.c.Dir, Standard: s.place.Dir, Fixed: s.place.Fixed, Cloud: cloud.In(s.c.Dir), Encrypted: s.c.DB.Encrypted(), Kept: keptIn(s.c.Dir), Restored: readRestored(s.c.Dir)}
+	if p := waiting(s.c.Dir); p != nil {
+		x.Ready = p.At
+	}
 	if s.place.Fixed {
 		return x, nil
 	}
@@ -125,7 +134,13 @@ func (s *DataService) Encrypt(ctx context.Context, password string) error {
 	}
 	_ = s.c.DB.Audit(ctx, "data.encrypted", "")
 	changed("data")
-	return s.c.DB.RemoveCopies() // they are not encrypted
+	err = s.c.DB.RemoveCopies() // they are not encrypted
+	for _, k := range keptIn(s.c.Dir) {
+		if on, err2 := database.IsEncrypted(filepath.Join(k.Dir, dbName)); err2 == nil && !on {
+			err = errors.Join(err, deleteKept(k.Dir))
+		}
+	}
+	return err
 }
 
 // Decrypt takes the encryption away again.
@@ -227,7 +242,7 @@ func (s *DataService) DeleteOld(ctx context.Context) error {
 	for _, p := range copies {
 		err = errors.Join(err, os.Remove(p))
 	}
-	for _, n := range ownFiles {
+	for _, n := range ownIn(l.Old) {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, n)))
 	}
 	err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, dbName+"-shm")))

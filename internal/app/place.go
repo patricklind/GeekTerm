@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,7 @@ const (
 
 // ownFiles are what GeekTerm keeps in its folder and takes along to another.
 // What belongs to this computer only is not among them.
-var ownFiles = []string{dbName, dbName + "-wal", dbName + "-journal", vault.FileName, "known_hosts", nettools.MakersFile, "logs", "output"}
+var ownFiles = []string{dbName, dbName + "-wal", dbName + "-journal", vault.FileName, restoredFile, "known_hosts", nettools.MakersFile, "logs", "output"}
 
 // location says where the data is, when that is not the standard folder. It is
 // in the standard folder, as it must be found first.
@@ -82,19 +83,25 @@ const (
 	needPlace = "place" // a new user, who has not chosen a folder
 	needDrive = "drive" // the folder is not there
 	needKey   = "key"   // the keychain does not have the key
+
+	needRepair = "repair" // the data is there, but cannot be opened
 )
 
 // Find gives the folder, and what the user has to do first, if anything. A move
-// that was chosen in the last run is made here, while nothing is open.
+// that was chosen in the last run is made here, while nothing is open, and a
+// backup is put back. When only that fails, there is a folder with the error.
 func (p Home) Find() (dir, need string, err error) {
 	if p.Fixed {
-		return p.Dir, "", nil
+		return p.Dir, "", swap(p.Dir)
 	}
 	l, err := readLocation(p.Dir)
 	if err != nil {
 		return "", "", err
 	}
 	dir = l.dir(p.Dir)
+	if err := swap(dir); err != nil {
+		return dir, "", err
+	}
 	if l.Next != "" && hasData(dir) {
 		next := l.Next
 		l.Next, l.Failed = "", ""
@@ -137,7 +144,7 @@ func moveData(from, to string) error {
 	err := func() error {
 		// The database comes last. Without it, the folder is not taken for one
 		// with data if this is interrupted.
-		names := slices.Clone(ownFiles)
+		names := ownIn(from)
 		slices.Reverse(names)
 		for _, n := range names {
 			if err := copyTree(filepath.Join(from, n), filepath.Join(to, n), &made); err != nil {
@@ -273,6 +280,8 @@ type SetupState struct {
 	Dir      string `json:"dir"`
 	Standard string `json:"standard"`
 	Language string `json:"language"`
+	Fixed    bool   `json:"fixed"`   // the environment has decided on the folder
+	Problem  string `json:"problem"` // why it cannot be opened
 }
 
 // PlaceChoice is a folder that the user has picked.
@@ -302,6 +311,9 @@ type SetupService struct {
 	busy  chan struct{}
 	dir   string
 	need  string
+	wrong error // with needRepair
+
+	backup picked
 }
 
 // NewSetupService finds the data. open is called once, when it can be opened.
@@ -309,7 +321,10 @@ func NewSetupService(p Home, open func(dir string) (string, error)) (*SetupServi
 	s := &SetupService{place: p, open: open, busy: make(chan struct{}, 1)}
 	var err error
 	if s.dir, s.need, err = p.Find(); err != nil {
-		return nil, err
+		if s.dir == "" {
+			return nil, err
+		}
+		s.need, s.wrong = needRepair, err
 	}
 	return s, nil
 }
@@ -330,17 +345,23 @@ func (s *SetupService) begin(ctx context.Context) (action string, done bool, err
 		s.need = needKey
 		return "", false, nil
 	}
-	if err != nil {
-		return "", false, err
+	if err != nil { // ending here would only end every start like this
+		slog.Error("open the data", "error", err)
+		s.need, s.wrong = needRepair, err
+		return "", false, nil
 	}
-	s.need = ""
+	s.need, s.wrong = "", nil
 	return action, true, nil
 }
 
 func (s *SetupService) State() SetupState {
 	s.busy <- struct{}{}
 	defer func() { <-s.busy }()
-	return SetupState{s.need, s.dir, s.place.Dir, SystemLanguage()}
+	x := SetupState{Need: s.need, Dir: s.dir, Standard: s.place.Dir, Language: SystemLanguage(), Fixed: s.place.Fixed}
+	if s.need == needRepair {
+		x.Problem = s.wrong.Error()
+	}
+	return x
 }
 
 func (s *SetupService) Pick(ctx context.Context) (*PlaceChoice, error) {
@@ -362,7 +383,7 @@ func (s *SetupService) next(ctx context.Context) (SetupResult, error) {
 func (s *SetupService) Use(ctx context.Context, dir string) (SetupResult, error) {
 	s.busy <- struct{}{}
 	defer func() { <-s.busy }()
-	if s.need != needPlace && s.need != needDrive {
+	if s.need == "" || s.place.Fixed {
 		return SetupResult{}, errors.New("the folder is chosen already")
 	}
 	l := location{}
@@ -379,10 +400,25 @@ func (s *SetupService) Use(ctx context.Context, dir string) (SetupResult, error)
 	return s.next(ctx)
 }
 
-// Again looks for the folder once more, when a drive has been connected.
+// Again looks for the folder once more, when a drive has been connected, or
+// tries to open what could not be opened.
 func (s *SetupService) Again(ctx context.Context) (SetupResult, error) {
 	s.busy <- struct{}{}
 	defer func() { <-s.busy }()
+	if s.need == needRepair {
+		dir, need, err := s.place.Find()
+		if err != nil {
+			return SetupResult{}, err
+		}
+		if s.dir, s.need = dir, need; need != "" {
+			return SetupResult{Need: need}, nil
+		}
+		x, err := s.next(ctx)
+		if err == nil && x.Need == needRepair {
+			err = s.wrong
+		}
+		return x, err
+	}
 	if s.need != needDrive {
 		return SetupResult{Need: s.need}, nil
 	}
