@@ -26,29 +26,26 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false } # with the tags
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: false }
-      - name: The version is the same everywhere and can be released
+      # The same as "make check" on a computer.
+      - run: sh .github/scripts/check.sh
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/app/services.go)
-          for f in package.json package-lock.json; do test "$v" = "$(jq -r .version "frontend/$f")"; done
-          DRY_RUN=1 sh packaging/release/tag.sh
-      - name: Go files are formatted
-        run: |
-          out=$(gofmt -l cmd internal packaging)
-          if [ -n "$out" ]; then echo "$out"; exit 1; fi
-      - name: Workflows
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          "$(go env GOPATH)/bin/actionlint"
-          pipx run zizmor==1.34.0 --offline --persona regular .github
-      - name: Shell scripts
-        run: git ls-files -z '*.sh' | xargs -0 shellcheck
-      # GitHub stops known kinds of secrets when they are pushed. This also looks
-      # for the kinds it does not know, in everything that was ever committed.
-      - name: Secrets
-        run: |
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --log-opts=HEAD --exit-code 1 .
+
+  # A pull request with only text needs no program. Anything else, and anything
+  # that is not known, is tested in full, and so is every commit on main.
+  scope:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read }
+    outputs: { code: "${{ steps.scope.outputs.code }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: scope
+        run: node .github/scripts/pr.mjs scope "$NUMBER"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
 
   # Stops a pull request that brings in a library with a known vulnerability.
   dependencies:
@@ -78,7 +75,8 @@ jobs:
           cd frontend && npm audit --omit=dev --package-lock-only
 
   test:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +106,8 @@ jobs:
 
   # No packages are made for Linux, but the core is meant to work there.
   linux:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -123,7 +122,8 @@ jobs:
 
   # Against the real programs of others, in containers on the runner.
   lab:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -142,7 +142,8 @@ jobs:
   # The jobs that make what people download use no cache, as other jobs on main
   # can write to it.
   macos:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -169,7 +170,8 @@ jobs:
             build/*.cdx.json
 
   windows:
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
@@ -265,7 +267,7 @@ jobs:
   # One result for all of the above, so that a rule for main needs only one name.
   passed:
     if: always()
-    needs: [check, dependencies, scan, test, linux, lab, macos, windows, start-on-arm]
+    needs: [check, scope, dependencies, scan, test, linux, lab, macos, windows, start-on-arm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -277,8 +279,9 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e --arg event "$EVENT" '
-            to_entries | all(.value.result == "success" or (.value.result == "skipped" and
-              ($event == "schedule" and .key != "scan" or $event != "pull_request" and .key == "dependencies"))
+            (.scope.result == "success" and .scope.outputs.code == "false") as $text | to_entries | all(.value.result == "success" or (.value.result == "skipped" and
+              ($event == "schedule" and .key != "scan" or $event != "pull_request" and .key == "dependencies" or
+               $event == "pull_request" and $text and (.key | IN("test", "linux", "lab", "macos", "windows", "start-on-arm"))))
             )' <<< "$NEEDS"
 
   # A new version on main becomes a tag only after the complete platform build.
@@ -308,6 +311,11 @@ jobs:
       - name: Tag a new version
         env: { GH_TOKEN: "${{ github.token }}" }
         run: sh packaging/release/tag.sh
+      # After the tag, as the next version is counted from it.
+      - name: Prepare the next version
+        continue-on-error: true # the release needs a good build
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run prepare-release.yml --ref main
 
   # GitHub tells nobody when main fails after a merge by a program, and a mail is
   # easily missed. An issue stays until a later build is good again.
