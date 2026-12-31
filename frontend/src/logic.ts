@@ -244,25 +244,27 @@ export function parseQuick(s: string): Quick | null {
     return null;
   }
   if (target.username || target.password || (target.pathname && target.pathname !== "/") || target.search || target.hash) return null;
-  const host = target.hostname.replace(/^\[|\]$/g, "");
+  let host = target.hostname.replace(/^\[|\]$/g, "");
   if (!host) return null;
+  if (!rest.includes("%")) host = decodeURIComponent(host); // letters such as å are written as they were
   const port = target.port ? Number(target.port) : 0;
   return target.port && port < 1 ? null : { user, host, port };
 }
 
-/** An address that says more than the host, such as admin@sw1:2222, taken apart for the fields it belongs in. */
+/** An address that says more than the host, such as admin@sw1:2222, taken apart for the fields it belongs in. What may be a password after the user is left, as a host with a colon is not saved. */
 export function splitAddress(s: string): Quick | null {
   const q = /[@:]|^ssh\s/.test(s.trim()) ? parseQuick(s) : null;
-  return q && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
+  return q && !q.user.includes(":") && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
 }
 
 // ---- find in the terminal ----
 export interface Hits { n: number; at: number; more: boolean }
-/** Counts what is found, and which of them starts at the marked place. Lines are whole, with the row they begin on. */
-export function countHits(lines: Iterable<{ row: number; text: string }>, cols: number, find: RegExp, mark?: { x: number; y: number }, most = 1000, until = Infinity): Hits {
-  let n = 0, at = 0;
+/** Counts what is found, and which of them starts at the marked place. Lines are whole, with the row they begin on. Longer ones than longest are not searched, as a pattern can take seconds on one. */
+export function countHits(lines: Iterable<{ row: number; text: string }>, cols: number, find: RegExp, mark?: { x: number; y: number }, most = 1000, until = Infinity, longest = Infinity): Hits {
+  let n = 0, at = 0, more = false;
   for (const { row, text } of lines) {
     if (Date.now() > until) return { n, at, more: true };
+    if (text.length > longest) { more = true; continue; }
     for (const m of text.matchAll(find)) {
       if (!m[0]) continue;
       if (n >= most) return { n, at, more: true };
@@ -271,7 +273,7 @@ export function countHits(lines: Iterable<{ row: number; text: string }>, cols: 
       if (mark && (y < mark.y || (y === mark.y && x <= mark.x))) at = n;
     }
   }
-  return { n, at, more: false };
+  return { n, at, more };
 }
 
 // ---- paste ----

@@ -17,7 +17,7 @@ const FIRST = 8, MOST = 20; // terminals and sessions before anything is typed; 
 export function Palette({ idle, recent, folders, commands, panes, menu, command, show, open, onClose }: { /** No terminal is open. */ idle: boolean; recent: Item[]; folders: Folder[]; commands: Offer[]; panes: { id: string; title: string; detail: string }[]; menu: (a: string) => void; command: (c: Offer) => void; show: (id: string) => void; open: (i: Item) => void; onClose: () => void }) {
   const [err, setErr] = useState("");
   const [q, setQ] = useState(""), [at, setAt] = useState(""), [found, setFound] = useState<{ q: string; list: Item[] }>({ q: "", list: [] });
-  const early = useRef(""); // the text Enter was pressed for, before its sessions were in
+  const early = useRef(""); // the text Enter was pressed for, before anything was shown for it
   const paths = useMemo(() => new Map(folderPaths(folders).map((f) => [f.id, f.path])), [folders]);
   const id = useId(), ul = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function Palette({ idle, recent, folders, commands, panes, menu, command,
   const list = [...all.filter(begins), ...(want ? [] : all.filter((x) => x.id[0] === "t")), ...sessions.filter((x) => !want || matches(want, x.name)), ...all.filter((x) => !begins(x) && (want || x.id[0] !== "t")), ...sessions.filter((x) => want && !matches(want, x.name))];
   // What was chosen stays chosen when more comes in above it.
   const now = Math.max(0, list.findIndex((x) => x.id === at));
-  const choose = () => { if (late && !at) early.current = want; else list[now]?.run(); };
+  const choose = () => { if (late && !list.length) early.current = want; else list[now]?.run(); };
   useEffect(() => { if (late || !early.current) return; const mine = early.current === want; early.current = ""; if (mine) list[now]?.run(); }, [found, late]);
   useEffect(() => { ul.current?.children[now]?.scrollIntoView({ block: "nearest" }); }, [now]);
   const key = (e: React.KeyboardEvent) => {

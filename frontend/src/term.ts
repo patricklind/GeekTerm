@@ -469,7 +469,7 @@ export class Term {
         yield { row: from, text: s };
       }
     }
-    return countHits(lines(), this.xterm.cols, new RegExp(regex ? text : literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100);
+    return countHits(lines(), this.xterm.cols, new RegExp(regex ? text : literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100, regex ? 10000 : Infinity);
   }
 
   private cancelSelectionCopy() {

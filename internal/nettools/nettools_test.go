@@ -2,10 +2,10 @@ package nettools
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"runtime"
@@ -222,7 +222,9 @@ func dnsListeners(t *testing.T) (net.PacketConn, net.Listener) {
 	t.Helper()
 	var lastErr error
 	for range 64 {
-		stream, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(29000)))
+		var b [2]byte
+		rand.Read(b[:])
+		stream, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", 20000+int(binary.BigEndian.Uint16(b[:]))%29000))
 		if err != nil {
 			lastErr = err
 			continue

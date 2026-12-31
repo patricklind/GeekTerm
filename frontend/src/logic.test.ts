@@ -267,7 +267,8 @@ test("an address with more than the host is taken apart", () => {
   expect(splitAddress("admin@sw1:2222")).toEqual({ user: "admin", host: "sw1", port: 2222 });
   expect(splitAddress(" ssh -p 2022 a@b ")).toEqual({ user: "a", host: "b", port: 2022 });
   expect(splitAddress("ssh sw1")).toEqual({ user: "", host: "sw1", port: 0 });
-  for (const plain of ["", "sw1", "10.0.0.1", "2001:db8::1", "user@", "h:99999", "ssh"]) expect(splitAddress(plain)).toBeNull();
+  for (const plain of ["", "sw1", "10.0.0.1", "2001:db8::1", "user@", "h:99999", "ssh", "admin:secret@sw1", "ssh admin:secret@sw1", "ssh -l a:b sw1"]) expect(splitAddress(plain)).toBeNull();
+  expect(splitAddress("admin@blåbær.example:22")).toEqual({ user: "admin", host: "blåbær.example", port: 22 });
 });
 
 test("a folder counts the sessions below it", () => {
@@ -284,4 +285,5 @@ test("hits are counted, and the marked one is found", () => {
   expect(countHits(lines, 10, /up/gi, undefined, 2)).toEqual({ n: 2, at: 0, more: true });
   expect(countHits(lines, 10, /x*/g).n).toBe(0);
   expect(countHits(lines, 10, /up/gi, undefined, 9, 0).more).toBe(true);
+  expect(countHits(lines, 10, /up/gi, undefined, 9, Infinity, 10)).toEqual({ n: 3, at: 0, more: true }); // one line is too long
 });
