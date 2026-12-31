@@ -58,14 +58,14 @@ while True:
 `
 
 // The simulated server does not echo, so run() is of no use here.
-const size = "send('size\\n')\nprint(session.name, wait('120x40', timeout=10) != None)\n"
+const sizeScript = "send('size\\n')\nprint(session.name, wait('120x40', timeout=10) != None)\n"
 
 func TestScriptInATerminal(t *testing.T) {
 	x := newQuiet(t)
 	srv := testssh.Start(t, testssh.Options{Password: x.pw})
 	s := x.open(x.session("sw1", sessions.ProtocolSSH, srv.Host, srv.Port, nil))
 	s.until("sim# ")
-	e, text := s.play(size + "save('size.txt', 'kept')")
+	e, text := s.play(sizeScript + "save('size.txt', 'kept')")
 	if e.State != "done" || !strings.HasPrefix(text, "sw1 True\nSaved ") {
 		t.Fatalf("%+v %q", e, text)
 	}
@@ -76,7 +76,7 @@ func TestScriptInATerminal(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 	// The terminal is as it was.
-	if e, text := s.play(size); e.State != "done" || text != "sw1 True\n" {
+	if e, text := s.play(sizeScript); e.State != "done" || text != "sw1 True\n" {
 		t.Errorf("%+v %q", e, text)
 	}
 }
