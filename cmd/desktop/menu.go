@@ -111,10 +111,29 @@ func (d *desktop) editRoles(e *application.Menu) {
 	}
 }
 
+// functions has the lines of the menu that belong to a function the user can turn
+// off. They are not in the menu then.
+var functions = map[string]string{
+	"Files (SFTP and SCP)":                         "files",
+	"Send or Receive a File Through the Terminal…": "modem",
+	"TFTP Server…":                                 "tftp",
+	"Network Tools…":                               "network",
+	"Saved Commands…":                              "commands",
+	"Scripts":                                      "scripts",
+	"Configurations":                               "configs",
+	"Scheduled Reading…":                           "schedules",
+	"Get Equipment from Servers and Labs…":         "inventory",
+	"Scratchpad":                                   "scratchpad",
+	"Show Folder with Script Files":                "scripts",
+}
+
 func (d *desktop) menu() *application.Menu {
 	mac := runtime.GOOS == "darwin"
 	m := d.app.NewMenu()
 	item := func(to *application.Menu, da, en, key string, do func()) {
+		if d.core.Off(functions[en]) {
+			return
+		}
 		it := to.Add(d.tr(da, en)).OnClick(func(*application.Context) {
 			if !d.core.Locked() || en == "Quit" {
 				do()

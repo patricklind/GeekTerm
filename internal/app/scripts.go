@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/geekterm/geekterm/internal/script"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Script is one the user has written.
@@ -113,6 +115,9 @@ func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (m
 	if s.c.Locked() {
 		return nil, errLocked
 	}
+	if err := s.c.on("scripts"); err != nil {
+		return nil, err
+	}
 	list, err := s.List(ctx)
 	if err != nil {
 		return nil, err
@@ -123,7 +128,13 @@ func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (m
 	}
 	failed := map[string]string{}
 	for _, t := range terms {
-		if _, err := s.c.Scripts.Start(t, list[i].Name, list[i].Source); err != nil {
+		run, err := s.c.Scripts.Start(t, list[i].Name, list[i].Source)
+		if err == nil {
+			if err = s.c.on("scripts"); err != nil { // turned off meanwhile
+				s.c.Scripts.Stop(run)
+			}
+		}
+		if err != nil {
 			failed[t] = err.Error()
 		}
 	}
@@ -131,11 +142,38 @@ func (s *ScriptService) Start(ctx context.Context, id string, terms []string) (m
 }
 
 // Record starts to write down what the user does in a terminal, as a script.
-func (s *ScriptService) Record(term string) error { return s.c.Engine.Record(term) }
+func (s *ScriptService) Record(term string) error {
+	if err := s.c.on("scripts"); err != nil {
+		return err
+	}
+	err := s.c.Engine.Record(term)
+	if err == nil {
+		if err = s.c.on("scripts"); err != nil { // turned off meanwhile
+			_, _ = s.c.Engine.StopRecording(term)
+		}
+	}
+	return err
+}
 
 // StopRecording gives the script, which is not saved yet.
 func (s *ScriptService) StopRecording(term string) (string, error) {
 	return s.c.Engine.StopRecording(term)
+}
+
+// ShowFiles opens the folder with what the scripts saved, in the system's own
+// program for files.
+func (s *ScriptService) ShowFiles() error {
+	if s.c.Locked() {
+		return errLocked
+	}
+	if err := s.c.on("scripts"); err != nil {
+		return err
+	}
+	dir := s.c.Scripts.Dir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return application.Get().Env.OpenFileManager(dir, false)
 }
 
 func (s *ScriptService) Stop(runs []string) {

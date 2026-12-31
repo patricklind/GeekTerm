@@ -242,17 +242,23 @@ export class Term {
     return withTerminalSettings(p, this.sessionSettings, this.inherited);
   }
 
-  /** A bounded, plain-text snapshot of the local xterm buffer for diagnostics. */
-  plainText(limit = 256 * 1024) {
-    const buffer = this.xterm.buffer.active, first = Math.max(0, buffer.length - 1000);
-    const lines: string[] = [];
-    let size = 0;
-    for (let i = buffer.length - 1; i >= first && size < limit; i--) {
-      const line = buffer.getLine(i)?.translateToString(true) ?? "";
-      lines.push(line);
-      size += line.length + 1;
+  /** What is marked, or else the newest lines, for a check on this computer.
+   *  A line that goes on below is one line, or a message would be cut in two. */
+  plainText(limit = 256 * 1024): { text: string; marked: boolean } {
+    const marked = this.xterm.getSelection();
+    if (marked.trim()) return { text: marked.slice(0, limit), marked: true };
+    const buffer = this.xterm.buffer.active, lines: string[] = [];
+    let size = 0, rest = "";
+    for (let i = buffer.length - 1; i >= 0 && lines.length < 1000 && size < limit; i--) {
+      const row = buffer.getLine(i);
+      if (!row) continue;
+      const text = row.translateToString(!rest) + rest;
+      if (row.isWrapped && i > 0 && text.length < limit) { rest = text; continue; }
+      rest = "";
+      lines.push(text.trimEnd());
+      size += text.length + 1;
     }
-    return lines.reverse().join("\n").slice(-limit);
+    return { text: lines.reverse().join("\n").trim().slice(-limit), marked: false };
   }
 
   /** Called once the element is in the document. */

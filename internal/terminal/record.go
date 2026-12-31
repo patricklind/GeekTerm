@@ -79,6 +79,18 @@ func (e *Engine) Record(id string) error {
 	return errors.New("the terminal is not connected")
 }
 
+// Recording tells whether something is being recorded, or waits to be fetched.
+func (e *Engine) Recording() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range e.recs {
+		if _, ok := e.live[r.t]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // StopRecording gives the script. The terminal may be closed by now.
 func (e *Engine) StopRecording(id string) (string, error) {
 	e.mu.Lock()

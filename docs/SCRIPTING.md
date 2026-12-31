@@ -1,12 +1,26 @@
 # Scripts
 
-Open **Terminal > Scripts** or the Scripts button. Write a script, give it a name, and run it in the current terminal or in all connected ones in the window. The panel shows what each run printed and how it ended.
+Open **Terminal > Scripts** or the Scripts button. Fill in what it must do, and run it in the current terminal or in all connected ones in the window. The panel shows what each run printed and how it ended.
+
+## Without code
+
+1. Write the commands under **Send commands**, one on each line, as you would in the terminal.
+2. Choose whether to **save the answers in a file**. **Show saved files** opens the folder.
+3. Choose **Run**. Without a name, the script is called after its first command.
+
+GeekTerm waits for the answer to each command. A command that shows something (`show`, `display`, `get`) may be refused, and the rest go on. When the equipment refuses any other command, the script stops, so that the next one does not land in the wrong place.
+
+**Add a step** has more: wait until the terminal shows a text, pause, type an answer and press Enter, press one key without Enter, and enter the saved password. If the last command of a step asks something, such as `reload` or `copy run tftp:`, let the step after it answer. GeekTerm waits up to 30 seconds for the question, types nothing if none comes, and waits for the prompt before the next command. Do not write a password in a step.
+
+**Record what I do** makes the steps for you. **Show the code** shows what the steps are kept as. A script that does more than the steps can show, such as one with a loop, is shown as code.
+
+## The code
 
 Scripts are written in [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a small dialect of Python: variables, lists, dictionaries, `if`, `for`, `while` and `def` work as you expect. Recursive functions are not allowed. There is no `import`, no classes, no `try`, and no f-strings; use `"%s" % x` or `"{}".format(x)`. A script cannot open files, start programs or use the network. It runs in a process of its own and is stopped if it uses more than 512 MB of memory.
 
 ## Record one
 
-Choose **Record**, do the work in the terminal, and choose **Stop recording**. The script is put in the editor for you to read, change and save.
+Choose **Record what I do**, do the work in the terminal, and choose **Stop recording**. The script is put in the editor for you to read, change and save.
 
 - Lines come from the screen, so corrections and completed words come out right.
 - An answer to a question for a password becomes `send_password()`. What the equipment does not repeat is not recorded, only a remark that something was typed. Passwords written *in* a command are on the screen, and are recorded; take them out.

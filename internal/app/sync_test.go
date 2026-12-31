@@ -431,6 +431,10 @@ func TestSyncChecks(t *testing.T) {
 	a := newMachine(t)
 	x := a.add(sessions.Session{Name: "s", Host: "h"})
 	a.start(dir, false)
+	// A late pass of the background would read the file first, and the one
+	// below would then have nothing left to tell of.
+	a.Sync.stop()
+	<-a.Sync.done
 	f := a.Sync.folder
 	id := "11111111-1111-4111-8111-111111111111"
 	rec := func(key string, v any) cloud.Record {
@@ -443,7 +447,7 @@ func TestSyncChecks(t *testing.T) {
 		rec("session/22222222-2222-4222-8222-222222222222", good),
 		rec("scripts/z", Script{ID: "z", Name: "bad", Source: "def ("}),
 		rec("proxies/z", map[string]string{"id": "z", "address": "nonsense"}),
-		rec("preferences", map[string]any{"lockMinutes": 1000, "logDir": "/tmp", "scrollback": 5}),
+		rec("preferences", map[string]any{"lockMinutes": 1000, "LockMinutes": 1001, "logDir": "/tmp", "LOGDIR": "/tmp", "Off": []string{"files"}, "ConfirmPaste": false, "scrollback": 5}),
 		rec("future/thing", map[string]int{"n": 1}),
 		{Key: "session/" + id, At: 0, By: "evil", Gone: true},
 		{Key: "commands", Value: json.RawMessage(`{"not":"a list"}`), At: time.Now().UnixMilli(), By: "evil"},
@@ -457,7 +461,7 @@ func TestSyncChecks(t *testing.T) {
 	if a.get(x.ID).Host != "h" {
 		t.Fatal("accepted a bad host")
 	}
-	if p := a.prefs.Load(); p.LockMinutes == 1000 || p.LogDir != "" || p.Scrollback != 5 {
+	if p := a.prefs.Load(); p.LockMinutes >= 1000 || p.LogDir != "" || len(p.Off) != 0 || p.ConfirmPaste != defaults().ConfirmPaste || p.Scrollback != 5 {
 		t.Fatal(p)
 	}
 	if s := a.syn.State().Skipped; len(s) != 5 {

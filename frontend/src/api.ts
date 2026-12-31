@@ -75,7 +75,7 @@ export interface OPField { label: string; purpose: string; type: string; ref: st
 export interface Preferences { theme: "system" | "dark" | "light"; language: "system" | "da" | "en"; fontFamily: string; fontSize: number; scrollback: number; copySelect: boolean; screenReader: boolean; commandBar: boolean; highlight: boolean; highlights: Highlight[]; reconnect: boolean; restore: "off" | "tabs" | "connect"; updates: "ask" | "off" | "tell" | "fetch"; optionMeta: boolean; rightClick: "menu" | "paste"; middlePaste: boolean;
   uiSize: number; darkScheme: string; lightScheme: string; lineHeight: number; letterSpacing: number; cursorStyle: "block" | "bar" | "underline"; cursorBlink: boolean; boldBright: boolean; contrast: number;
   bell: "off" | "mark" | "sound"; activity: boolean; notices: boolean; scrollSpeed: number; fastScroll: number; typeScrolls: boolean; keepErased: boolean; separators: string; linkClick: boolean; forceSelect: boolean;
-  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings }
+  confirmPaste: boolean; confirmClose: boolean; reuse: boolean; retries: number; lockMinutes: number; logDir: string; shell: string; defaults: Settings; /** Functions that are turned off; see features.ts. */ off: string[] }
 export type Colour = "red" | "yellow" | "green" | "cyan" | "blue" | "magenta";
 export interface Highlight { pattern: string; color: Colour; case: boolean }
 export interface Command { name: string; text: string; enter: boolean; confirm: boolean; folder: string }
@@ -101,7 +101,7 @@ export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family
 export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
 export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
-export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string }
+export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string; line?: number }
 export interface CLIAnalysisEvent { term: string; finding: CLIAnalysisFinding }
 export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
@@ -227,6 +227,7 @@ export const api = {
   scripts: () => r<Script[]>("List"),
   saveScript: (x: Script, before: string) => r<Script>("Save", x, before),
   deleteScript: (id: string) => r<void>("Delete", id),
+  showScriptFiles: () => r<void>("ShowFiles"),
   startScript: (id: string, terms: string[]) => r<Record<string, string>>("Start", id, terms),
   stopScripts: (runs: string[]) => r<void>("Stop", runs),
   recordScript: (term: string) => r<void>("Record", term),
@@ -300,6 +301,7 @@ export const api = {
   restartUpdate: () => up<void>("Restart"),
   startNet: (id: string, x: NetAsk) => e<void>("Start", id, x),
   stopNet: (id: string) => e<void>("Stop", id),
+  checkCli: (text: string) => e<CLIAnalysisFinding[]>("CheckCLI", text),
   cliAnalysis: (term: string, action: "enable" | "pause" | "resume" | "clear" | "disable") => e<void>("CLIAnalysis", term, action),
   lookup: (name: string, kind: string, server: string, through: string) => e<DnsRecord[]>("Lookup", name, kind, server, through),
   subnet: (text: string, split: number) => e<Subnet>("Subnet", text, split),

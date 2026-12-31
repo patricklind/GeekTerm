@@ -51,11 +51,20 @@ type TftpState struct {
 }
 
 func NewTftpService(c *Core, f *FileService) *TftpService {
-	return &TftpService{c: c, f: f, emit: func(name string, v any) {
+	s := &TftpService{c: c, f: f, emit: func(name string, v any) {
 		if a := application.Get(); a != nil {
 			a.Event.Emit(name, v)
 		}
 	}}
+	c.part("tftp", s.busy, s.Stop)
+	return s
+}
+
+// busy tells whether a file is on its way.
+func (s *TftpService) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.srv != nil && slices.ContainsFunc(s.log, func(e tftp.Event) bool { return e.State == "running" })
 }
 
 // load reads what was used last. The caller holds mu.
@@ -166,6 +175,9 @@ func (s *TftpService) Start(ctx context.Context, port int, allow string, write b
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.c.on("tftp"); err != nil { // Stop waits for the same lock
+		return err
+	}
 	s.load(ctx)
 	if s.srv != nil {
 		return errors.New("the server is running already")

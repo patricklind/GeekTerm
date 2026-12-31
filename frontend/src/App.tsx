@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api, message, type Command, type Effective, type Equipment, type Folder, type Highlight, type Item, type KeyMap, type Move, type Opening, type Preferences, type Preview, type ScheduleEnd, type ScriptEvent, type Session, type Settings, type Transfer, type Tree, type LockState, type OwnScheme, type Restored, type UpdateState } from "./api";
 import { KeysDialog } from "./keys";
 import { charsetName, CredentialsDialog, FolderDialog, QuestionDialog, MoveToDialog, QuickDialog, SessionDialog, SeveralDialog } from "./dialogs";
-import { SettingsDialog } from "./settings";
+import { has, NAMES, offFor, setOff, type Fn } from "./features";
+import { openAtFunctions, SettingsDialog } from "./settings";
 import { SchemesDialog } from "./schemes-dialog";
 import { HostKeysDialog } from "./hostkeys";
 import { StartupDialog } from "./startup";
@@ -35,6 +36,8 @@ import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
 import { useChanges } from "./send";
+import { isRiskyScript } from "./steps";
+import { forgetDiagnosis } from "./diagnose";
 import { ScriptsPanel, useRuns } from "./scripts";
 import { Term, type LogState, type Mark, type Retry, type Spec, type State } from "./term";
 import { ExportDialog, ImportDialog, ImportFrom } from "./transfer";
@@ -116,8 +119,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   }, [sideShown, tight]);
   const [dockLeft, setDockLeft] = useState(() => kept("dockLeft", false));
   useEffect(() => keep("dockLeft", dockLeft), [dockLeft]);
+  setOff(saved.off);
   const files = dock === "files", pad = dock === "scratchpad", scripts = dock === "scripts", configs = dock === "configs", network = dock === "network";
-  const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads(), [changes, clearChanges] = useChanges();
+  const [runs, clearRuns] = useRuns(), [reads, clearReads] = useReads(), [changes, clearChanges] = useChanges(Object.values(panes).map((p) => p.run));
   const [marked, setMarked] = useState<Highlight[]>([]); // until the window closes
   const keys = useRef<KeyMap[]>([]);
   const [keyList, setKeyList] = useState<KeyMap[]>([]);
@@ -663,6 +667,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   /** Started with a key, so there may be no panel to show how it goes. */
   const runScript = async (name: string, id: string) => {
     if (isShut()) return;
+    if (!has("scripts")) return sayOff("scripts");
     const p = live.current.panes[id];
     try {
       const x = (await api.scripts()).find((y) => y.name === name);
@@ -678,7 +683,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
           if (bad.length) { undo(); say(`${name}: ${terr(bad[0])}`, true); } else say(t("Running {name}", { name }));
         } catch (e) { undo(); throw e; }
       };
-      if (!isRisky(x.source.replace(/["'()\\]/g, "\n"))) return await go();
+      if (!isRiskyScript(x.source)) return await go();
       setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: true, body: <p>{t("The command may restart equipment or delete something.")}</p>, run: () => go().catch(fail) });
     } catch (e) { fail(e); }
   };
@@ -698,7 +703,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const mine = (term: string) => Object.values(live.current.panes).some((p) => p.run === term);
   const over = (panel: Dock, one: string, many: (n: number) => string) => (n: number, bad: number, inSight: boolean) => {
     const text = bad ? (n === 1 ? t("{what} did not finish", { what: one }) : t("{what}: {bad} of {n} did not finish", { what: one, bad, n })) : n === 1 ? t("{name} is done", { name: one }) : many(n);
-    if (!inSight) say(text, bad > 0, { label: t("Show"), run: () => setDock(panel) });
+    if (inSight) announce(text);
+    else say(text, bad > 0, { label: t("Show"), run: () => setDock(panel) });
     away(text);
   };
   useEnded(reads, mine, configs, over("configs", t("Reading the configuration"), (n) => t("{n} configurations were read", { n })));
@@ -747,7 +753,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       }
     }
     if (!p || (l.files && pane === p) || (x.state !== "done" && x.state !== "failed")) return;
-    say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed", x.state === "done" && !x.up ? { label: t("Show in folder"), run: () => { api.showTransfer(x.id).catch(fail); } } : { label: t("Show files"), run: () => { show(p.id); setDock("files"); } });
+    say(x.state === "done" ? t("{file} was transferred ({name})", { file: showHidden(x.name), name: p.title }) : `${showHidden(x.name)}: ${terr(x.error)}`, x.state === "failed", x.state === "done" && !x.up ? { label: t("Show in folder"), run: () => { api.showTransfer(x.id).catch(fail); } } : has("files") ? { label: t("Show files"), run: () => { show(p.id); setDock("files"); } } : undefined);
   }), [say, away]);
 
   // Files through the terminal itself.
@@ -805,6 +811,18 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       { label: t("Close tab"), run: () => closeTab(x) }, { label: t("Close the other tabs"), off: !others.length, run: () => closeMany(others) }] });
   };
 
+  // What belongs to a function that was turned off goes, here or in another window.
+  const offNow = saved.off.join(" ");
+  useEffect(() => { if (!has("diagnose")) forgetDiagnosis(); }, [offNow]);
+  useEffect(() => Events.On("changed", (e) => { if (e.data === "lock") forgetDiagnosis(); }), []);
+  useEffect(() => { if (dock && offFor(dock)) { setDock(""); focusTerm(); } }, [offNow, dock]);
+  useEffect(() => {
+    if (has("modem")) return;
+    // The program at the other end waits for an answer.
+    for (const p of Object.values(panes)) if (p.offer) { patchPane(p.id, { offer: "" }); api.refuseMove(p.run).catch(fail); sayOff("modem", p.title); }
+  }, [offNow, panes]);
+  const sayOff = (f: Fn, where = "") => say(`${where && `${where}: `}${t("{name} is turned off in the settings", { name: t(NAMES[f]) })}`, true, { label: t("Settings"), run: () => runRef.current("functions") });
+
   // ---- menu commands ----
   const run = (a: string) => {
     if (a.startsWith("open:")) return setWaiting((all) => [...all, JSON.parse(a.slice(5)) as Opening]);
@@ -815,6 +833,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     // Before the look at dialogs, as it is done already when it comes from the menu.
     if (a === "forget" || a === "forgot") return void (a === "forget" ? api.forget() : Promise.resolve()).then(() => say(t("Passwords are forgotten and password managers are locked. Terminals stay open.")), fail);
     if (open) return;
+    const gone = offFor(a);
+    if (gone) return sayOff(gone);
     const { tab, pane } = active();
     if (lacksTerminal(a, !!pane)) return say(t("Open a terminal first"), true);
     const turn = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
@@ -832,6 +852,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       }
       case "new-session": return setDialog({ k: "session", v: newSession(inFolder.current) });
       case "quick": case "credentials": case "keys": case "hostkeys": case "proxies": case "inventory": case "schedules": case "startup": case "settings": return setDialog({ k: a });
+      case "functions": openAtFunctions(); return setDialog({ k: "settings" });
       case "commands": return void api.commands().then((l) => { setCommands(l); setDialog({ k: a }); }, fail); // never an old or empty list
       case "key-map": return void api.keys().then((l) => { setKeyList(l); setDialog({ k: a }); }, fail);
       case "schemes": return void api.schemes().then((l) => setDialog({ k: a, v: l }), fail);
@@ -1006,8 +1027,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       { label: t("Highlight the selected text"), key: key("mark"), off: !markable(p), run: () => mark(p) }, ...(marked.length ? [{ label: t("Remove the highlighting again"), key: key("unmark"), run: () => setMarked([]) }] : []), { label: t("Send Break"), key: key("break"), off: p.state !== "connected", run: () => p.term.sendBreak() }, { label: t("Clear screen and history"), key: key("clear"), run: () => p.term.xterm.clear() }, null,
       { label: p.log === "off" ? t("Start log") : t("Stop log"), key: key("log"), off: p.state !== "connected", run: () => p.term.logging(p.log === "off" ? "on" : "off") },
       ...(p.log === "off" ? [] : [{ label: p.log === "on" ? t("Pause log") : t("Resume log"), key: key("log-pause"), run: () => p.term.logging(p.log === "on" ? "pause" : "resume") }]),
-      { label: t("File through the terminal…"), key: key("modem"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) },
-      { label: t("Files"), key: key("files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }, { label: editText(p), key: key("edit-session"), off: "local" in p.term.spec, run: () => editPane(p) }, null,
+      ...(!has("modem") ? [] : [{ label: t("File through the terminal…"), key: key("modem"), off: p.state !== "connected" || !!moves[p.run], run: () => setDialog({ k: "modem", pane: p }) }]),
+      ...(!has("files") ? [] : [{ label: t("Files"), key: key("files"), off: !p.files, run: () => { p.term.focus(); setDock("files"); } }]), { label: editText(p), key: key("edit-session"), off: "local" in p.term.spec, run: () => editPane(p) }, null,
       { label: t("Split right"), key: key("split-right"), run: () => splitPane("row") }, { label: t("Split down"), key: key("split-down"), run: () => splitPane("col") }, ...(tab && leaves(tab.layout).length > 1 ? [{ label: t("Move and arrange…"), run: () => placeMenu(e, p) }] : []), null, { label: t("Disconnect"), key: key("disconnect"), off: p.state === "closed" && !p.again, run: () => disconnect(p) }, { label: t("Close terminal"), key: key("close"), run: () => close(p.id) }] });
   };
 
@@ -1032,7 +1053,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   setChosen(pane ? chosen(keyList, pane.keys) : {});
   // The commands that suit the equipment come after the user's own.
   const suits = gear.find((k) => k.id === pane?.kind);
-  const offered: Offer[] = suits ? [...commands, ...suits.commands.map((text) => ({ name: text, text, enter: true, confirm: false, folder: suits.name, gear: true }))] : commands;
+  const own = has("commands") ? commands : [];
+  const offered: Offer[] = suits ? [...own, ...suits.commands.map((text) => ({ name: text, text, enter: true, confirm: false, folder: suits.name, gear: true }))] : own;
   const online = tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []));
   const pct = (n: number) => `${n * 100}%`;
   const status = (p: Pane) => statusOf(p, waits(p.id));
@@ -1055,11 +1077,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         <span className="grow" />
         <button className="anything" title={withKey(t("Command palette"), "palette")} onClick={() => run("palette")}><Icon name="search" />{t("Find anything")}</button>
         <span className="grow" />
-        <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : withKey(t("Files"), "files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>
-        <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>
-        <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>
-        <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" />{t("Configs")}</button>
-        <button title={t("Network tools")} aria-pressed={network} onClick={() => run("network")}><Icon name="net" />{t("Network")}</button>
+        {has("files") && <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : withKey(t("Files"), "files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>}
+        {has("scratchpad") && <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>}
+        {has("scripts") && <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>}
+        {has("configs") && <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" />{t("Configs")}</button>}
+        {has("network") && <button title={t("Network tools")} aria-pressed={network} onClick={() => run("network")}><Icon name="net" />{t("Network")}</button>}
         <button disabled={!pane} title={withKey(t("Split right"), "split-right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
         <button disabled={!pane} title={withKey(t("Split down"), "split-down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
         <button title={withKey(t("Settings"), "settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
@@ -1108,7 +1130,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
             {!tabs.length && <Start fresh={dialog?.k === "layouts"} tree={tree} run={run} open={openItems} layout={(x) => openLayout(x, true)} />}
             {find > 0 && pane && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
-          {prefs.commandBar && <CommandBar commands={offered} count={receivers} send={(text, ask, scope, sent) => sendCommand(text, true, ask, scope, undefined, sent)} saved={sendSaved} edit={() => run("commands")} back={focusTerm} onClose={() => run("command-bar")} />}
+          {prefs.commandBar && <CommandBar commands={offered} count={receivers} send={(text, ask, scope, sent) => sendCommand(text, true, ask, scope, undefined, sent)} saved={sendSaved} edit={has("commands") ? () => run("commands") : undefined} back={focusTerm} onClose={() => run("command-bar")} />}
         </section>
         {dock && <><Splitter className={`grip${dockLeft ? " left" : ""}`} label={t("Width of the panel")} across flip={!dockLeft} value={dockWidth} min={260} max={800} step={20} unit={t("pixels")} onPointerDown={resizeDock} set={setDockWidth} /><div className={`dock${dockLeft ? " left" : ""}`} style={{ width: dockWidth }} onPointerDown={(e) => { const h = (e.target as Element).closest(".dock > * > header"); if (h) carry(e, { k: "dock" }, h.querySelector("strong")?.textContent ?? ""); }}>
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
@@ -1116,7 +1138,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         {pad && <Scratchpad can={pane?.state === "connected"} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
         {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
         {configs && <ConfigPanel changes={changes} clearChanges={clearChanges} reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
-        {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} term={pane?.state === "connected" ? pane.run : ""} title={pane?.title ?? ""} deviceKind={pane?.kind ?? ""} onClose={() => run("network")} />}
+        {network && <NetPanel detail={pane ? ("quick" in pane.term.spec ? pane.term.spec.quick.host : pane.detail) : ""} term={pane?.state === "connected" ? pane.run : ""} ssh={pane?.state === "connected" ? pane.files : ""} read={() => pane?.term.plainText() ?? null} title={pane?.title ?? ""} deviceKind={pane?.kind ?? ""} onClose={() => run("network")} />}
         </div></>}
       </main>
       <footer className="status"><span>{pane ? <><i className={`dot ${status(pane)}`} />{stateText[status(pane)]}</> : "GeekTerm"}</span>{pane && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && <span className="error">{t("Not encrypted")}</span>}{pane && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{renewal && ["available", "fetching", "ready"].includes(renewal.state) && <button className="sign" onClick={() => run("update")}>{renewal.state === "ready" ? t("Restart to update") : renewal.state === "fetching" ? t("Fetching {percent} %", { percent: renewal.percent }) : t("Version {version} is out", { version: renewal.version })}</button>}{renewal?.state === "idle" && renewal.error && <button className="sign" onClick={() => run("update")}>{t("The update failed")}</button>}{prefs.updates === "ask" && renewal?.state === "idle" && !renewal.error && <button className="sign" onClick={() => run("update")}>{t("Updates?")}</button>}{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && <span>{charsetName(pane?.charset)} · xterm</span>}</footer>

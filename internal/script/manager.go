@@ -33,7 +33,24 @@ type Manager struct {
 	Audit  func(kind, detail string)
 
 	mu   sync.Mutex
-	runs map[string]context.CancelCauseFunc
+	runs map[string]run
+}
+
+type run struct {
+	kind string // the audit name it was started under
+	stop context.CancelCauseFunc
+}
+
+// Busy tells whether something with a kind that begins like this is running.
+func (m *Manager) Busy(kind string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.runs {
+		if strings.HasPrefix(r.kind, kind) {
+			return true
+		}
+	}
+	return false
 }
 
 // Start runs a script in a terminal and returns the name of the run.
@@ -59,9 +76,9 @@ func (m *Manager) Do(term, name, audit string, emit func(Event), work func(tap *
 	id := rand.Text()
 	m.mu.Lock()
 	if m.runs == nil {
-		m.runs = map[string]context.CancelCauseFunc{}
+		m.runs = map[string]run{}
 	}
-	m.runs[id] = cancel
+	m.runs[id] = run{audit, cancel}
 	m.mu.Unlock()
 	if m.Audit != nil {
 		m.Audit(audit, name+" "+tap.Name+" "+tap.Host)
@@ -155,9 +172,9 @@ func (p *printer) flush() {
 func (m *Manager) Stop(ids ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, cancel := range m.runs {
+	for id, r := range m.runs {
 		if len(ids) == 0 || slices.Contains(ids, id) {
-			cancel(errStopped)
+			r.stop(errStopped)
 		}
 	}
 }

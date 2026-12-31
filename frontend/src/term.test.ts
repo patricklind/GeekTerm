@@ -108,3 +108,14 @@ test("a user name that worked is used again, and forgotten when the login fails"
   x.ended("refused", true);
   expect(x.user).toBe("");
 });
+
+test("the text to check is what is marked, or the newest lines in one piece each", () => {
+  const read = (rows: [string, boolean?][], marked = "", limit?: number) => {
+    const line = ([s, isWrapped = false]: [string, boolean?]) => ({ isWrapped, translateToString: (trim: boolean) => (trim ? s.trimEnd() : s) });
+    const x = Object.assign(Object.create(Term.prototype), { xterm: { getSelection: () => marked, buffer: { active: { length: rows.length, getLine: (i: number) => line(rows[i]) } } } }) as InstanceType<typeof Term>;
+    return x.plainText(limit);
+  };
+  expect(read([["sw1#show log  "], ["Interface Gi1/0/1 "], ["is down   ", true], ["sw1#    "], ["     "]])).toEqual({ text: "sw1#show log\nInterface Gi1/0/1 is down\nsw1#", marked: false });
+  expect(read([["a"]], "only this")).toEqual({ text: "only this", marked: true });
+  expect(read([["old"], ["new"]], " ", 4)).toEqual({ text: "new", marked: false });
+});

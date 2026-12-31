@@ -131,8 +131,16 @@ const (
 )
 
 // The preferences that belong to one computer: its screen, its fonts and disks,
-// what it starts with, and how careful it is.
-var ownPreferences = []string{"logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+// what it starts with, which functions are used, and how careful it is.
+var ownPreferences = []string{"off", "logDir", "shell", "updates", "notices", "restore", "uiSize", "fontFamily", "fontSize", "language", "screenReader", "lockMinutes", "confirmPaste", "confirmClose"}
+
+// dropOwn takes them out. Capital letters do not matter when it is read, so
+// they do not here either.
+func dropOwn[V any](m map[string]V) {
+	maps.DeleteFunc(m, func(k string, _ V) bool {
+		return slices.ContainsFunc(ownPreferences, func(own string) bool { return strings.EqualFold(own, k) })
+	})
+}
 
 // lists are settings that hold several things, each with a name of its own.
 var lists = map[string]struct {
@@ -295,9 +303,7 @@ func localData(ctx context.Context, tx *sql.Tx, known map[string]cloud.Entry, me
 			if json.Unmarshal([]byte(v), &m) != nil {
 				continue // it is not used here either
 			}
-			for _, k := range ownPreferences {
-				delete(m, k)
-			}
+			dropOwn(m)
 			out[name] = pack(m)
 		default:
 			if !json.Valid([]byte(v)) {
@@ -544,9 +550,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 			if r.Gone || json.Unmarshal(r.Value, &m) != nil {
 				continue
 			}
-			for _, k := range ownPreferences {
-				delete(m, k)
-			}
+			dropOwn(m)
 			v, err := readSetting(ctx, tx, kind)
 			if err != nil {
 				return w, err

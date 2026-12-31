@@ -19,7 +19,7 @@ const text = (n: ReactNode): string => (Array.isArray(n) ? n.map(text).join("") 
 test("the search in the settings finds what is on the buttons, and everyday words", async () => {
   const { SettingsDialog } = await import("./settings"), { setLanguage } = await import("./i18n");
   const find = (q: string) => {
-    const draw = () => { hooks.at = 0; return parts(SettingsDialog({ prefs: { defaults: {}, fontFamily: "", theme: "system" } as unknown as Preferences, preview() {}, open() {}, onSaved() {}, onClose() {} })); };
+    const draw = () => { hooks.at = 0; return parts(SettingsDialog({ prefs: { defaults: {}, off: [], fontFamily: "", theme: "system" } as unknown as Preferences, preview() {}, open() {}, onSaved() {}, onClose() {} })); };
     draw().find((e) => e.props.type === "search")!.props.onChange({ target: { value: q } });
     return draw().filter((e) => e.props.className === "line").map(text).join("\n");
   };

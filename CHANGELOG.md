@@ -8,6 +8,9 @@
 - Files: **Send only the new ones** when some of the files are on the server already, a name filter, a choice of order, tick boxes for permissions, and **Show in folder** when a transfer is done.
 - Sessions: **Save a password…** without making a credential profile first, **Move to folder…**, and port forwards as fields instead of a syntax.
 - **I use a screen reader** in the first steps and in the command palette.
+- Settings > Functions turns off what you do not use: saved commands, scripts, configurations, scheduled reading, files, a file through the terminal, the TFTP server, network tools, Diagnose, inventory and the scratchpad. What is off is gone from menus, toolbar, command palette and keys, and does not run in the background. Nothing you have saved is deleted, and everything is on until you choose otherwise. The choice is for this computer only.
+- Scripts can be made without code: write the commands, one on each line, and choose whether the answers are saved in a file. There are steps for waiting, answering a question, pressing a key and entering the saved password; GeekTerm waits for the question before it answers. The code is still there for those who want it, and scripts you already have work as before; the simple ones, and recordings, are shown as steps too.
+- Diagnose checks what the terminal shows, or only what is marked, with one button. The same fault on many ports is told of once, counters say which interface they are from, and native VLAN, duplex, MAC flapping, OSPF and BGP messages from Cisco equipment are recognised.
 
 ### Improvements
 - When a connection or a login fails, GeekTerm says in plain words what is wrong and what to do, also for keys, jump hosts, proxies, certificates, serial ports and files.
@@ -22,6 +25,9 @@
 - The menus and the file windows of macOS follow the language of GeekTerm.
 - **Forget Typed Passwords** is the new name of Lock and Forget Passwords. A bug report can be copied and sent without an account on GitHub.
 - **Duplicate** opens a copy that is not saved until you choose Save.
+- Configurations: when the equipment refuses a line, the line is shown, and **Correct and send again** opens what you wrote. Versions from the same minute show their seconds.
+- Scripts and Configurations tell why a button cannot be used, and a script without a name is called after its first command.
+- Network tools offer the way through SSH only for a terminal that has an SSH connection.
 
 ### Fixes
 - Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.

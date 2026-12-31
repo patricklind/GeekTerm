@@ -235,6 +235,9 @@ func (c *Core) lookAtSchedules(now time.Time) {
 	if c.Locked() {
 		return // the password managers are closed too
 	}
+	if c.on("schedules") != nil {
+		return
+	}
 	ctx := c.plans.ctx
 	list, err := setting[Schedule](ctx, c, schedulesKey)
 	if err != nil {
@@ -397,6 +400,9 @@ func (c *Core) runSchedule(x Schedule, slot int64, now time.Time) error {
 	defer p.mu.Unlock()
 	if p.shut {
 		return errors.New("GeekTerm is closing")
+	}
+	if err := c.on("schedules"); err != nil { // halt waits for the same lock
+		return err
 	}
 	if p.runs[x.ID] != nil {
 		return errors.New("the schedule is already running")

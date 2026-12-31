@@ -23,7 +23,7 @@ setLanguage("en");
 type El = ReactElement<Record<string, any>>;
 const parts = (n: ReactNode): El[] => (Array.isArray(n) ? n.flatMap(parts) : n && typeof n === "object" && "props" in n ? [n as El, ...parts((n as El).props.children)] : []);
 const text = (n: ReactNode): string => (Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" && "props" in n ? text((n as El).props.children) : typeof n === "string" ? n : "");
-const draw = () => { hooks.at = 0; return parts(NetPanel({ detail: "", term: "", title: "", deviceKind: "", onClose() {} })); };
+const draw = () => { hooks.at = 0; return parts(NetPanel({ detail: "", term: "", ssh: "", title: "", deviceKind: "", read: () => null, onClose() {} })); };
 const settle = () => new Promise((r) => setTimeout(r));
 const first = () => draw().filter((e) => e.props["data-area"] === "");
 const page = (n: number) => draw().find((e) => e.type === "pages")!.props.set(n);

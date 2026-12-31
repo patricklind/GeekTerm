@@ -1,9 +1,9 @@
 // Small tools beside the terminal: ping, traceroute, ports, DNS, subnets and owners.
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
-import { api, message, type CLIAnalysisEvent, type CLIAnalysisFinding, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
-import { diagnose, MAX_DIAGNOSTIC_CHARS, type Finding } from "./diagnostics";
-import { rankFaults, type RankedFault } from "./playbook";
+import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type Owner, type PlannedSubnet, type Subnet } from "./api";
+import { DiagnosePanel, type Shown } from "./diagnose";
+import { has } from "./features";
 import { locale, t, terr } from "./i18n";
 import { divisions, hostOf, pingTime } from "./logic";
 import { lacksSize, pingWords, portWords, routeWords, typedHost, typedName, typedOwner, withPort, type Ran } from "./networds";
@@ -17,12 +17,6 @@ const TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"];
 const wrote = { at: PING, host: "", family: "", count: "0", size: "", whole: false, ports: "22, 23, 80, 443", kind: "", server: "", net: "", split: "", hostCounts: "", who: "", through: false };
 
 const IP = /^\d{1,3}(\.\d{1,3}){3}$/;
-const sourceLink = (raw: string): { href: string; host: string } | null => {
-  try {
-    const url = new URL(raw);
-    return url.protocol === "https:" || url.protocol === "http:" ? { href: url.href, host: url.hostname } : null;
-  } catch { return null; }
-};
 const lengthOf = (x: Subnet) => Number(x.network.split("/")[1]);
 const widthOf = (x: Subnet) => (x.mask ? 32 : 128);
 const maskOf = (n: number) => [0, 8, 16, 24].map((i) => 256 - 2 ** (8 - Math.min(8, Math.max(0, n - i)))).join(".");
@@ -36,135 +30,11 @@ const macFacts = (m: Mac, inside: boolean): [string, string][] => [
   [t("With dots"), m.dots], [t("With hyphens"), m.hyphens], [t("IPv6 on the link"), inside ? "" : m.link],
 ];
 
-function DiagnosePanel({ term, title, deviceKind }: { term: string; title: string; deviceKind: string }) {
-  const [paste, setPaste] = useState(""), [findings, setFindings] = useState<Finding[] | null>(null), [checked, setChecked] = useState(0);
-  const [query, setQuery] = useState(""), [context, setContext] = useState(""), [allMatches, setAllMatches] = useState(false);
-  const [matches, setMatches] = useState<RankedFault[]>([]), [searching, setSearching] = useState(false);
-  const [analysis, setAnalysis] = useState<"off" | "on" | "paused">("off");
-  const [liveFindings, setLiveFindings] = useState<CLIAnalysisFinding[]>([]);
-  const [liveAnnouncement, setLiveAnnouncement] = useState("");
-  const announcementNumber = useRef(0);
-  const [liveError, setLiveError] = useState("");
-  const run = (text: string) => { setFindings(diagnose(text)); setChecked(Date.now()); };
-  useEffect(() => {
-    setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); setLiveError(""); announcementNumber.current = 0;
-    if (!term) return;
-    const off = Events.On("cli-analysis", (event) => {
-      const value = event.data as CLIAnalysisEvent;
-      if (value.term !== term) return;
-      announcementNumber.current += 1;
-      setLiveAnnouncement(t("CLI event matched: {finding} ({id}), event {number}", { finding: value.finding.faultType, id: value.finding.id, number: announcementNumber.current }));
-      setLiveFindings((current) => [value.finding, ...current.filter((item) => item.id !== value.finding.id)].slice(0, 12));
-    });
-    const changed = Events.On("changed", (event) => {
-      if (event.data === "lock") { setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); }
-    });
-    return () => { off(); changed(); void api.cliAnalysis(term, "disable").catch(() => {}); };
-  }, [term]);
-  const setLive = async (action: "enable" | "pause" | "resume" | "clear" | "disable") => {
-    if (!term) return;
-    setLiveError("");
-    try {
-      await api.cliAnalysis(term, action);
-      if (action === "enable" || action === "resume") setAnalysis("on");
-      if (action === "pause") setAnalysis("paused");
-      if (action === "disable") { setAnalysis("off"); setLiveFindings([]); setLiveAnnouncement(""); }
-      if (action === "clear") { setLiveFindings([]); setLiveAnnouncement(""); }
-    } catch (error) { setLiveError(message(error)); }
-  };
-  const searchText = query.trim() || findings?.map((item) => `${item.title} ${item.evidence}`).join(" ") || "";
-  const showResults = !!searchText.trim();
-  useEffect(() => {
-    let active = true;
-    setMatches([]);
-    if (!showResults) { setSearching(false); return () => { active = false; }; }
-    setSearching(true);
-    void rankFaults(searchText, context, allMatches ? 500 : 5).then((result) => {
-      if (active) setMatches(result);
-    }).finally(() => { if (active) setSearching(false); });
-    return () => { active = false; };
-  }, [searchText, context, allMatches, showResults]);
-  const catalogueId = "NOC Network Fault Database v2.0 · CSV SHA-256 " + "dcfdf09317e6dbc33c80eea6fa3d4bf6" + "3c3419c00bd48b63cb7d7c94121c53a3";
-  const cliSignatureHash = "875544f46b7113c44e3c2dad7dde1a8f" + "64d0f1b07bac0ee0ffa285655e1c7a89";
-  return <section className="diagnose">
-    <p className="note">{t("The checks run on this computer. They do not connect to a device or send terminal text anywhere.")}</p>
-    <section className="cli-analysis" aria-label={t("Live CLI analysis")}>
-      <h3>{t("Live CLI analysis")}</h3>
-      <p className="note">{t("CLI checks use 109 licensed parser signatures plus local generic interface and counter patterns · CSV SHA-256 {checksum}", { checksum: cliSignatureHash })}</p>
-      {!term ? <p className="note" role="status">{t("Connect a terminal to enable incoming CLI pattern recognition.")}</p> : <>
-        <p className="note">{t("Terminal: {name}. Only incoming text is checked. No commands are sent; analysis stores no transcript.", { name: title })}</p>
-        <p className="note">{t("Existing session logging remains separate and follows its current setting.")}</p>
-        {deviceKind && <p className="note">{t("Saved equipment profile hint: {kind}. Confirm it; the release is not known.", { kind: deviceKind })}</p>}
-        <p role="status">{t("CLI analysis state: {state}", { state: analysis === "on" ? t("On") : analysis === "paused" ? t("Paused") : t("Off") })}</p>
-        {liveAnnouncement && <p role="status">{liveAnnouncement}</p>}
-        <div className="acts">
-          {analysis === "off" ? <button type="button" className="primary" onClick={() => void setLive("enable")}>{t("Enable CLI analysis")}</button> : <>
-            {analysis === "on" ? <button type="button" onClick={() => void setLive("pause")}>{t("Pause analysis")}</button> : <button type="button" onClick={() => void setLive("resume")}>{t("Resume analysis")}</button>}
-            <button type="button" onClick={() => void setLive("clear")}>{t("Clear findings")}</button>
-            <button type="button" onClick={() => void setLive("disable")}>{t("Disable analysis")}</button>
-          </>}
-        </div>
-      </>}
-      {liveError && <p className="error" role="alert">{liveError}</p>}
-      {term && analysis === "on" && liveFindings.length === 0 && !liveAnnouncement && <p className="note" role="status">{t("No supported signature has matched yet. This does not show that the network is healthy.")}</p>}
-      {liveFindings.length > 0 && <div className="noc-results"><h4>{t("Possible CLI events")}</h4><p className="note">{t("Pattern matches are clues, not confirmed root causes. Verify platform and release before acting.")}</p>
-        <ul>{liveFindings.map((item) => <li key={item.id}><details className="fault-guide" open><summary>{item.faultType} · {item.id}</summary>
-          <p><b>{t("Observed output")}:</b> <code>{item.evidence}</code></p>
-          <p><b>{t("Platform hint")}:</b> {item.vendor} · {item.platform} · {item.subsystem}</p>
-          <p className="note">{t("The device release and platform match have not been verified.")}</p>
-          <p>{item.meaning}</p>
-          {item.possibleCauses && <p><b>{t("Possible causes")}:</b> {item.possibleCauses}</p>}
-          <p><b>{t("Next safe check")}:</b> {item.safeNextCheck}</p>
-          <p className="note">{t("Source confidence")}: {item.confidence}. {t("This is not a probability.")}</p>
-          {sourceLink(item.sourceUrl) && <p><a href={sourceLink(item.sourceUrl)!.href} target="_blank" rel="noreferrer">{item.sourceTitle}</a></p>}
-          <button type="button" aria-label={t("Dismiss {finding} ({id})", { finding: item.faultType, id: item.id })} onClick={() => setLiveFindings((current) => current.filter((value) => value.id !== item.id))}>{t("Dismiss finding")}</button>
-        </details></li>)}</ul>
-      </div>}
-    </section>
-    <p className="note">{t("The bundled catalogue contains 500 context-specific scenarios, not 500 independent root causes. Matches are hypotheses, not proof.")}<br />{catalogueId}</p>
-    <label><span>{t("Symptom or catalogue search")}</span><input value={query} maxLength={4096} autoComplete="off" onChange={(e) => { setQuery(e.target.value); setAllMatches(false); }} /></label>
-    <label><span>{t("Optional platform or network context")}</span><input value={context} maxLength={1024} autoComplete="off" placeholder={t("Vendor, model, interface, VLAN, VRF, protocol or port")} onChange={(e) => { setContext(e.target.value); setAllMatches(false); }} /></label>
-    {showResults && <div className="noc-results">
-      <h3>{t("Ranked catalogue matches")}</h3>
-      {searching ? <p role="status">{t("Searching the local catalogue…")}</p> : matches.length === 0 ? <p role="status">{t("No close catalogue match. Start with impact, a known-good path, recent changes and the physical link.")}</p> : <>
-        <p className="note">{allMatches ? t("Showing {n} catalogue matches.", { n: matches.length }) : t("Showing the best {n} matches. The score is a text-match aid, not a probability.", { n: matches.length })}</p>
-        <ol>{matches.map(({ guide, reasons }) => <li key={guide.id}>
-          <details className="fault-guide"><summary>{guide.title} ({guide.id})</summary>
-            <p className="note">{t("Match reasons")}: {reasons.map((reason) => t(`Matched ${reason.kind} terms: {terms}`, { terms: reason.terms.join(", ") })).join("; ")}</p>
-            <p><b>{t("Category")}:</b> {guide.category} · <b>{t("Suggested severity") }:</b> {guide.severity} ({t("advisory only")})</p>
-            <p><b>{t("Symptoms")}:</b> {guide.symptoms}</p><p><b>{t("Checks")}:</b> {guide.checks}</p>
-            <p><b>{t("Possible causes")}:</b> {guide.causes}</p><p><b>{t("Suggested remediation")}:</b> {guide.remediation}</p>
-            {guide.triage_path && <p><b>{t("Triage path")}:</b> {guide.triage_path}</p>}
-            {guide.evidence_to_capture && <p><b>{t("Evidence to capture")}:</b> {guide.evidence_to_capture}</p>}
-            {guide.change_risk_rollback && <p><b>{t("Change risk and rollback")}:</b> {guide.change_risk_rollback}</p>}
-            <p><b>{t("Validation")}:</b> {guide.validation}</p>
-            {guide.commands && <p><b>{t("Reference commands")}:</b> <code>{guide.commands}</code> <CopyButton text={guide.commands} /><br />{t("Commands are reference text only. Verify syntax and change approval for the exact device; GeekTerm will not run them.")}</p>}
-            <p className="note">{t("Vendor context")}: {guide.vendors || t("Not specified")} · {guide.confidence || t("Confidence not stated")} · {guide.last_reviewed || t("Review date not stated")}</p>
-            <p className="guide-sources"><b>{t("Sources")}:</b> {guide.sources.split(";").map((source) => sourceLink(source.trim())).filter((source): source is { href: string; host: string } => source !== null).map((source, index) => <a href={source.href} target="_blank" rel="noreferrer" key={`${guide.id}:${index}`}>{source.host}</a>)}</p>
-          </details>
-        </li>)}</ol>
-        {!allMatches && matches.length === 5 && <button type="button" onClick={() => setAllMatches(true)}>{t("Show all matches")}</button>}
-      </>}
-    </div>}
-    <p className="note">{t("Catalogue scenarios are general reference. Confirm device-specific details and change approval before acting.")}</p>
-    <p className="note">{t("Paste only the output excerpt you want to analyze. It is processed locally.")}</p>
-    <label><span>{t("Paste terminal output")}</span><textarea rows={7} maxLength={MAX_DIAGNOSTIC_CHARS} className="mono" value={paste} spellCheck={false} onChange={(e) => setPaste(e.target.value)} /></label>
-    <button type="button" disabled={!paste.trim()} onClick={() => run(paste)}>{t("Analyze pasted output")}</button>
-    {findings && <>
-      <p className="note">{t("Analyzed at {time}", { time: new Date(checked).toLocaleTimeString(locale()) })}</p>
-      <ul className="findings" aria-label={t("Findings")}>
-        {findings.map((item, i) => <li key={`${item.title}:${i}`} className={item.severity}>
-          <strong>{t(item.severity === "alarm" ? "Alarm" : item.severity === "warning" ? "Warning" : "Information")}: {t(item.title)}</strong>
-          {item.evidence && <pre>{item.evidence}</pre>}
-          <p>{t(item.next)}</p>
-        </li>)}
-      </ul>
-    </>}
-  </section>;
-}
-
-export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail: string; term: string; title: string; deviceKind: string; onClose: () => void }) {
-  const [v, setV] = useState({ ...wrote, host: wrote.host || hostOf(detail) });
+/** term: a connected terminal. ssh: the same, if tools can go through it. */
+export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose }: { detail: string; term: string; ssh: string; title: string; deviceKind: string; read: () => Shown | null; onClose: () => void }) {
+  const [state, setV] = useState(() => ({ ...wrote, host: wrote.host || hostOf(detail) }));
+  // Diagnose can be turned off while it is shown.
+  const v = state.at === DIAG && !has("diagnose") ? { ...state, at: PING } : state;
   const set = (x: Partial<typeof wrote>) => setV((old) => ({ ...old, ...x }));
   Object.assign(wrote, v);
   const [lines, setLines] = useState<string[]>([]), [ports, setPorts] = useState<NetPort[]>([]), [records, setRecords] = useState<DnsRecord[] | null>(null), [net, setNet] = useState<Subnet | null>(null), [asked, setAsked] = useState(false); // asked: not only written, so a mistake is told as one
@@ -214,12 +84,12 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
 
   useEffect(() => { if (v.at === WHO) void api.makers().then(setMakers, () => {}); }, [v.at]);
 
-  const can = v.at !== NET && v.at !== WHO, far = can && v.through, through = far ? term : "";
+  const can = v.at !== NET && v.at !== WHO, far = can && v.through, through = far ? ssh : "";
   const clear = () => { setErr(""); setAnswer(null); setLines([]); setPorts([]); setRecords(null); setOwner(null); low.current = true; };
   const go = async () => {
     if (v.at === NET) { setAsked(true); return void calculate(() => true); }
     if (live) { setRan((x) => ({ ...x, count: 0, early: Date.now() - began.current < 3000 })); return void api.stopNet(live); }
-    if (far && !term) return; // never from this computer instead
+    if (far && !ssh) return; // never from this computer instead
     clear();
     if (v.at === PING) setAnswer({ ms: "", at: Date.now() }); // so that silence from the start is seen too
     setFrom(far ? title : "");
@@ -275,10 +145,10 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
   const terminal = hostOf(detail), choices = net ? divisions(lengthOf(net), widthOf(net)) : [];
   return (
     <aside className="files network" aria-label={t("Network tools")}>
-      <header><strong>{t("Network tools")}</strong><button data-area={v.at === DIAG ? "" : undefined} aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
-      <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")], [DIAG, t("Diagnose")]]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
+      <header><strong>{t("Network tools")}</strong><button data-area={v.at === DIAG && !title ? "" : undefined} aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
+      <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")], ...(has("diagnose") ? [[DIAG, t("Diagnose")] as [number, string]] : [])]} at={v.at} set={(at) => { setErr(""); set({ at }); }} />
       <form className={v.at === DIAG ? "diagnose-form" : undefined} onKeyDown={(e) => { if (busy && e.key === "Enter" && (e.target as Element).tagName === "INPUT") e.preventDefault(); /* only the button stops it */ }} onSubmit={(e) => { e.preventDefault(); if (v.at !== DIAG) void go(); }}>
-        {v.at === DIAG ? <DiagnosePanel term={term} title={title} deviceKind={deviceKind} /> : v.at === NET ? <>
+        {v.at === DIAG ? <DiagnosePanel term={term} title={title} deviceKind={deviceKind} read={read} /> : v.at === NET ? <>
           <label><span>{t("Address or network")}</span><input data-area="" className="mono" value={v.net} placeholder={t("such as {example}", { example: "10.1.2.0/24" })} spellCheck={false} autoCapitalize="off" onChange={(e) => { setAsked(false); invalidatePlan(); set({ net: e.target.value }); }} /></label>
           {IP.test(terminal) && !v.net.startsWith(terminal) && <button type="button" className="link" onClick={() => { invalidatePlan(); set({ net: terminal + "/24" }); }}>{t("Use {host} from the terminal", { host: terminal })}</button>}
           {net?.mask && lacksSize(v.net) && <p className="note" role="status">{t("No size was written, so this is one address only. Choose the mask below; /24 is common in small networks.")}</p>}
@@ -297,8 +167,8 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
             <label><span>{t("DNS server")}</span><input className="mono" value={v.server} placeholder={far ? "10.1.2.3" : t("That of this computer")} required={far} spellCheck={false} onChange={(e) => set({ server: e.target.value })} /></label>
           </> : !far && <label><span>{t("Address family")}</span><select value={v.family} disabled={!!live} onChange={(e) => set({ family: e.target.value })}><option value="">{t("Automatic")}</option><option value="4">IPv4</option><option value="6">IPv6</option></select></label>}
           {v.at === PORTS && <label><span>{t("Ports")}</span><input className="mono" value={v.ports} readOnly={!!live} onChange={(e) => set({ ports: e.target.value })} /></label>}
-          {can && (term || v.through) && <label className="check"><input type="checkbox" checked={v.through} disabled={!!live} onChange={(e) => set({ through: e.target.checked })} />{live && from ? t("Through the SSH connection to {name}", { name: from }) : term ? t("Through the SSH connection to {name}", { name: title }) : t("Through an SSH connection")}</label>}
-          {far && !term && !live && <p className="note" role="status">{t("This terminal has no SSH connection. Choose another, or untick it to use this computer.")}</p>}
+          {can && (ssh || v.through) && <label className="check"><input type="checkbox" checked={v.through} disabled={!!live} onChange={(e) => set({ through: e.target.checked })} />{live && from ? t("Through the SSH connection to {name}", { name: from }) : ssh ? t("Through the SSH connection to {name}", { name: title }) : t("Through an SSH connection")}</label>}
+          {far && !ssh && !live && <p className="note" role="status">{t("This terminal has no SSH connection. Choose another, or untick it to use this computer.")}</p>}
           {v.at === PING && <>
             <label><span>{t("How many")}</span><select value={v.count} disabled={!!live} onChange={(e) => set({ count: e.target.value })}><option value="0">{t("Until I stop it")}</option>{[5, 20, 100].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span>{t("Bytes in each")}</span><input type="number" min={0} max={65000} value={v.size} placeholder={t("Automatic")} readOnly={!!live} onChange={(e) => set({ size: e.target.value })} /></label>
@@ -306,12 +176,12 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
           </>}
         </>}
         {other && <p className="note" role="status">{t("{tool} is still running. Stop it to use this one.", { tool: other })}</p>}
-        {v.at !== DIAG && <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{other ? t("Stop {tool}", { tool: other }) : t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !term)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>}
+        {v.at !== DIAG && <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{other ? t("Stop {tool}", { tool: other }) : t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !(v.at === WHO ? v.who : v.host).trim() || (far && !ssh)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>}
       </form>
       {err && (v.at === NET && !asked ? <p className="note" role="status">{err}</p> : <p className="error" role="alert">{err}</p>)}
       {planError && v.at === NET && <p className="error" role="alert">{terr(planError)}</p>}
       <p className="hear" role="status">{!here ? "" : live ? (v.at === PING && answer ? (silent ? t("No answer") : answer.ms ? t("Answers") : "") : "") : means.length ? means.join(" ") : lines.length || records || owner ? t("Finished") : ""}</p>
-      <div className="found" aria-busy={!!live}>
+      {v.at !== DIAG && <div className="found" aria-busy={!!live}>
         {here && from && (lines.length > 0 || records) && <p className="note">{t("From {name}", { name: from })}</p>}
         {means.map((x) => <p key={x}>{x}</p>)}
         {here && v.at === PING && live && answer && (answer.ms || silent) && <p className={`answer${silent ? " bad" : ""}`}><i className={`dot ${silent ? "closed" : "connected"}`} /><b>{silent ? t("No answer") : t("Answers")}</b> {!silent ? `${answer.ms} ms` : answer.ms && t("last {n} s ago", { n: quiet })}</p>}
@@ -331,8 +201,8 @@ export function NetPanel({ detail, term, title, deviceKind, onClose }: { detail:
           {unknown && <div className="acts"><button disabled={fetching} onClick={() => void fetchMakers()}>{fetching ? t("Loading…") : makers ? t("Fetch the list again") : t("Fetch the list of makers")}</button></div>}
         </>}
         {live && here && !lines.length && !records && <p className="note" role="status">{t("Loading…")}</p>}
-        {v.at !== NET && v.at !== DIAG && !live && !(here && (lines.length || records || owner)) && !err && <p className="note">{v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") + " " + t("A name is first sent to DNS, to find its address.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
-      </div>
+        {v.at !== NET && !live && !(here && (lines.length || records || owner)) && !err && <p className="note">{v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") + " " + t("A name is first sent to DNS, to find its address.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
+      </div>}
     </aside>
   );
 }

@@ -12,7 +12,7 @@ export type Offer = Command & { gear?: boolean };
 /** In the order of their first command. */
 export const commandFolders = (l: Command[]) => [...new Set(l.map((c) => c.folder).filter(Boolean))];
 
-export function CommandBar({ commands, count, send, saved, edit, back, onClose }: { saved: (c: Command, scope: Scope) => void; commands: Command[]; count: (s: Scope) => number; /** sent is told when it is on its way, and whether it may be kept here. */ send: (text: string, ask: boolean, scope: Scope, sent: (keep: boolean) => void) => void; edit: () => void; /** Gives the keyboard to the terminal. */ back: () => void; onClose: () => void }) {
+export function CommandBar({ commands, count, send, saved, edit, back, onClose }: { saved: (c: Command, scope: Scope) => void; commands: Command[]; count: (s: Scope) => number; /** sent is told when it is on its way, and whether it may be kept here. */ send: (text: string, ask: boolean, scope: Scope, sent: (keep: boolean) => void) => void; edit?: () => void; /** Gives the keyboard to the terminal. */ back: () => void; onClose: () => void }) {
   const [text, setText] = useState(""), [scope, setScope] = useState<Scope>("pane");
   // Kept in memory only: a password typed here by mistake must not be saved.
   const history = useRef<string[]>([]), at = useRef(0), input = useRef<HTMLInputElement>(null);
@@ -58,7 +58,7 @@ export function CommandBar({ commands, count, send, saved, edit, back, onClose }
       <button disabled={off} onClick={() => { input.current!.focus(); go(); }}>{t("Send")}</button>
       <div className="buttons">{commandFolders(commands).map((n) => <button key={`f${n}`} disabled={off} aria-haspopup="menu" onClick={(e) => drop(e, n)}><Icon name="folder" />{n}</button>)}{commands.map((c, i) => !c.folder && <button key={i} disabled={off} title={c.text} onClick={() => choose(c)}>{c.name}</button>)}</div>
       {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
-      <button onClick={edit}>{t("Edit…")}</button>
+      {edit && <button onClick={edit}>{t("Edit…")}</button>}
       <button aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
     </div>
   );
