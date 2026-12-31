@@ -488,9 +488,13 @@ func (s *SystemService) Info() Info {
 	return i
 }
 
-// ShowFolder opens the folder with the logs or the data in the file manager.
+// Forget closes the password managers and forgets passwords that were typed.
+func (s *SystemService) Forget() { s.c.Lock() }
+
+// ShowFolder opens the folder with the logs, the data or the files of scripts
+// in the file manager.
 func (s *SystemService) ShowFolder(what string) error {
-	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir}[what]
+	dir := map[string]string{"logs": s.c.Engine.LogDir(), "data": s.c.Dir, "scripts": s.c.Scripts.Dir()}[what]
 	if dir == "" {
 		return errors.New("unknown folder")
 	}

@@ -46,7 +46,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome", "update":
 		d.newWindow(action)
 	}
 }
@@ -130,7 +130,10 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow("") })
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))
-	item(f, "Lås og glem adgangskoder", "Lock and Forget Passwords", "", d.core.Lock)
+	item(f, "Glem indtastede adgangskoder", "Forget Typed Passwords", "", func() {
+		d.core.Lock() // here, as the page may be busy; it only tells that it is done
+		d.send("forgot")
+	})
 	item(f, "Lås GeekTerm", "Lock GeekTerm", shortcut("Cmd+Shift+L", "Ctrl+Shift+Q"), func() {
 		// Not through the page, which may be busy or show a dialog.
 		if d.core.LockApp() != nil {

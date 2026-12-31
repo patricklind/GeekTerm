@@ -75,3 +75,6 @@ export const withKey = (text: string, action: string) => { const k = shortcut(ac
 
 /** Menu actions that need a terminal to act on. */
 export const NEEDS_TERMINAL = new Set(["copy", "copy-coloured", "paste", "find", "clear", "reconnect", "disconnect", "break", "log", "log-pause", "files", "modem", "split-right", "split-down", "next-pane", "pane-alone", "pane-left", "pane-right", "pane-up", "pane-down", "pane-tab", "pane-window", "wider", "narrower", "taller", "shorter", "arrange-grid", "arrange-row", "arrange-col", "undo-move", "edit-session", "next-tab", "prev-tab", "tab-left", "tab-right", "mark", "unmark", "close", "open-list"]);
+/** Those that do something else without a terminal, or say themselves what is missing. */
+const ALONE = new Set(["copy", "paste", "close", "files", "modem", "split-right", "split-down", "undo-move"]);
+export const lacksTerminal = (action: string, open: boolean) => !open && NEEDS_TERMINAL.has(action) && !ALONE.has(action);

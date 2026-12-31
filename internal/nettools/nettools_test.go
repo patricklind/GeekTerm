@@ -65,6 +65,7 @@ func TestPlan(t *testing.T) {
 	for _, c := range []struct{ pool, counts, want string }{
 		{"192.0.2.7/24", "100, 50, 2, 1", "192.0.2.0/25 192.0.2.128/26 192.0.2.192/31 192.0.2.194/31"},
 		{"192.0.2.0/28", "6,2,1", "192.0.2.0/29 192.0.2.8/31 192.0.2.10/31"},
+		{"192.0.2.0/24", " 100 50; 2,,", "192.0.2.0/25 192.0.2.128/26 192.0.2.192/31"},
 		{"192.0.2.4/30", "2", "192.0.2.4/31"},
 		{"255.255.255.255/32", "1", "255.255.255.255/32"},
 		{"2001:db8::/63", "18446744073709551616,2", "2001:db8::/64 2001:db8:0:1::/127"},
@@ -85,7 +86,7 @@ func TestPlan(t *testing.T) {
 			t.Errorf("request order lost: %+v", rows)
 		}
 	}
-	for _, bad := range []string{"", "0", "-1", "+1", "1.5", "3,,2", "1,", strings.Repeat("1,", 256) + "1", strings.Repeat("9", 100)} {
+	for _, bad := range []string{"", "0", "-1", "+1", "1.5", ",", strings.Repeat("1,", 256) + "1", strings.Repeat("9", 100)} {
 		if rows, err := Plan("192.0.2.0/24", bad); err == nil || rows != nil {
 			t.Errorf("Plan accepted %q: %+v", bad, rows)
 		}
@@ -99,10 +100,13 @@ func TestParsePorts(t *testing.T) {
 	if p, err := ParsePorts("443, 22;8000-8002 22"); err != nil || !slices.Equal(p, []int{22, 443, 8000, 8001, 8002}) {
 		t.Error(p, err)
 	}
+	if p, err := ParsePorts("8000 - 8002 https, SSH\t23"); err != nil || !slices.Equal(p, []int{22, 23, 443, 8000, 8001, 8002}) {
+		t.Error(p, err)
+	}
 	if p, err := ParsePorts("1-1024"); err != nil || len(p) != 1024 {
 		t.Error(len(p), err)
 	}
-	for _, s := range []string{"", "0", "65536", "9-1", "ssh", "1-", "-5", "1-1025", "1-1000,2000-2100", "1-99999999999999999999"} {
+	for _, s := range []string{"", "0", "65536", "9-1", "nothing", "ssh-23", "1-", "22 -", "1 2-", "-5", "1-1025", "1-1000,2000-2100", "1-99999999999999999999"} {
 		if _, err := ParsePorts(s); err == nil {
 			t.Error(s)
 		}

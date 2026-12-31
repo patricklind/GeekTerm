@@ -5,6 +5,7 @@ import { api, message, type Info, type Preferences, type Settings } from "./api"
 import { t, terr } from "./i18n";
 import { matches, systemOf, type System } from "./logic";
 import { allSchemes, schemeName } from "./schemes";
+import { searchWords } from "./networds";
 import { Icon, Modal } from "./ui";
 
 /** What can be seen at once, before it is saved. */
@@ -27,7 +28,8 @@ const words = (os: System) => ({
   linux: { system: t("the desktop"), files: t("Show in the file manager"), reader: "Orca", store: t("the keyring of the desktop"), clouds: "Dropbox, OneDrive, Google Drive", font: "DejaVu Sans Mono", alt: "Alt", notice: t("Flash the button on the taskbar") },
 })[os];
 
-const RELEASES = "https://github.com/patricklind/GeekTerm/releases/latest";
+export const RELEASES = "https://github.com/patricklind/GeekTerm/releases/latest";
+const FILLED = "{name} {host} {date} {time} {year} {month} {day} {hour} {minute} {second}"; // as in the dialog of a session
 let lastPage = 0; // the window opens where it was left
 
 /** Passes on only what can be used; an unfinished number is put back when the field is left. */
@@ -67,8 +69,8 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
   const num = (k: "fontSize" | "scrollback" | "lineHeight" | "letterSpacing" | "scrollSpeed" | "fastScroll" | "retries" | "lockMinutes", label: string, min: number, max: number, hint?: string, step?: number): Opt =>
     ({ label, hint, keys: [k], el: <Num value={p[k]} min={min} max={max} step={step} set={(n) => up({ [k]: n })} /> });
   const pick = <K extends keyof Preferences>(k: K, label: string, options: [Preferences[K], string][], hint?: string): Opt =>
-    ({ label, hint, more: options.map((o) => o[1]).join(" "), keys: [k], el: <select value={String(p[k])} onChange={(e) => up({ [k]: options.find((o) => String(o[0]) === e.target.value)![0] })}>{options.map(([v, n]) => <option key={String(v)} value={String(v)}>{n}</option>)}</select> });
-  const button = (label: string, text: string, action: string, hint?: string): Opt => ({ label, hint, keys: [], plain: true, el: <button type="button" onClick={() => void go(action)}>{text}</button> });
+    ({ label, hint, more: `${options.map((o) => o[1]).join(" ")} ${searchWords()[k] ?? ""}`, keys: [k], el: <select value={String(p[k])} onChange={(e) => up({ [k]: options.find((o) => String(o[0]) === e.target.value)![0] })}>{options.map(([v, n]) => <option key={String(v)} value={String(v)}>{n}</option>)}</select> });
+  const button = (label: string, text: string, action: string, hint?: string): Opt => ({ label, hint, more: `${text} ${searchWords()[action] ?? ""}`, keys: [], plain: true, el: <button type="button" onClick={() => void go(action)}>{text}</button> });
   const text = (k: "username" | "termType" | "logName" | "logLine", label: string, holder: string, hint?: string): Opt =>
     ({ label, hint, keys: ["defaults"], el: <input value={p.defaults[k] ?? ""} placeholder={holder} maxLength={256} spellCheck={false} autoCapitalize="off" onChange={(e) => all({ [k]: e.target.value || undefined })} /> });
   const every = (k: "logEnabled" | "logDaily" | "logAppend", label: string, hint?: string): Opt => ({ label, hint, keys: ["defaults"], el: <input type="checkbox" checked={!!p.defaults[k]} onChange={(e) => all({ [k]: e.target.checked || undefined })} /> });
@@ -139,9 +141,9 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
       { name: t("When the network is lost"), rows: [yes("reconnect", t("Reconnect by itself"), t("Never after a refused login.")), num("retries", t("Number of attempts"), 1, 1000)] },
       { name: t("For all sessions"), rows: [
         text("username", t("User name"), t("ask when connecting"), t("A folder or a session can always have its own.")),
-        { label: t("Keepalive (seconds)"), hint: t("0 turns it off."), keys: ["defaults"], el: <Num value={p.defaults.keepaliveSec} holder="30" min={0} max={3600} set={(n) => all({ keepaliveSec: n })} /> },
-        { label: t("Timeout (seconds)"), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
-        text("termType", t("Terminal type"), "xterm-256color") ] } ] },
+        { label: t("Keepalive (seconds)"), hint: t("Sends a small sign of life so that a quiet connection is not cut. 0 turns it off."), keys: ["defaults"], el: <Num value={p.defaults.keepaliveSec} holder="30" min={0} max={3600} set={(n) => all({ keepaliveSec: n })} /> },
+        { label: t("Timeout (seconds)"), hint: t("How long to wait for a server before giving up."), keys: ["defaults"], el: <Num value={p.defaults.connectTimeoutSec} holder="15" min={1} max={600} set={(n) => all({ connectTimeoutSec: n })} /> },
+        text("termType", t("Terminal type"), "xterm-256color", t("Leave it unless the equipment shows strange characters.")) ] } ] },
     { name: t("Security"), icon: "lock", groups: [
       { name: t("Data on this computer"), rows: [button(t("Encryption, and where the data is"), t("Move or encrypt…"), "data", t("Protects hosts, user names and notes if somebody gets the files."))] },
       { name: t("When you leave the computer"), rows: [button(t("Lock GeekTerm with a password"), t("Lock…"), "lock-setup", t("Hides all windows until the password is typed. Terminals stay connected."))] },
@@ -151,7 +153,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
     { name: t("Logs"), icon: "note", groups: [
       { name: t("For all sessions"), rows: [
         every("logEnabled", t("Log every session to a file"), t("The log holds what is shown in the terminal, not passwords that are typed blind. A folder or a session can choose otherwise.")),
-        text("logName", t("File name"), "{name}_{date}_{time}"), every("logDaily", t("New file each day")), every("logAppend", t("Continue in the file if it exists")), text("logLine", t("Before each line"), "[{time}] ") ] },
+        text("logName", t("File name"), "{name}_{date}_{time}", t("Below the log folder; / makes a folder. {names} are filled in: {list}", { names: "{name}", list: FILLED })), every("logDaily", t("New file each day")), every("logAppend", t("Continue in the file if it exists")), text("logLine", t("Before each line"), "[{time}] ", t("Leave it empty for nothing. {list} are filled in.", { list: FILLED })) ] },
       { name: t("Folder"), rows: [{ label: t("Log folder"), more: w.files, hint: p.logDir || info?.logDir, keys: ["logDir"], plain: true, el: <span className="two">{!p.logDir || p.logDir === prefs.logDir ? folder("logs") : null}<button type="button" onClick={() => api.pickLogDir().then((d) => { if (d) up({ logDir: d }); }, (e) => setErr(message(e)))}>{t("Choose…")}</button>{p.logDir && <button type="button" onClick={() => up({ logDir: "" })}>{t("Standard")}</button>}</span> }] } ] },
     { name: t("Updates"), icon: "refresh", groups: [
       { name: t("New versions of GeekTerm"), rows: [

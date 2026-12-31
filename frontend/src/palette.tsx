@@ -7,11 +7,13 @@ import { ACTIONS } from "./desk";
 import { t } from "./i18n";
 import { folderPaths, matches } from "./logic";
 import { NEEDS_TERMINAL, shortcut } from "./shortcuts";
+import { searchWords } from "./networds";
 import { Modal } from "./ui";
 
 const MORE: [string, string][] = [["commands", "Saved commands"], ["scripts", "Scripts"], ["configs", "Configurations"], ["modem", "File through the terminal"], ["tftp", "TFTP server"], ["startup", "Sessions that open at start"], ["key-map", "Keys"], ["new-folder", "New folder"], ["templates", "Templates"], ["highlight", "Highlighting"], ["credentials", "Credential profiles"], ["keys", "SSH keys"], ["hostkeys", "Host keys"], ["inventory", "Equipment from servers and labs"], ["proxies", "Proxies"], ["schedules", "Scheduled reading"], ["import", "Import sessions"], ["import-openssh", "Import from OpenSSH"], ["import-putty", "Import from PuTTY…"], ["copy-coloured", "Copy with colours"], ["mark", "Highlight the selected text"], ["unmark", "Remove the highlighting again"],
-  ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["screen-reader", "Turn support for screen readers on or off"], ["schemes", "Your own colours"], ["lock-setup", "Password for the lock"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"]];
-interface Entry { id: string; kind: string; name: string; detail: string; key?: string; run: () => void }
+  ["export", "Export all sessions"], ["backup", "Back up database"], ["settings", "Settings"], ["screen-reader", "Turn support for screen readers on or off"], ["schemes", "Your own colours"], ["lock-setup", "Password for the lock"], ["close", "Close terminal"], ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"],
+  ["new-window", "New window"], ["show-logs", "Show log folder"], ["show-scripts", "Show folder with script files"], ["forget", "Forget typed passwords"]];
+interface Entry { id: string; kind: string; name: string; detail: string; key?: string; /** also found by these */ words?: string; run: () => void }
 const FIRST = 8, MOST = 20; // terminals and sessions before anything is typed; and of each kind
 
 export function Palette({ idle, recent, folders, commands, panes, menu, command, show, open, onClose }: { /** No terminal is open. */ idle: boolean; recent: Item[]; folders: Folder[]; commands: Offer[]; panes: { id: string; title: string; detail: string }[]; menu: (a: string) => void; command: (c: Offer) => void; show: (id: string) => void; open: (i: Item) => void; onClose: () => void }) {
@@ -27,12 +29,12 @@ export function Palette({ idle, recent, folders, commands, panes, menu, command,
     const wait = setTimeout(() => api.search(want).then((list) => { if (on) setFound({ q: want, list: list.slice(0, MOST) }); if (on) setErr(""); }, (e) => { if (on) { early.current = ""; setFound({ q: want, list: [] }); setErr(message(e)); } }), 120);
     return () => { on = false; clearTimeout(wait); };
   }, [q]);
-  const seen = new Set<string>();
-  const all: Entry[] = [
+  const seen = new Set<string>(), words = searchWords();
+  const all = ([
     ...panes.filter((p) => matches(q.trim(), `${p.title} ${p.detail}`)).slice(0, q.trim() ? MOST : FIRST).map((p) => ({ id: `t${p.id}`, kind: t("Open terminal"), name: p.title, detail: p.detail, run: () => show(p.id) })),
     ...commands.map((c, i) => ({ id: `c${i}`, kind: c.gear ? t("Command") : t("Saved command"), name: c.name, detail: c.gear ? c.folder : `${c.folder ? `${c.folder} · ` : ""}${c.text.split("\n")[0]}`, run: () => command(c) })),
-    ...[...ACTIONS, ...MORE].filter(([a]) => !seen.has(a) && seen.add(a) && !(idle && NEEDS_TERMINAL.has(a))).map(([a, n]) => ({ id: `m${a}`, kind: t("Menu"), name: t(n), detail: "", key: shortcut(a), run: () => menu(a) })),
-  ].filter((x) => matches(q.trim(), `${x.name} ${x.detail}`));
+    ...[...ACTIONS, ...MORE].filter(([a]) => !seen.has(a) && seen.add(a) && !(idle && NEEDS_TERMINAL.has(a))).map(([a, n]) => ({ id: `m${a}`, kind: t("Menu"), name: t(n), detail: "", key: shortcut(a), words: words[a], run: () => menu(a) })),
+  ] as Entry[]).filter((x) => matches(q.trim(), `${x.name} ${x.detail} ${x.words ?? ""}`));
   // Those from an earlier search are gone as soon as the text is another, or
   // Enter could open something that is no longer asked for.
   const want = q.trim(), first = want.toLowerCase(), late = found.q !== want;

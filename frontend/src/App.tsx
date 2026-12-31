@@ -40,7 +40,7 @@ import { ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
-import { chosen, setChosen, shortcut, withKey } from "./shortcuts";
+import { chosen, setChosen, shortcut, withKey, lacksTerminal } from "./shortcuts";
 import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, type MenuAt } from "./ui";
 
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string }
@@ -766,7 +766,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   useEffect(() => { if (!strip && document.activeElement === document.body) focusTerm(); }, [strip]);
   const tftpOn = useTftp();
 
-  const toggleDock = (d: Dock) => { if (dock === d) focusTerm(); setDock(dock === d ? "" : d); };
+  const toggleDock = (d: Dock) => { if (dock === d) { if (live.current.tabs.length) focusTerm(); else document.querySelector<HTMLElement>(".empty .primary")?.focus(); } setDock(dock === d ? "" : d); };
   // The keyboard follows into the panel that was opened.
   useEffect(() => { if (dock) setTimeout(() => { const box = document.querySelector(".dock"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); }); }, [dock]);
   const editPane = (p: Pane, page = 0) => {
@@ -806,8 +806,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     if (a === "copy" || a === "paste") return void clipboard(a).catch(fail);
     const open = !!document.querySelector("dialog[open]");
     if (a === "lock" || a === "lock-setup") return void api.lockState().then((s) => { if (s.set && a === "lock") return api.lockNow(); if (!open) setDialog({ k: "lock", v: s }); }, fail);
+    // Before the look at dialogs, as it is done already when it comes from the menu.
+    if (a === "forget" || a === "forgot") return void (a === "forget" ? api.forget() : Promise.resolve()).then(() => say(t("Passwords are forgotten and password managers are locked. Terminals stay open.")), fail);
     if (open) return;
     const { tab, pane } = active();
+    if (lacksTerminal(a, !!pane)) return say(t("Open a terminal first"), true);
     const turn = (n: number) => { const l = live.current; const i = l.tabs.findIndex((x) => x.id === l.current); if (l.tabs.length) setCurrent(l.tabs[(i + n + l.tabs.length) % l.tabs.length].id); };
     const zoom = (n: number) => { const p = live.current.prefs; api.changePreferences({ fontSize: Math.min(72, Math.max(6, p.fontSize + n)) }).catch(fail); };
     switch (a) {
@@ -848,6 +851,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       case "command-bar": { const p = live.current.prefs; if (p.commandBar) focusTerm(); return void api.changePreferences({ commandBar: !p.commandBar }).catch(fail); }
       case "screen-reader": { const screenReader = !live.current.prefs.screenReader; return void api.changePreferences({ screenReader }).then(() => say(screenReader ? t("Screen readers can now read the terminals") : t("Support for screen readers is off")), fail); }
       case "local": return openLocal();
+      case "new-window": return void api.newWindow().catch(fail);
+      case "show-logs": case "show-scripts": return void api.showFolder(a === "show-logs" ? "logs" : "scripts").catch(fail);
       case "backup": return void api.backup().then(async (p) => { if (p && (await api.data()).encrypted) say(t("The backup is encrypted. Keep the file {file} with it, and remember the password: both are needed to use it.", { file: p.split(/[\\/]/).pop()!.replace(/\.[^.]*$/, "") + ".key" })); if (p) void api.devices().then((d) => say(`${t("Backup saved")}: ${p}${d.length ? `. ${t("The saved configurations in it can only be opened with the key in this computer's keychain.")}` : ""}`), () => say(`${t("Backup saved")}: ${p}`)); }, fail);
       case "import": return setDialog({ k: "import-from" });
       case "import-openssh": case "import-putty": return void api.readImport(a === "import-openssh" ? "openssh" : "putty").then((v) => v && setDialog({ k: "import", v }), fail);

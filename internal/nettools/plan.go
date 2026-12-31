@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Allocation is one requested network in a variable-length subnet plan.
@@ -29,16 +30,15 @@ func Plan(network, counts string) ([]Allocation, error) {
 	}
 	p = p.Masked()
 	width := p.Addr().BitLen()
-	fields := strings.Split(counts, ",")
+	fields := strings.FieldsFunc(counts, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
 	invalid := errors.New("enter 1 to 256 positive counts separated by commas")
 	if len(fields) == 0 || len(fields) > maxParts {
 		return nil, invalid
 	}
 	full := errors.New("the requested subnets do not fit in this network")
 	rows := make([]Allocation, len(fields))
-	for i, field := range fields {
-		value := strings.TrimSpace(field)
-		if len(value) == 0 || len(value) > 39 || strings.Trim(value, "0123456789") != "" {
+	for i, value := range fields {
+		if len(value) > 39 || strings.Trim(value, "0123456789") != "" {
 			return nil, invalid
 		}
 		n, ok := new(big.Int).SetString(value, 10)
