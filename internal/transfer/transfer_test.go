@@ -2,11 +2,13 @@ package transfer
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -606,5 +608,79 @@ func TestCSVInOtherLetters(t *testing.T) {
 		if _, err = read(s); err == nil || !strings.Contains(err.Error(), "CSV UTF-8") {
 			t.Error(err)
 		}
+	}
+}
+
+// A table goes out and in again as it was, and no cell of it is a formula.
+func TestTableRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st, _ := stores(t)
+	user, port := "admin", 2222
+	f, err := st.SaveFolder(ctx, sessions.Folder{Name: "Site/A", Settings: sessions.Settings{Username: &user, Port: &port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	formula := `=HYPERLINK("http://x")`
+	for _, s := range []*sessions.Session{
+		{Name: formula, Host: "h1", Protocol: "ssh", FolderID: f.ID, Description: "+1, \"two\"\nlines; Køge", Tags: []string{"@a", "b"}, Meta: map[string]string{"Rack": "-4", "enable password": "hunter2", "=Site": "'quoted", "host": "wrong"}},
+		{Name: "'=x", Host: "h2", Protocol: "ssh", Settings: sessions.Settings{Username: &formula}},
+		{Name: "shell", Protocol: "local"},
+	} {
+		if err := st.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, comma := range ",;" {
+		b, n, err := Table(ctx, st, "", comma)
+		if err != nil || n != 3 || strings.Contains(string(b), "hunter2") {
+			t.Fatal(n, err, string(b))
+		}
+		r := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(b), "\ufeff")))
+		r.Comma = comma
+		rows, err := r.ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range slices.Concat(rows...) {
+			if c != "" && strings.Contains("=+-@\t\r", c[:1]) {
+				t.Errorf("a formula: %q", c)
+			}
+		}
+		// The name of the file does not matter.
+		for _, name := range []string{"x.csv", "x.txt"} {
+			p, err := Read(write(t, filepath.Join(t.TempDir(), name), string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := find(t, p, formula)
+			if len(p.Sessions) != 3 || len(p.Left) != 0 || len(p.Folders) != 1 || p.Folders[0].Name != "Site-A" ||
+				s.Host != "h1" || *s.Settings.Port != port || *s.Settings.Username != user || s.Description != "+1, \"two\"\nlines; Køge" ||
+				!reflect.DeepEqual(s.Tags, []string{"@a", "b"}) || !reflect.DeepEqual(s.Meta, map[string]string{"Rack": "-4", "=Site": "'quoted"}) {
+				t.Fatalf("%+v %+v %+v", s, p.Folders, p.Left)
+			}
+			if x := find(t, p, "'=x"); *x.Settings.Username != formula {
+				t.Error(*x.Settings.Username)
+			}
+		}
+	}
+}
+
+func TestFilesThatAreSomethingElse(t *testing.T) {
+	read := func(name, text string) error {
+		_, err := Read(write(t, filepath.Join(t.TempDir(), name), text))
+		return err
+	}
+	for text, want := range map[string]string{
+		"PK\x03\x04....xl/workbook.xml": "Excel", "\xd0\xcf\x11\xe0": "Excel", "PK\x03\x04....word/x": "packed", "SQLite format 3\x00": "Put Back a Backup",
+	} {
+		if err := read("x.csv", text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Error(want, err)
+		}
+	}
+	if err := read("x.tsv", "name\thost\nr1\t10.0.0.1\n"); err != nil {
+		t.Error(err)
+	}
+	if err := read("config", "Host r1,r2\n  HostName 10.0.0.1\n"); err != nil { // not a table
+		t.Error(err)
 	}
 }

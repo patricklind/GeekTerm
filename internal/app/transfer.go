@@ -85,8 +85,20 @@ func (s *SessionService) Import(ctx context.Context, id string, c transfer.Choic
 }
 
 // Export asks for a destination and writes a folder, or everything when
-// folderID is "". It returns the path, or "" when cancelled.
-func (s *SessionService) Export(ctx context.Context, folderID string) (string, error) {
+// folderID is "", as a file for GeekTerm or as a table for a spreadsheet. It
+// returns the path, or "" when cancelled.
+func (s *SessionService) Export(ctx context.Context, folderID string, table bool) (string, error) {
+	if table {
+		comma := ','
+		if SystemLanguage() == "da" { // what a spreadsheet opens in columns there
+			comma = ';'
+		}
+		b, _, err := transfer.Table(ctx, s.c.Sessions, folderID, comma)
+		if err != nil {
+			return "", err
+		}
+		return s.saveExport(b, "csv")
+	}
 	proxies, err := setting[sessions.Proxy](ctx, s.c, "proxies")
 	if err != nil {
 		return "", err
@@ -95,8 +107,12 @@ func (s *SessionService) Export(ctx context.Context, folderID string) (string, e
 	if err != nil {
 		return "", err
 	}
+	return s.saveExport(b, "json")
+}
+
+func (s *SessionService) saveExport(b []byte, ext string) (string, error) {
 	p, err := application.Get().Dialog.SaveFile().
-		SetFilename(fmt.Sprintf("geekterm-sessions-%s.json", time.Now().Format("2006-01-02"))).PromptForSingleSelection()
+		SetFilename(fmt.Sprintf("geekterm-sessions-%s.%s", time.Now().Format("2006-01-02"), ext)).PromptForSingleSelection()
 	if err != nil || p == "" {
 		return "", err
 	}

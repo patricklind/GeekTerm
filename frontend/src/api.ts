@@ -194,6 +194,8 @@ export const api = {
   syncPlaces: () => sy<Place[] | null>("Places"),
   syncPick: () => sy<string>("Pick"),
   syncLook: (dir: string) => sy<boolean>("Look", dir),
+  /** Moves files that nobody has the password for. Gives the folder they are in now. */
+  syncSetAside: (dir: string) => sy<string>("SetAside", dir),
   syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
   syncNow: () => sy<void>("Now"),
   syncRemake: () => sy<void>("Remake"),
@@ -215,7 +217,7 @@ export const api = {
   deleteFolder: (id: string) => s<void>("DeleteFolder", id),
   readImport: (from: "file" | "folder" | "openssh" | "putty") => s<Preview | null>("ReadImport", from),
   import: (id: string, c: Choices) => s<number>("Import", id, c),
-  export: (folder: string) => s<string>("Export", folder),
+  export: (folder: string, table: boolean) => s<string>("Export", folder, table),
 
   profiles: () => c<Profile[]>("List"),
   saveProfile: (p: Profile) => c<Profile>("Save", p),
