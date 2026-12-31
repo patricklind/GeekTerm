@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 ### Improvements
 - New session, New folder and a session made from a template start in the folder that is in use in the session list.
@@ -26,6 +26,10 @@
 - A key that runs a script follows when the script gets another name.
 - Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
 - An unused picture is no longer part of the program.
+
+### Known limitations
+- A download that was killed before it was first noted, or one of more than 5,000 files, starts over after GeekTerm was killed.
+- The new Windows parts were tested on GitHub's computers, not by hand, and nothing was tested on real equipment.
 
 ### Tests
 - Scripts in a real terminal, against OpenSSH in Docker, with one that uses too much memory.
