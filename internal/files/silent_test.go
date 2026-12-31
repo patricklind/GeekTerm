@@ -70,7 +70,7 @@ func overCable(t *testing.T) (*bench, *cable) {
 	go x.pass(far, mid)
 	go x.pass(mid, far)
 	t.Cleanup(func() { near.Close(); mid.Close(); far.Close() })
-	conn, chans, reqs, err := ssh.NewClientConn(near, "", &ssh.ClientConfig{User: "u", HostKeyCallback: ssh.InsecureIgnoreHostKey()})
+	conn, chans, reqs, err := ssh.NewClientConn(near, "", &ssh.ClientConfig{User: "u", HostKeyCallback: ssh.FixedHostKey(b.key)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,8 +184,10 @@ func TestQuitWhileAnUploadWaitsForTheSweep(t *testing.T) {
 	for _, cancel := range []bool{true, false} {
 		b, x := overCable(t)
 		b.Limit = 500 * time.Millisecond
-		for _, n := range []string{"one", "two"} {
-			if err := b.Upload("t", b.dir, b.Pick([]string{write(t, big, b.near, n)}), false); err != nil {
+		// Both are there first: the one must not end while the other is written.
+		one, two := write(t, big, b.near, "one"), write(t, big, b.near, "two")
+		for _, p := range []string{one, two} {
+			if err := b.Upload("t", b.dir, b.Pick([]string{p}), false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -195,6 +197,9 @@ func TestQuitWhileAnUploadWaitsForTheSweep(t *testing.T) {
 			}
 		}
 		x.cut()
+		if l := b.Transfers("t"); ended(l[0].State) {
+			t.Fatalf("too fast: %+v", l[0])
+		}
 		b.Cancel(b.Transfers("t")[0].ID)
 		for end := time.Now().Add(10 * time.Second); !ended(b.Transfers("t")[0].State); time.Sleep(time.Millisecond) {
 			if time.Now().After(end) {
