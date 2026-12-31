@@ -10,7 +10,7 @@ test("the core and the native menu know the same functions", () => {
   const lines = [...menu.match(/var functions = map\[string\]string\{([^}]*)\}/)![1].matchAll(/"([^"]+)":\s+"([^"]+)"/g)];
   // Diagnose is a tab in the network tools. A line with another name would stay in the menu.
   expect(new Set(lines.map((m) => m[2]))).toEqual(new Set(FUNCTIONS.filter((f) => f !== "diagnose")));
-  for (const [, label] of lines) expect(menu).toMatch(new RegExp(`item\\(\\w, "[^"]*", "${label.replace(/[()]/g, "\\$&")}"`));
+  for (const [, label] of lines) expect(menu).toMatch(new RegExp(`item\\(\\w, "[^"]*", "${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`));
 });
 
 test("a function that needs another goes with it, and comes back as it was", () => {
