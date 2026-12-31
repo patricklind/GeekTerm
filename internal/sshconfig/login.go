@@ -20,9 +20,9 @@ type Login struct {
 // it: that counts when the configuration has it for the same address.
 func (c *Config) Login(name, address, user string, port int) (l Login, err error) {
 	host := address
-	opts, err := c.Options(address)
+	opts, err := c.Options(address, user)
 	if err == nil && name != "" && !strings.EqualFold(name, address) {
-		alias, e := c.Options(name)
+		alias, e := c.Options(name, user)
 		for _, o := range alias {
 			if o.Key == "hostname" {
 				if strings.EqualFold(Fill(o.Args[0], map[byte]string{'h': name, '%': "%"}), address) {
