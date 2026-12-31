@@ -83,7 +83,7 @@ func TestMergeSettles(t *testing.T) {
 				others = append(others, f...)
 			}
 			b.clock++
-			for _, x := range Merge(b.known, b.local, others, names[i], b.clock, func(string, json.RawMessage, json.RawMessage) json.RawMessage { return nil }) {
+			for _, x := range Merge(b.known, b.local, others, names[i], b.clock, false, func(string, json.RawMessage, json.RawMessage) json.RawMessage { return nil }) {
 				if x.Gone {
 					delete(b.local, x.Key)
 				} else {

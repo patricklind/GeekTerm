@@ -26,7 +26,7 @@ GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in 
 
 1. Turn it on at the first computer: choose the folder and a password of at least 12 characters.
 2. Wait until the cloud program has finished.
-3. Choose the same folder on the next computer. GeekTerm sees that another computer is there, and asks for the password. What both have is put together, and a copy of the data is made first.
+3. Choose the same folder on the next computer. GeekTerm sees that another computer is there, and asks for the password. What both have is put together, and a copy of the data is made first. Until the data of another computer has arrived, GeekTerm says that the cloud program has not fetched the files yet, and changes nothing.
 
 | Goes along | Stays on each computer |
 |---|---|
@@ -37,6 +37,7 @@ GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in 
 
 Where something must be added on this computer, such as a password or a permission, the window lists it.
 
+- You can turn it off and on again. What you changed or deleted in between then goes to the others. If the same thing was changed there meanwhile, that change is kept, and lists such as commands are put together.
 - Changes are sent after a few seconds and fetched at least every 30 seconds, and then the cloud program takes its time.
 - If the same session is changed on two computers, the later change wins, by the clocks of the computers. Different sessions do not disturb each other.
 - **Turn Off** keeps everything on this computer. A tick box also deletes the files in the folder, which ends it for all.

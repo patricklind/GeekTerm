@@ -41,31 +41,46 @@ type Entry struct {
 // Merge brings what is known up to date with what this computer has and with
 // what the others say. It returns what has to be changed on this computer.
 //
-// The first time, nothing tells which is newest. What the others have is then
-// kept, and join may put the two together. Nothing here is deleted.
-func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Record, me string, now int64, join func(key string, mine, theirs json.RawMessage) json.RawMessage) []Record {
+// When this computer begins to take part, or does so again, nothing tells
+// when something here was changed. What others have changed since is then kept,
+// and join may put the two together. Some of what they have may still be on its
+// way, so what is made then counts as hardly newer than what it was made from,
+// and what nobody has sent yet as very old. Nothing here is deleted because
+// it is not there.
+func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Record, me string, now int64, begins bool, join func(key string, mine, theirs json.RawMessage) json.RawMessage) []Record {
 	newest := map[string]Record{}
 	for _, r := range others {
 		if old, ok := newest[r.Key]; r.valid() && (!ok || r.newer(old)) {
 			newest[r.Key] = r
 		}
 	}
-	first := len(known) == 0
 	stamp := func(key string) Record {
-		return Record{Key: key, By: me, At: max(now, known[key].At+1, newest[key].At*b2i(first)+1)}
+		at := now
+		if _, ok := known[key]; begins && !ok {
+			at = 0
+		}
+		if begins {
+			at = max(at, newest[key].At+1)
+		}
+		return Record{Key: key, By: me, At: max(at, known[key].At+1)}
+	}
+	// theirs is what somebody else has changed since this computer took part.
+	theirs := func(key string) (Record, bool) {
+		r, there := newest[key]
+		e, ok := known[key]
+		return r, begins && there && (!ok || r.newer(e.Record))
 	}
 	for k, v := range local {
 		e, ok := known[k]
 		if ok && bytes.Equal(e.Seen, v) {
 			continue
 		}
-		if r, there := newest[k]; first && there && !r.Gone {
+		if r, there := theirs(k); there && !r.Gone {
 			both := join(k, v, r.Value)
 			if both == nil || bytes.Equal(both, r.Value) {
 				continue // theirs is taken below
 			}
-			r := stamp(k)
-			r.Value = both
+			r = Record{Key: k, By: me, At: r.At + 1, Value: both}
 			newest[k] = r
 			continue
 		}
@@ -75,6 +90,9 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 	}
 	for k, e := range known {
 		if _, here := local[k]; !here && e.Seen != nil {
+			if _, there := theirs(k); there {
+				continue // it was changed there, and comes back
+			}
 			r := stamp(k)
 			r.Gone = true
 			known[k] = Entry{Record: r}
@@ -93,11 +111,4 @@ func Merge(known map[string]Entry, local map[string]json.RawMessage, others []Re
 		todo = append(todo, r)
 	}
 	return todo
-}
-
-func b2i(b bool) int64 {
-	if b {
-		return 1
-	}
-	return 0
 }
