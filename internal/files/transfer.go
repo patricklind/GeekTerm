@@ -1221,6 +1221,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return here(err)
 	}
 	defer src.Close()
+	began := time.Now()
 	i, err := src.Stat()
 	if err != nil {
 		return here(err)
@@ -1249,7 +1250,9 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 	if _, err := src.Seek(from, io.SeekStart); err != nil {
 		return here(err)
 	}
-	sum := newTally() // of what the server has from us
+	// Of the first n bytes as they are here. What the server has of them from
+	// before a loss was only compared in samples: see same.
+	sum := newTally()
 	if err := sum.read(j.ctx, io.NewSectionReader(src, 0, from)); err != nil {
 		return err
 	}
@@ -1278,7 +1281,7 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return at, err
 	}, &meter{m: m, j: j, r: src, sum: sum})
 	if err == nil {
-		err = sent(j.ctx, src, i, n, sum)
+		err = sent(j.ctx, src, i, began, n, sum)
 	}
 	lost := err != nil && r.stopped(j, err)
 	if r.got = 0; lost {
@@ -1307,8 +1310,13 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 
 // sent tells whether the first n bytes, which have been sent, are what the
 // file has. It may have become longer meanwhile, as a log does. The whole of
-// it is only read again when it has been written to.
-func sent(ctx context.Context, src *os.File, was fs.FileInfo, n int64, sum *tally) error {
+// it is only read again when its time or size has moved, or when the time is so
+// new that it need not move: some disks count in steps of two seconds.
+//
+// A file that was replaced by a rename is still the old one here. That is sent
+// whole, as it was at the start, so it is right to call it done. A change
+// through a memory map may not move the time, and is then not seen.
+func sent(ctx context.Context, src *os.File, was fs.FileInfo, began time.Time, n int64, sum *tally) error {
 	if n < was.Size() {
 		return errShrunk
 	}
@@ -1316,7 +1324,7 @@ func sent(ctx context.Context, src *os.File, was fs.FileInfo, n int64, sum *tall
 	if err != nil {
 		return here(err)
 	}
-	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) {
+	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) && began.Sub(was.ModTime()) > 3*time.Second {
 		return nil
 	}
 	again := newTally()
