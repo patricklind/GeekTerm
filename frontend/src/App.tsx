@@ -141,7 +141,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
 
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && osDark);
   // The old language is shown until the texts of the new one have been read.
-  const [, heard] = useState("");
+  const [spokenNow, heard] = useState("");
   if (!setLanguage(prefs.language)) void loadLanguage(prefs.language).then(() => heard(prefs.language), () => {});
   const [renewal, setRenewal] = useState<UpdateState | null>(null); // a new version of GeekTerm
   const live = useRef({ panes, tabs, current, prefs, isDark, tree, files, tight });
@@ -209,7 +209,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     root.style.setProperty("--term", colours.background);
     root.style.setProperty("--term-text", colours.foreground);
     for (const p of Object.values(live.current.panes)) p.term.apply(prefs, isDark);
-  }, [prefs, isDark, marked, owned, gear]);
+  }, [prefs, isDark, marked, owned, gear, spokenNow]); // the terminals have texts for screen readers too
 
   useEffect(() => { void Window.SetZoom(prefs.uiSize / 100).catch(() => {}); }, [prefs.uiSize]);
 
