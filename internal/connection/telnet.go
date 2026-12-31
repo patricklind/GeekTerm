@@ -220,14 +220,21 @@ func (c *plainConn) write(p []byte, secret bool) (int, error) {
 				out = append(out, 0) // a bare CR is sent as CR NUL
 			}
 		}
+		// Until the server says that it echoes, the terminal must. It does so
+		// before the server can answer, or the answer would come first and be
+		// taken for a line that is over. What shows nothing, as Ctrl+C, does
+		// not wait for the output to be read.
+		if echo {
+			shown := localEcho(part)
+			if secret {
+				shown = bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'}))
+			}
+			if len(shown) > 0 {
+				c.pw.Write(shown)
+			}
+		}
 		if err := c.enqueue(out); err != nil {
 			return start, err
-		}
-		// Until the server says that it echoes, the terminal must.
-		if echo && secret {
-			c.pw.Write(bytes.Repeat([]byte("\r\n"), bytes.Count(part, []byte{'\r'})))
-		} else if echo {
-			c.pw.Write(localEcho(part))
 		}
 	}
 	return len(p), nil
