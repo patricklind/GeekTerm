@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.1
+
+### Fixes
+- Telnet: a password that GeekTerm sends for you is never shown in the terminal, the log or the output of a script, also when the server leaves it to the terminal to show what is sent.
+- When a terminal connects again, a question from the connection before is removed, and an answer can only reach the question it was given to.
+- SFTP: a download that ends before the whole file has come is reported as failed, and not as done. A file that grows meanwhile, or a server that sends less at a time than it is asked for, no longer leaves a hole in the file.
+- Synchronisation: a computer that joins waits until the data of another computer has arrived, and its own commands, keys, scratchpad and settings no longer replace newer ones that arrive later.
+- Synchronisation: what you change and delete while it is turned off is kept when you turn it on again.
+- Synchronisation: keeping the terminal settings of a session that an older version has saved no longer undoes a later change, and a terminal setting that you clear stays cleared.
+- Synchronisation: when an older version of GeekTerm changes a session or folder, a computer that was behind no longer brings back a terminal setting that was changed or cleared elsewhere, and the session keeps its folder. A session that cannot be used on this computer is tried again after an update.
+
 ## 0.13.0
 
 ### New features
@@ -34,12 +45,6 @@
 - The import of `known_hosts` recognises scrambled names of servers that you have a saved session for.
 - A key that runs a script follows when the script gets another name.
 - Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
-- Telnet: a password that GeekTerm sends for you is never shown in the terminal, the log or the output of a script, also when the server leaves it to the terminal to show what is sent.
-- When a terminal connects again, a question from the connection before is removed, and an answer can only reach the question it was given to.
-- SFTP: a download that ends before the whole file has come is reported as failed, and not as done. A file that grows meanwhile, or a server that sends less at a time than it is asked for, no longer leaves a hole in the file.
-- Synchronisation: a computer that joins waits until the data of another computer has arrived, and its own commands, keys, scratchpad and settings no longer replace newer ones that arrive later.
-- Synchronisation: what you change and delete while it is turned off is kept when you turn it on again.
-- Synchronisation: keeping the terminal settings of a session that an older version has saved no longer undoes a later change, and a terminal setting that you clear stays cleared.
 - Windows: closing a connection through a proxy command can no longer make GeekTerm hang.
 - An unused picture is no longer part of the program.
 
