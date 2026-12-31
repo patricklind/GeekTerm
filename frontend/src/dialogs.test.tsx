@@ -8,7 +8,9 @@ vi.stubGlobal("document", { createElement: () => ({ style: {} }), documentElemen
 vi.stubGlobal("navigator", { platform: "MacIntel", language: "en" });
 
 const { FolderDialog, SessionDialog } = await import("./dialogs");
+const { setLanguage } = await import("./i18n");
 const nothing = () => {};
+setLanguage("en");
 const session = { id: "s1", folderId: "", name: "core-sw", protocol: "ssh", host: "sw1", description: "", tags: [], favorite: false, meta: {}, settings: { fontSize: 20 } } as unknown as Session;
 
 test("the windows of a session and a folder can be drawn", () => {
