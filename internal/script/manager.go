@@ -42,10 +42,8 @@ func (m *Manager) Start(term, name, src string) (string, error) {
 		return "", err
 	}
 	return m.Do(term, name, "script.started", m.Emit, func(tap *terminal.Tap, print func(string)) error {
-		j := &job{term: tap, name: tap.Name, host: tap.Host, now: time.Now,
-			print: print,
-			save:  func(name, text string) (string, error) { return terminal.SaveOutput(m.Dir(), name, text) }}
-		return j.exec(src)
+		return outside(tap, order{Name: tap.Name, Host: tap.Host, Source: src}, print,
+			func(name, text string) (string, error) { return terminal.SaveOutput(m.Dir(), name, text) })
 	})
 }
 
@@ -87,8 +85,8 @@ func (m *Manager) Do(term, name, audit string, emit func(Event), work func(tap *
 		select {
 		case err = <-end:
 		case <-tap.Context().Done():
-			// Some work, as a search in a long text, cannot be broken off. The
-			// terminal is free at once, and what still comes is ignored.
+			// Some work cannot be broken off at once. The terminal is free all
+			// the same, and what still comes is ignored.
 			err = context.Cause(tap.Context())
 			select {
 			case <-end:

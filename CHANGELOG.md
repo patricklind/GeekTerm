@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 ### New features
 - Terminal presentation and interaction preferences can now be overridden per folder and session, with field-level reset to inherited settings. Resolution remains session → folder → global preferences and saved settings remain in the existing SQLite JSON column.
@@ -27,8 +27,22 @@
 - The close button, the middle mouse button and Delete on a split tab close the whole tab, after a question when a terminal is connected. They closed one terminal of it.
 - An address with a password in it, such as `admin:secret@sw1`, is refused in Quick connect, as it is on the command line. The password became a part of the user name, which is shown and saved.
 - Enter in an empty search field no longer connects to a session that is not shown as chosen.
+- SFTP: every byte of a partial download is checked before it goes on, not 32 samples, and a download can go on after GeekTerm was killed. A file is named `.part` until it is whole, so a beginning is never taken for the file.
+- Files through the terminal: a sender that sends much more than the size it gave is stopped, and receiving stops before the disk is full.
+- Scripts run in a process of their own and are stopped at 512 MB of memory, without affecting the terminals.
+- `~/.ssh/config`: `Match` with `host`, `originalhost`, `user` and `localuser` is followed, at login and in the import. The configuration of the system is read at login.
+- The import of `known_hosts` recognises scrambled names of servers that you have a saved session for.
+- A key that runs a script follows when the script gets another name.
+- Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
+- Windows: closing a connection through a proxy command can no longer make GeekTerm hang.
+- An unused picture is no longer part of the program.
+
+### Known limitations
+- A download that was killed before it was first noted, or one of more than 5,000 files, starts over after GeekTerm was killed.
+- The new Windows parts were tested on GitHub's computers, not by hand, and nothing was tested on real equipment.
 
 ### Tests
+- Scripts in a real terminal, against OpenSSH in Docker, with one that uses too much memory.
 - Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.
 
 ## 0.12.0

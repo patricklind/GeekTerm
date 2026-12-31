@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -24,9 +25,27 @@ type Option struct {
 
 // block is the options that share the same conditions.
 type block struct {
-	when  [][]string // host patterns; every list must match. nil never does
+	in    *block   // the one that includes it, and has to apply as well
+	when  []string // host patterns, or nil
+	match []test   // of Match, and all of them must be true
 	never bool
 	opts  []Option
+}
+
+// after is what follows an Include, or stands first in the included file. It
+// applies when b does.
+func (b *block) after() *block {
+	if b.when == nil && b.match == nil && !b.never && b.in != nil {
+		b = b.in
+	}
+	return &block{in: b}
+}
+
+// test is one condition of a Match line.
+type test struct {
+	what  string // host, originalhost, user or localuser
+	not   bool
+	lists []string
 }
 
 // Config is a configuration with all that it includes.
@@ -34,6 +53,8 @@ type Config struct {
 	Names []string // hosts written out in full, in order
 
 	home   string
+	base   string // where an Include without a full path is looked for
+	me     string // the user of this computer
 	left   func(what, text string)
 	blocks []*block
 	named  map[string]bool
@@ -48,18 +69,51 @@ func Read(path, home string, left func(what, text string)) (*Config, error) {
 	if left == nil {
 		left = func(string, string) {}
 	}
-	c := &Config{home: home, left: left, named: map[string]bool{}, work: 20_000_000}
+	c := &Config{home: home, base: filepath.Join(home, ".ssh"), left: left, named: map[string]bool{}, work: 20_000_000}
+	if u, err := user.Current(); err == nil {
+		c.me = u.Username[strings.LastIndex(u.Username, `\`)+1:]
+	}
 	return c, c.load(path, &block{}, 0)
 }
 
-// Options are those that apply to a host, in the order they are written.
-func (c *Config) Options(host string) (out []Option, err error) {
+// Also reads one more file, such as that of the system. What is there already
+// comes first.
+func (c *Config) Also(path string) error {
+	was, names := c.base, c.Names
+	c.base = filepath.Dir(path)
+	defer func() { c.base, c.Names = was, names }()
+	return c.load(path, &block{}, 0)
+}
+
+// who is what the conditions are about. It changes on the way, as ssh uses the
+// values that it has found so far.
+type who struct {
+	typed, host, user string
+	fixed             bool // the user name is given, and not from the file
+}
+
+// Options are those that apply to a host, in the order they are written. login
+// is the user name when it does not come from the configuration.
+func (c *Config) Options(host, login string) (out []Option, err error) {
+	w := who{typed: host, host: host, user: login, fixed: login != ""}
+	if !w.fixed {
+		w.user = c.me
+	}
+	named, known := false, map[*block]bool{}
 	for _, b := range c.blocks {
-		if !c.matches(b, host) {
+		if !c.matches(b, w, known) {
 			continue
 		}
 		if c.work -= len(b.opts); c.work < 0 {
 			break
+		}
+		for _, o := range b.opts {
+			switch {
+			case o.Key == "hostname" && !named:
+				w.host, named = Fill(o.Args[0], map[byte]string{'h': host, '%': "%"}), true
+			case o.Key == "user" && !w.fixed:
+				w.user, w.fixed = o.Args[0], true
+			}
 		}
 		out = append(out, b.opts...)
 	}
@@ -99,7 +153,7 @@ func (c *Config) load(path string, outer *block, depth int) error {
 	if c.files, c.bytes = c.files+1, c.bytes+len(b); c.bytes > maxBytes {
 		return ErrTooLarge
 	}
-	cur := &block{when: outer.when, never: outer.never}
+	cur := outer.after()
 	c.blocks = append(c.blocks, cur)
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(nil, 1<<20)
@@ -110,16 +164,18 @@ func (c *Config) load(path string, outer *block, depth int) error {
 		}
 		switch o.Key {
 		case "host":
-			cur = &block{when: append(slices.Clone(outer.when), o.Args), never: outer.never}
+			cur = &block{in: outer, when: o.Args}
 			c.blocks = append(c.blocks, cur)
 			for _, n := range o.Args {
-				if !strings.ContainsAny(n, "*?!") && !c.named[n] && c.matches(cur, n) {
+				if !strings.ContainsAny(n, "*?!") && !c.named[n] && c.matches(cur, who{typed: n, host: n, user: c.me}, map[*block]bool{}) {
 					c.Names, c.named[n] = append(c.Names, n), true
 				}
 			}
 		case "match":
-			cur = &block{when: outer.when, never: outer.never}
-			if len(o.Args) != 1 || !strings.EqualFold(o.Args[0], "all") {
+			cur = &block{in: outer}
+			if tests, ok := conditions(o.Args); ok {
+				cur.match = tests
+			} else {
 				cur.never = true
 				c.left("match", o.Rest)
 			}
@@ -140,7 +196,7 @@ func (c *Config) load(path string, outer *block, depth int) error {
 				return ErrTooLarge
 			}
 			// What follows still belongs to the same conditions.
-			cur = &block{when: cur.when, never: cur.never}
+			cur = cur.after()
 			c.blocks = append(c.blocks, cur)
 		default:
 			cur.opts = append(cur.opts, o)
@@ -176,7 +232,7 @@ func (c *Config) include(pat string) ([]string, bool) {
 		return nil, false
 	}
 	if !filepath.IsAbs(pat) {
-		pat = filepath.Join(c.home, ".ssh", pat)
+		pat = filepath.Join(c.base, pat)
 	}
 	parts := strings.Split(filepath.ToSlash(pat), "/")
 	wild := 0
@@ -253,29 +309,99 @@ func words(s string) (out []string) {
 	return out
 }
 
-func (c *Config) matches(b *block, host string) bool {
-	for _, l := range b.when {
-		c.work -= len(l)
+// conditions reads those of a Match line. It reports false when there is one
+// that is not known here, runs a program or asks about the network.
+func conditions(args []string) (out []test, ok bool) {
+	var words []string
+	for _, a := range args { // host=name is the same as host name
+		if k, v, two := strings.Cut(a, "="); two && len(words)%2 == 0 {
+			words = append(words, k, v)
+		} else if a != "=" {
+			words = append(words, a)
+		}
 	}
-	if c.work--; b.never || c.work < 0 {
+	if len(words) == 1 && strings.EqualFold(words[0], "all") {
+		return nil, true
+	}
+	if len(words) == 0 || len(words)%2 != 0 {
+		return nil, false
+	}
+	for i := 0; i < len(words); i += 2 {
+		what, not := strings.CutPrefix(strings.ToLower(words[i]), "!")
+		switch what {
+		case "host", "originalhost", "user", "localuser":
+		default:
+			return nil, false
+		}
+		list := strings.Split(words[i+1], ",")
+		if slices.Contains(list, "") {
+			return nil, false
+		}
+		out = append(out, test{what: what, not: not, lists: list})
+	}
+	return out, true
+}
+
+func (x test) holds(w who, me string) bool {
+	v, lower := "", false
+	switch x.what {
+	case "host":
+		v, lower = w.host, true
+	case "originalhost":
+		v, lower = w.typed, true
+	case "user":
+		v = w.user
+	case "localuser":
+		v = me
+	}
+	if !lower {
+		return anyOf(x.lists, v) != x.not
+	}
+	list := make([]string, len(x.lists))
+	for i, p := range x.lists {
+		list[i] = strings.ToLower(p)
+	}
+	return anyOf(list, strings.ToLower(v)) != x.not
+}
+
+// matches decides once for each block, as ssh does: a name that is found inside
+// it does not change whether the rest of it applies.
+func (c *Config) matches(b *block, w who, known map[*block]bool) (yes bool) {
+	if was, ok := known[b]; ok {
+		return was
+	}
+	defer func() { known[b] = yes }()
+	if b.in != nil && !c.matches(b.in, w, known) {
 		return false
 	}
-	for _, list := range b.when {
-		ok := false
-		for _, p := range list {
-			neg := strings.HasPrefix(p, "!")
-			if glob(strings.TrimPrefix(p, "!"), host) {
-				if neg {
-					return false
-				}
-				ok = true
-			}
-		}
-		if !ok {
+	c.work -= 1 + len(b.when)
+	for _, x := range b.match {
+		c.work -= len(x.lists)
+	}
+	if b.never || c.work < 0 || b.when != nil && !anyOf(b.when, w.typed) {
+		return false
+	}
+	for _, x := range b.match {
+		if !x.holds(w, c.me) {
 			return false
 		}
 	}
 	return true
+}
+
+// anyOf reports whether a pattern fits, and none with a ! before it.
+func anyOf(list []string, s string) bool {
+	ok := false
+	for _, p := range list {
+		neg := strings.HasPrefix(p, "!")
+		if glob(strings.TrimPrefix(p, "!"), s) {
+			if neg {
+				return false
+			}
+			ok = true
+		}
+	}
+	return ok
 }
 
 // glob matches * and ?, in time proportional to the lengths multiplied.

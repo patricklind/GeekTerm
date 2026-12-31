@@ -60,11 +60,11 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		return nil, false
 	}
 	items := make([]item, len(record.Items))
-	for i, source := range record.Items {
+	for at, source := range record.Items {
 		if check(source.From) != nil || !localRelative(source.To) || source.Size < 0 {
 			return nil, false
 		}
-		items[i] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir}
+		items[at] = item{from: source.From, to: source.To, size: source.Size, time: source.ModTime, dir: source.Dir}
 	}
 	current := items[record.At]
 	if current.dir || record.Got > current.size {
@@ -77,7 +77,10 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		if _, err := hex.DecodeString(record.PartialProof); err != nil {
 			return nil, false
 		}
-	} else if record.Got != 0 || record.PartialProof != "" {
+		if b, err := hex.DecodeString(record.WholeProof); err != nil || len(b) != 0 && len(b) != sha256.Size {
+			return nil, false
+		}
+	} else if record.Got != 0 || record.PartialProof != "" || record.WholeProof != "" {
 		return nil, false
 	}
 
@@ -87,9 +90,14 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 	}
 	defer root.Close()
 	if record.Half != "" {
-		proof, err := localProof(root, record.Half, record.Got)
-		if err != nil || proof != record.PartialProof {
+		if !mend(root, &record) {
 			return nil, false // leave an unverified local file untouched
+		}
+		current = items[record.At]
+	}
+	for at, source := range record.Items {
+		if i, err := root.Lstat(source.To); source.Held && err == nil {
+			items[at].held = source.Dir && i.IsDir() || !source.Dir && i.Mode().IsRegular() && i.Size() == 0
 		}
 	}
 	// An empty reservation belongs to this transfer only if it is still a
@@ -98,7 +106,8 @@ func (m *Manager) restore(record ResumeRecord) (*job, bool) {
 		items[record.At].held = true
 	}
 
-	r := &rest{list: items, listed: true, at: record.At, got: record.Got, half: record.Half, proof: record.PartialProof}
+	t = record.Transfer // mend may have counted more files
+	r := &rest{list: items, listed: true, at: record.At, got: record.Got, half: record.Half, proof: record.PartialProof, whole: record.WholeProof}
 	t.Term = ""
 	t.To = clean(record.To)
 	if t.Error == "" {
@@ -120,6 +129,13 @@ func (m *Manager) runDownload(j *job, c *sftp.Client) error {
 		return here(err)
 	}
 	defer root.Close()
+	for _, x := range j.rest.list[:j.rest.at] { // mend may have stepped over some
+		if x.dir {
+			if err := root.MkdirAll(x.to, 0o755); err != nil {
+				return here(err)
+			}
+		}
+	}
 	return m.fetch(j, c, root)
 }
 
@@ -133,17 +149,19 @@ func (m *Manager) persistResumes() {
 	m.mu.Lock()
 	var records []ResumeRecord
 	var jobs []*job
+	var running []bool // these still clean up after themselves
 	for _, j := range m.jobs {
 		if record, ok := m.resumeRecord(j); ok {
 			records = append(records, record)
 			jobs = append(jobs, j)
+			running = append(running, !ended(j.t.State))
 		}
 	}
 	m.mu.Unlock()
 
 	for len(records) > maxResumeRecords || resumeSize(records) > maxResumeBytes {
 		records = records[1:]
-		jobs = jobs[1:]
+		jobs, running = jobs[1:], running[1:]
 	}
 	if err := m.SaveResumes(records); err != nil {
 		m.mu.Lock()
@@ -157,8 +175,8 @@ func (m *Manager) persistResumes() {
 	for _, j := range m.jobs {
 		j.saved = false
 	}
-	for _, j := range jobs {
-		j.saved = true
+	for i, j := range jobs {
+		j.saved = !running[i]
 	}
 	m.mu.Unlock()
 }
@@ -172,7 +190,14 @@ func resumeSize(records []ResumeRecord) int {
 }
 
 func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
-	if j.rest == nil || j.t.Up || !j.t.Resume || j.t.State == "running" || j.t.State == "waiting" || j.place == "" ||
+	if !ended(j.t.State) {
+		// The last known place is good until the transfer ends: see mend.
+		if j.last == nil {
+			return ResumeRecord{}, false
+		}
+		return *j.last, true
+	}
+	if j.rest == nil || j.t.Up || !j.t.Resume || !ended(j.t.State) || j.place == "" ||
 		!j.rest.listed || j.rest.at < 0 || j.rest.at >= len(j.rest.list) || !filepath.IsAbs(j.to) || len(j.to) > 4096 {
 		return ResumeRecord{}, false
 	}
@@ -181,7 +206,7 @@ func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
 		if check(source.from) != nil || !localRelative(source.to) || source.size < 0 {
 			return ResumeRecord{}, false
 		}
-		items[i] = ResumeItem{From: source.from, To: source.to, Size: source.size, ModTime: source.time, Dir: source.dir}
+		items[i] = source.kept()
 	}
 	r := ResumeRecord{Version: resumeRecordVersion, Transfer: j.t, Place: j.place, To: j.to, Items: items, At: j.rest.at, Got: j.rest.got, Half: j.rest.half}
 	if r.At >= len(items) || items[r.At].Dir || r.Got < 0 || r.Got > items[r.At].Size {
@@ -192,25 +217,35 @@ func (m *Manager) resumeRecord(j *job) (ResumeRecord, bool) {
 		if err != nil {
 			return ResumeRecord{}, false
 		}
-		proof, err := localProof(root, r.Half, r.Got)
+		proof, err := prefixProof(root, r.Half, r.Got)
 		root.Close()
 		if err != nil {
 			return ResumeRecord{}, false
 		}
 		r.PartialProof = proof
+		r.WholeProof = j.rest.whole
 		j.rest.proof = proof
 	} else if r.Got != 0 {
 		return ResumeRecord{}, false
 	}
+	j.last = &r
 	return r, true
 }
 
 func localProof(root *os.Root, name string, size int64) (string, error) {
+	if i, err := root.Lstat(name); err != nil || i.Size() != size {
+		return "", errors.New("the partial file has changed")
+	}
+	return prefixProof(root, name, size)
+}
+
+// prefixProof samples the first bytes of a file that may be longer.
+func prefixProof(root *os.Root, name string, size int64) (string, error) {
 	if !localRelative(name) || size <= 0 {
 		return "", errors.New("the partial file path or size is not valid")
 	}
 	i, err := root.Lstat(name)
-	if err != nil || !i.Mode().IsRegular() || i.Size() != size {
+	if err != nil || !i.Mode().IsRegular() || i.Size() < size {
 		return "", errors.New("the partial file has changed")
 	}
 	f, err := root.Open(name)

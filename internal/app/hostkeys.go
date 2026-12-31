@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 
 	"github.com/geekterm/geekterm/internal/security"
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -47,6 +50,25 @@ type HostKeyPreview struct {
 
 const shownHosts = 1000
 
+// addresses are where the saved SSH sessions go, as in known_hosts.
+func (c *Core) addresses(ctx context.Context) (out []string, err error) {
+	list, err := c.Sessions.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range list {
+		if s.Protocol != sessions.ProtocolSSH {
+			continue
+		}
+		e, err := c.Sessions.Effective(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, net.JoinHostPort(s.Host, strconv.Itoa(e.Port)))
+	}
+	return out, nil
+}
+
 // ReadHostKeys reads a file that the user picks, and changes nothing. nil
 // means cancelled.
 func (s *SystemService) ReadHostKeys() (*HostKeyPreview, error) {
@@ -72,7 +94,11 @@ func (s *SystemService) readHostKeys(path string) (*HostKeyPreview, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.c.HostKeys.Read(b)
+	known, err := s.c.addresses(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	in, err := s.c.HostKeys.Read(b, known...)
 	if err != nil {
 		return nil, err
 	}

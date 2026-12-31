@@ -79,7 +79,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 - [ ] 💻 Drag files out of the file panel
 - [ ] 💻 Compare local and remote files
-- [x] 💻 Resume an interrupted SFTP download after a normal quit and restart; SCP, uploads and transfers through the terminal still start over
+- [x] 💻 Resume an interrupted SFTP download after a restart, also after a forced stop; SCP, uploads and transfers through the terminal still start over
 - [ ] 💻 FTP, FTPS, WebDAV and S3
 
 ## 7. Automation and passwords
