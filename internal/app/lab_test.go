@@ -243,9 +243,25 @@ func each(t *testing.T, names []string, do func(x *lab, s *screen, name string))
 }
 
 // start types a command that begins a transfer. END follows when it is over.
+// It waits for the first words of the program: one that begins after telnetd
+// was told to leave every byte alone takes that for how the terminal was, and
+// puts it back so.
 func (s *screen) start(cmd string) {
-	s.typed(cmd + "; echo 'EN''D'$?\r")
-	time.Sleep(150 * time.Millisecond)
+	s.x.t.Helper()
+	s.typed("echo 'BEG''IN'; " + cmd + "; echo 'EN''D'$?\r")
+	s.until("BEGIN\r\n")
+	for end := time.Now().Add(40 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		begun := s.text.Len() > 0
+		s.mu.Unlock()
+		if begun {
+			break
+		}
+		if time.Now().After(end) {
+			s.x.t.Fatalf("%q does not begin", cmd)
+		}
+	}
+	time.Sleep(150 * time.Millisecond) // it may have more to say
 }
 
 // samples makes files of the sizes that are at the edges of a packet.
