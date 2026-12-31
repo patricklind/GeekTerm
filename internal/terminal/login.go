@@ -221,7 +221,8 @@ func (t *term) answer(a *auto, s sessions.LoginStep) error {
 		a.secret = time.Now()
 	}
 	a.seen, a.at = a.seen[:0], time.Now()
-	t.input = append(t.input, chunk{b: b, wipe: true})
+	secret := s.Send == sessions.SendPassword || s.Send == sessions.SendOTP || sessions.AsksSecret.MatchString(line)
+	t.input = append(t.input, chunk{b: b, wipe: true, mute: secret})
 	t.inputSize += len(b)
 	t.lastInput = time.Now()
 	t.cond.Broadcast()

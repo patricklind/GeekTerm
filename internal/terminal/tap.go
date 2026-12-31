@@ -311,7 +311,7 @@ func (p *Tap) SendPassword(wait time.Duration) error {
 	ok := asked() && line == was
 	if ok {
 		p.reset()
-		err = p.put(chunk{b: b, wipe: true})
+		err = p.put(chunk{b: b, wipe: true, mute: true})
 	}
 	t.mu.Unlock()
 	if !ok || err != nil {

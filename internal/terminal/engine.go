@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -205,7 +206,6 @@ type term struct {
 	conn       connection.Conn
 	cols, rows int
 	replies    map[int]chan connection.Answer
-	nextID     int
 
 	eff       sessions.Effective // set before the connection is
 	codec     *charset.Codec     // likewise; nil for UTF-8
@@ -358,6 +358,8 @@ func Printable(s string) string {
 
 func (t *term) Notice(text string) { t.send(event{Type: "notice", Text: Printable(text)}) }
 
+var lastQuestion atomic.Int64
+
 func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answer, error) {
 	if t.alone != nil {
 		return connection.Answer{}, t.alone.refuse(q)
@@ -367,9 +369,10 @@ func (t *term) Ask(ctx context.Context, q connection.Question) (connection.Answe
 		q.Fields[i].Label = Printable(q.Fields[i].Label)
 	}
 	ch := make(chan connection.Answer, 1)
+	// No two questions have the same number, also not in different connections.
+	// An answer that comes late can then never be taken for another one's.
+	id := int(lastQuestion.Add(1))
 	t.mu.Lock()
-	t.nextID++
-	id := t.nextID
 	t.replies[id] = ch
 	t.mu.Unlock()
 	t.send(event{Type: "question", ID: id, Question: &q})
@@ -594,7 +597,11 @@ func (t *term) write(conn connection.Conn) {
 			if !c.raw {
 				b = t.codec.Encode(b)
 			}
-			_, err := conn.Write(b)
+			write := conn.Write
+			if s, ok := conn.(connection.Secret); ok && c.mute {
+				write = s.WriteSecret
+			}
+			_, err := write(b)
 			if c.wipe {
 				clear(b)
 				clear(c.b)

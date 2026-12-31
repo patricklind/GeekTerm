@@ -192,3 +192,30 @@ func TestTelnetBinary(t *testing.T) {
 		t.Fatalf("%q", s)
 	}
 }
+
+// A server that never says that it echoes must not make the terminal show a
+// password, only that Enter was pressed.
+func TestTelnetSecretIsNotEchoed(t *testing.T) {
+	got := make(chan string, 1)
+	tg := listen(t, func(c net.Conn) {
+		b := make([]byte, 9)
+		io.ReadFull(c, b)
+		got <- string(b)
+		io.Copy(io.Discard, c)
+	})
+	c, err := (&Dialer{UI: &ui{}}).Plain(context.Background(), nil, tg, Telnet, "xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	go func() {
+		c.(Secret).WriteSecret([]byte("s3cret\r"))
+		c.Write([]byte("x\r"))
+	}()
+	if s := readUntil(t, c, "x\r\n"); s != "\r\nx\r\n" {
+		t.Fatalf("%q", s)
+	}
+	if s := <-got; s != "s3cret\r\x00x" {
+		t.Fatalf("%q", s)
+	}
+}

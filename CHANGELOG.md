@@ -25,6 +25,11 @@
 - The import of `known_hosts` recognises scrambled names of servers that you have a saved session for.
 - A key that runs a script follows when the script gets another name.
 - Windows: a new key file is made for you, the system and administrators only, and a proxy command is stopped together with the programs that it started.
+- Telnet: a password that GeekTerm sends for you is never shown in the terminal, the log or the output of a script, also when the server leaves it to the terminal to show what is sent.
+- When a terminal connects again, a question from the connection before is removed, and an answer can only reach the question it was given to.
+- SFTP: a download that ends before the whole file has come is reported as failed, and not as done. A file that grows meanwhile, or a server that sends less at a time than it is asked for, no longer leaves a hole in the file.
+- Synchronisation: a computer that joins waits until the data of another computer has arrived, and its own commands, keys, scratchpad and settings no longer replace newer ones that arrive later.
+- Synchronisation: what you change and delete while it is turned off is kept when you turn it on again.
 - An unused picture is no longer part of the program.
 
 ### Known limitations
