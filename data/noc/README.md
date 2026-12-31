@@ -6,7 +6,7 @@ The 500 scenario entries are original GeekTerm text. The user confirmed the proj
 
 The source archive has 125 CLI/syslog signature rows. The repository retains only the 109 `NPL-*` parser-definition rows explicitly marked `Apache-2.0` and pinned to upstream commit `1f7b06f808156812bab07d1c622fa1d0ba91f2d5`; the 16 rows without a license are excluded from the repository. `THIRD_PARTY_NOTICES-napalm-logs.txt` carries the required attribution and license.
 
-The matcher checks both each parser's message tag and a pattern generated from its complete documented template. A common word or tag alone cannot raise a finding. This is deliberately conservative; it can miss truncated or wrapped messages. A signature identifies a possible event type, not a confirmed fault or root cause. Examples are parameterized templates, not customer logs.
+The matcher checks both each parser's message tag and a pattern generated from its complete documented template. A common word or tag alone cannot raise a finding. This is deliberately conservative; it can miss truncated or wrapped messages. A signature identifies a possible event type, not a confirmed fault or root cause. Examples are parameterized templates, not customer logs. Beside the signatures, the matcher has four generic patterns of GeekTerm's own, for interfaces that are down, turned off or error-disabled and for error counters that are not zero. They are marked as not verified for any vendor or release.
 
 Regenerate the 500-scenario frontend catalogue with:
 
@@ -20,4 +20,4 @@ Regenerate the licensed Go CLI signature resource with:
 python3 scripts/build_noc_signatures.py
 ```
 
-The signature generator requires exactly 109 licensed parser definitions. It preserves message templates, per-entry references, confidence labels, license metadata and the upstream pin. The Go matcher runs locally and uses no database, network service, model, transcript storage or command execution.
+The signature generator requires exactly 109 licensed parser definitions. It preserves message templates, per-entry references, confidence labels, license metadata and the upstream pin. The generic patterns are in `internal/noc/noc.go` and not in the CSV. The Go matcher runs locally and uses no database, network service, model, transcript storage or command execution.

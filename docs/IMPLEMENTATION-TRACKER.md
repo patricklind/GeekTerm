@@ -4,11 +4,11 @@
 
 - [x] Warn before closing a window or quitting with live sessions
 - [x] Restore layout after restart, without replaying commands
-- [ ] Try in the real window: find, paste confirmation, copy, context menus (tried with a simulated core only), drag and drop, changed host key, 32 visible terminals
+- [ ] Try in the real window: find on Windows (tried on macOS), paste confirmation, copy, context menus (tried with a simulated core only), drag and drop, changed host key, 32 visible terminals
 - [ ] Measure cold start
 - [x] Test remote forwarding end to end
 - [ ] Try the Windows program by hand: local shell (ConPTY), SSH agent, dialogs
-- [ ] Try on a real Intel Mac; build and try on Linux
+- [ ] Try on a real Intel Mac; build the desktop program and try it on Linux (the core is tested there for each change)
 - [x] Translate the core error messages
 - [x] Refuse keychain passwords over Windows Credential Manager's 2,560-byte limit before calling the operating system, with a clear message
 
@@ -59,9 +59,8 @@
 - [x] Saved configurations: read, encrypted versions, comparison, search
 - [x] Colours per session and folder, folders for saved commands
 - [x] File transfers and TFTP corrected after a security review (11 findings) and a network review (17 findings)
-- [x] Tests against other programs in local containers (`make lab`)
+- [x] Tests against other programs in containers (`make lab`), also started for each pull request
 - [x] Own colour schemes, with import and export
-- [x] Named proxies
 - [x] Import and export of host keys
 - [x] Configurations by the clock
 - [x] Send a configuration, with a preview, a yes first and a comparison
@@ -94,7 +93,7 @@
 - [x] Make the key that signs updates
 - [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download
 - [x] Try an update between two real releases on macOS (0.3.0 to 0.4.0)
-- [ ] Try an update between two real releases on Windows
+- [ ] Try an update between two real releases on Windows (tried for each change with a version made for the test)
 - [x] Bug reports through the browser, and a receiver for those without an account
 - [ ] Put the receiver up and try it with the real GitHub
 - [x] First steps, and the choice of folder for the data
@@ -106,6 +105,22 @@
 - [ ] Keys that start another program
 - [x] Lock with a password
 - [x] Lock, colours and resumed transfers corrected after a security review (15 findings)
+
+## Since 0.12.0
+
+- [x] Terminal settings per session and folder, with a way back to what is inherited
+- [x] The key that is put on a server is saved on the session it was started from
+- [ ] Check both in the packaged app, with the keyboard and a screen reader
+- [x] Everyday use: whole words first in search, new sessions in the folder in use, addresses divided into fields, shortcuts shown, a + button beside the tabs, a split tab closes as a whole
+- [x] Scripts in a process of their own with a memory limit
+- [x] `Match` conditions and the configuration of the system at login, and scrambled names in `known_hosts`
+- [x] Every byte of a partial download checked before it goes on, and downloads that go on after a forced stop
+- [x] Private permissions of new key files on Windows, and a proxy command that is stopped with its programs
+- [ ] Try these two on Windows by hand
+- [x] Telnet passwords that GeekTerm sends are never shown, an answer reaches only its question, and a short download is a failure
+- [x] Synchronisation keeps newer data when a computer joins or comes back, and terminal settings that an older version drops
+- [x] Each pull request: tests on Linux, `make lab`, a search for secrets, and checks of workflows and shell scripts
+- [ ] Try VoiceOver and Narrator
 
 ## Phase 3
 

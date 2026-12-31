@@ -27,14 +27,14 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Telnet over TLS; Telnet and raw TCP without encryption are off until you allow them for a session
 - SOCKS and HTTP proxies, also saved with a name, or a proxy command
 - Serial console (not tried with real hardware yet)
-- Local shell (macOS; Windows and Linux are written but untested)
-- Folders with inherited settings, tested with 100,000 sessions
+- Local shell (macOS; on Windows only tested automatically, not used by hand)
+- Folders with inherited settings, tested with 100,000 sessions. Font, cursor, history, copy and paste, and reconnection can also be set for a folder or a session
 - Tabs and terminals that you drag and snap in place, or move to another window without losing the connection, find in terminal, session logs with your own names and time stamps, slow pastes, anti-idle
 - Import from OpenSSH, PuTTY, CSV and terminal programs that keep sessions as XML or in a folder of `.ini` files, export and import of sessions, and session templates
 - Tabs that come back after a restart, and reconnection when the network was lost
 - SFTP beside the terminal and SCP for equipment without SFTP. Interrupted SFTP downloads can also resume after a restart on the same verified server.
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
-- Ping, traceroute, port check, DNS lookup and a subnet calculator beside the terminal, from this computer or from the server you are logged in to
+- Ping, traceroute, port check and DNS lookup beside the terminal, from this computer or from the server you are logged in to. Also a subnet calculator, a lookup of who an address belongs to, and a local diagnosis of output from equipment
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))
@@ -89,7 +89,7 @@ make scan     # known vulnerabilities
 make sbom     # lists of components (CycloneDX)
 ```
 
-The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. To build the Windows installer with Inno Setup, substitute the source version for X.Y.Z in `iscc /DAppVersion=X.Y.Z packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
+The macOS build is ad-hoc signed, not notarized, so macOS warns when it is opened on another Mac. To build the Windows installer with Inno Setup, run `make windows` and `go run github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0 generate webview2bootstrapper -dir build/windows` first. Then substitute the source version for X.Y.Z in `iscc /DAppVersion=X.Y.Z packaging\windows\geekterm.iss`. The `.msi` packages for managed PCs are made with WiX 5 from `packaging/windows/geekterm.wxs`. None of them are signed either.
 
 ## Release
 
