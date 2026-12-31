@@ -51,3 +51,46 @@ func TestIncoming(t *testing.T) {
 		t.Error("written outside the folder")
 	}
 }
+
+func TestIncomingStopsTooMuch(t *testing.T) {
+	x, err := NewIncoming(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	free := int64(-1)
+	x.room = func(string) int64 { return free }
+	block := make([]byte, 1<<20)
+	send := func(size int64, blocks int) (int, error) {
+		s, err := x.Create(modem.Offer{Name: "a.bin", Size: size})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close(false)
+		for n := range blocks {
+			if _, err := s.Write(block); err != nil {
+				return n, err
+			}
+		}
+		return blocks, nil
+	}
+	if n, err := send(100, 5); err == nil || n > 1 {
+		t.Errorf("a sender that said 100 bytes sent %d MB: %v", n, err)
+	}
+	if _, err := send(40<<20, 44); err != nil {
+		t.Errorf("a file that grew a little was refused: %v", err)
+	}
+	if _, err := send(-1, 40); err != nil {
+		t.Errorf("without a size and with nobody knowing the disk: %v", err)
+	}
+	free = keepFree - 1
+	if n, err := send(-1, 40); err == nil || n != 0 {
+		t.Errorf("a full disk took %d MB: %v", n, err)
+	}
+	if l := names(x.dir); len(l) != 0 {
+		t.Error("something was left", l)
+	}
+	if room(t.TempDir()) <= 0 {
+		t.Error("the room on this disk is not known")
+	}
+}

@@ -47,6 +47,10 @@ type ResumeRecord struct {
 	Got          int64        `json:"got"`
 	Half         string       `json:"half"` // relative to To
 	PartialProof string       `json:"partialProof,omitempty"`
+	// WholeProof covers every byte of the partial file. Records from before
+	// 0.13 do not have it. It is checked before the download goes on, as a
+	// large file takes too long to read when the program starts.
+	WholeProof string `json:"wholeProof,omitempty"`
 }
 
 // ResumeItem is a checked remote source and relative local destination.
@@ -56,6 +60,7 @@ type ResumeItem struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 	Dir     bool      `json:"dir"`
+	Held    bool      `json:"held,omitempty"` // something empty holds its local name
 }
 
 const resumeRecordVersion = 1
@@ -69,6 +74,12 @@ type job struct {
 	to     string // as it is, where t.To is for showing
 	gone   bool   // its terminal is
 	saved  bool   // its resumable download and partial are in durable storage
+
+	// For a program that is killed: the files of a running download, and a
+	// recent place that it can go on from.
+	noted []ResumeItem
+	last  *ResumeRecord
+	made  time.Time // when last was, while it runs
 
 	run  func(*job, *sftp.Client) error
 	rest *rest // nil when it cannot go on after a stop
@@ -87,6 +98,7 @@ type rest struct {
 	mu    sync.Mutex // for what follows, and held in list
 	half  string     // the local file that holds this much
 	proof string     // sampled proof of the partial file when it was saved
+	whole string     // proof of all of it, or "" when only the samples are known
 }
 
 // stopped keeps what is needed to go on, if the connection is to blame.
@@ -220,7 +232,11 @@ func (r *rest) release(root *os.Root) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.half != "" {
-		_ = root.Remove(r.half)
+		// Without a proof it was made by this run of the program. One from an
+		// earlier run may have been changed since by somebody else.
+		if r.whole == "" && r.proof == "" || r.intact(context.Background(), root) {
+			_ = root.Remove(r.half)
+		}
 		r.half, r.got = "", 0
 	}
 	for i := range r.list {
@@ -597,10 +613,12 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 		return err
 	}
 	defer func() { go src.f.Close() }() // it asks the server, which may be silent
-	at, how := "", 0
+	at, how, more, sum := "", 0, int64(0), newTally()
 	if r.half != "" {
 		i, err := root.Lstat(r.half)
-		same := err == nil && i.Mode().IsRegular() && i.Size() == r.got && src.i.Size() == x.size && src.i.ModTime().Equal(x.time)
+		// A killed program can leave more than it noted. That part is compared
+		// with what comes: see tail.
+		same := err == nil && i.Mode().IsRegular() && i.Size() >= r.got && i.Size() <= x.size && src.i.Size() == x.size && src.i.ModTime().Equal(x.time)
 		if same {
 			var partial *os.File
 			partial, err = root.Open(r.half)
@@ -612,83 +630,99 @@ func (m *Manager) get(j *job, c *sftp.Client, root *os.Root, x *item) error {
 			}
 		}
 		if same {
-			at, how = r.half, os.O_WRONLY|os.O_APPEND
+			// Every byte that is here goes into the sum, also those that no
+			// sample looks at. The sum then goes on with what comes.
+			if err := sum.start(j.ctx, root, r.half, r.got); err != nil {
+				if j.ctx.Err() != nil {
+					return context.Cause(j.ctx)
+				}
+				same = false
+			} else if _, now := sum.proof(); r.whole != "" && now != r.whole {
+				same = false
+			}
+		}
+		if same {
+			at, how, more = r.half, os.O_RDWR|os.O_APPEND, i.Size()-r.got
 			if _, err := src.f.Seek(r.got, io.SeekStart); err != nil {
 				return err
 			}
 		} else {
 			// One of them changed. Remove the partial only if it still matches
 			// the proof saved when this transfer stopped; preserve user edits.
-			if r.proof != "" {
-				if proof, proofErr := localProof(root, r.half, r.got); proofErr == nil && proof == r.proof {
-					_ = root.Remove(r.half)
-				}
+			if r.proof != "" && r.intact(j.ctx, root) {
+				_ = root.Remove(r.half)
 			}
+			if err := j.ctx.Err(); err != nil {
+				return context.Cause(j.ctx)
+			}
+			sum = newTally()
 			m.update(j, false, func(t *Transfer) { t.Done -= r.got; t.Total += src.i.Size() - x.size })
-			r.half, r.got, r.proof = "", 0, ""
+			r.half, r.got, r.proof, r.whole = "", 0, "", ""
 			x.size, x.time = src.i.Size(), src.i.ModTime()
 		}
 	}
 	if at == "" {
-		// Somebody may have used the name while the transfer was stopped.
-		if how = os.O_WRONLY; !x.held || !empty(root, x.to) {
-			if x.to, err = free(root, x.to); err != nil {
+		// It gets its own name when it is whole, so that no beginning can be
+		// taken for the file.
+		if at, err = free(root, x.to+".part"); err != nil {
+			return here(err)
+		}
+		if how = os.O_WRONLY; x.held && empty(root, x.to) {
+			if err := root.Rename(x.to, at); err != nil {
 				return here(err)
 			}
+		} else {
 			how |= os.O_CREATE | os.O_EXCL
 		}
-		at = x.to
 	}
 	dst, err := root.OpenFile(at, how, 0o644)
 	if err != nil {
 		return here(err)
 	}
 	x.held = false
-	_, err = m.copy(j, func(w *meter) (int64, error) { return src.f.WriteTo(w) }, &meter{m: m, j: j, w: dst})
+	m.note(j)
+	_, err = m.copy(j, func(w *meter) (int64, error) { return src.f.WriteTo(w) }, &meter{m: m, j: j, w: &tail{f: dst, at: r.got, left: more}, sum: sum, at: at, index: r.at})
 	if err2 := dst.Close(); err == nil {
 		err = here(err2)
 	}
+	if errors.Is(err, errNotOurs) {
+		// Somebody has written in it. It stays, and the file is fetched anew.
+		n, _ := sum.proof()
+		m.update(j, false, func(t *Transfer) { t.Done -= n })
+		r.half, r.got, r.proof, r.whole = "", 0, "", ""
+		return m.get(j, c, root, x)
+	}
 	if err != nil {
-		m.keep(j, root, at, x.to, err)
+		m.keep(j, root, at, sum, err)
 		return err
 	}
-	if at != x.to {
-		if x.to, err = free(root, x.to); err == nil {
-			err = root.Rename(at, x.to)
-		}
-		if err != nil {
-			return here(err)
-		}
+	if x.time.Unix() > 0 { // first, as mend knows a whole file by it
+		_ = root.Chtimes(at, x.time, x.time)
 	}
-	r.half, r.got, r.proof = "", 0, ""
-	if x.time.Unix() > 0 {
-		_ = root.Chtimes(x.to, x.time, x.time)
+	// Somebody may have used the name in the meantime.
+	if x.to, err = free(root, x.to); err == nil {
+		err = root.Rename(at, x.to)
 	}
+	if err != nil {
+		return here(err)
+	}
+	r.half, r.got, r.proof, r.whole = "", 0, "", ""
+	m.note(j) // it may have got another name
 	return nil
 }
 
 // keep saves the beginning of a file for later, or removes it.
-func (m *Manager) keep(j *job, root *os.Root, at, to string, why error) {
+func (m *Manager) keep(j *job, root *os.Root, at string, sum *tally, why error) {
 	r := j.rest
-	r.half, r.got, r.proof = "", 0, ""
+	r.half, r.got, r.proof, r.whole = "", 0, "", ""
 	i, err := root.Lstat(at)
-	if err != nil || !r.stopped(j, why) || i.Size() == 0 {
+	n, whole := sum.proof()
+	if err != nil || !r.stopped(j, why) || n == 0 || i.Size() < n {
 		_ = root.Remove(at)
 		return
 	}
-	if at == to {
-		half, err := free(root, to+".part")
-		if err == nil {
-			err = root.Rename(at, half)
-		}
-		if err != nil {
-			_ = root.Remove(at)
-			return
-		}
-		at = half
-	}
-	r.half, r.got, r.proof = at, i.Size(), ""
-	if proof, err := localProof(root, at, i.Size()); err == nil {
+	r.half, r.got, r.whole = at, n, whole
+	if proof, err := prefixProof(root, at, n); err == nil {
 		r.proof = proof
 	}
 }
@@ -733,6 +767,10 @@ type meter struct {
 	idle *time.Timer
 	w    io.Writer
 	r    io.Reader
+	// For downloads: the sum of what is written, and the name it is written to.
+	sum   *tally
+	at    string
+	index int
 	// ended tells that r had no more, and not the server.
 	ended bool
 }
@@ -748,7 +786,14 @@ func (x *meter) Write(b []byte) (int, error) {
 		return 0, context.Cause(x.ctx)
 	}
 	n, err := x.w.Write(b)
-	return x.count(n, here(err))
+	if x.sum != nil {
+		x.sum.add(b[:n])
+		x.m.checkpoint(x)
+	}
+	if !errors.Is(err, errNotOurs) {
+		err = here(err)
+	}
+	return x.count(n, err)
 }
 
 func (x *meter) Read(b []byte) (int, error) {
