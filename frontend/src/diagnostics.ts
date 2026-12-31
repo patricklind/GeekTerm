@@ -5,9 +5,10 @@ export type Finding = {
   next: string;
 };
 
-const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g;
+const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
 const NUMBER = "([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))";
 export const MAX_DIAGNOSTIC_CHARS = 256 * 1024;
+const MAX_LINE = 4096; // longer than any line that is recognised
 
 const COUNTED = { severity: "warning" as const, title: "Interface has errors or dropped traffic", next: "Compare the counters over time and inspect the link, optic, peer and interface settings." };
 // Lines from a log, as the equipment writes them. They say what happened then.
@@ -24,9 +25,10 @@ const LOG: (Omit<Finding, "evidence"> & { pattern: RegExp })[] = [
 /** Local, deterministic checks over terminal text. It never fetches or runs commands. */
 export function diagnose(text: string): Finding[] {
   if (text.length > MAX_DIAGNOSTIC_CHARS) return [{ severity: "warning", title: "Terminal output is too large to analyze", evidence: `${text.length.toLocaleString()} characters`, next: "Paste a smaller section of read-only interface and transceiver output." }];
-  const lines = text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
-  if (!lines.length) return [{ severity: "info", title: "No terminal output to analyze", evidence: "", next: "Capture or paste read-only interface and transceiver output." }];
+  const all = text.replace(ANSI, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!all.length) return [{ severity: "info", title: "No terminal output to analyze", evidence: "", next: "Capture or paste read-only interface and transceiver output." }];
 
+  const lines = all.filter((line) => line.length <= MAX_LINE), long = all.find((line) => line.length > MAX_LINE);
   const findings: Finding[] = [];
   const seen = new Set<string>();
   const add = (finding: Finding) => {
@@ -88,10 +90,11 @@ export function diagnose(text: string): Finding[] {
       const bad = columns.names.map((n, i) => ({ n, v: values[i] })).filter((c) => /^(?:errors|dropped|missed|overrun|carrier)$/.test(c.n) && Number(c.v) > 0);
       if (bad.length) add({ ...COUNTED, evidence: `${name ? `${name}: ` : ""}${columns.way} ${bad.map((c) => `${c.n} ${c.v}`).join(", ")}` });
     }
-    const header = line.match(/^([RT]X):\s+(bytes\s+packets\s+errors\s+[a-z\s]+)$/);
+    const header = line.match(/^([RT]X):\s+(bytes\s+packets\s+errors\s+[a-z][a-z\s]*)$/);
     columns = header ? { way: header[1], names: header[2].trim().split(/\s+/) } : null;
 
-    const counter = /\b([\d,]+)\s+(input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b/gi;
+    // From the start of a number only, or a long row of them takes for ever.
+    const counter = /(?<![\d,])(?:(?<!\w)|\d*(?=,))([\d,]+)\s+(input errors?|CRC|frame errors?|overruns?|ignored|output errors?|discards?|drops?)\b/gi;
     for (const match of line.matchAll(counter)) {
       const count = Number(match[1].replaceAll(",", ""));
       if (count > 0) add({ severity: "warning", title: "Interface has errors or dropped traffic", evidence: line, next: "Compare the counters over time and inspect the link, optic, peer and interface settings." });
@@ -142,11 +145,12 @@ export function diagnose(text: string): Finding[] {
   }
 
   if (!findings.length) add({ severity: "info", title: "No supported fault was found in the captured output", evidence: "Only recognized lines are checked; this does not confirm that the network is healthy.", next: "Capture interface status, counters, and transceiver diagnostics from the affected device." });
+  if (long) add({ severity: "info", title: "Lines of more than 4096 characters were left out", evidence: `${long.slice(0, 80)}…`, next: "Paste the part of the line that says something about the interface." });
   return findings;
 }
 
 function threshold(lines: string[], level: "alarm" | "warning"): { value: number; text: string } | null {
-  const expression = new RegExp(`\\b(?:rx|receive)\\s+(?:optical\\s+)?power\\s+low\\s+${level}(?:\\s+threshold)?\\s*[:=]?\\s*${NUMBER}\\s*dBm\\b`, "i");
+  const expression = new RegExp(`\\b(?:rx|receive)\\s+(?:optical\\s+)?power\\s+low\\s+${level}(?:\\s+threshold)?\\s*(?:[:=]\\s*)?${NUMBER}\\s*dBm\\b`, "i");
   for (const line of lines) {
     const match = line.match(expression);
     if (match) {
