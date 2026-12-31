@@ -967,11 +967,15 @@ func (st *Store) Route(ctx context.Context, s *Session) ([]Hop, error) {
 // ---- search ----
 
 // score returns 0 for no match. Every whitespace-separated token must match,
-// either as a substring anywhere or as a subsequence of the name.
+// either as a substring anywhere or as a subsequence of the name. A whole word
+// or a whole address counts for more, so that "sw1" finds core-sw1 before acc-sw10.
 func (e *entry) score(tokens []string) int {
 	total := 0
 	for _, t := range tokens {
 		i := strings.Index(e.name, t)
+		if whole(e.name, t) || strings.EqualFold(e.Host, t) {
+			total += 5
+		}
 		switch {
 		case i == 0:
 			total += 100
@@ -988,6 +992,23 @@ func (e *entry) score(tokens []string) int {
 		}
 	}
 	return total
+}
+
+// whole tells if t is in s with a separator, or nothing, on each side.
+func whole(s, t string) bool {
+	const separators = "-_. /"
+	for from := 0; ; {
+		i := strings.Index(s[from:], t)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(t)
+		if (i == 0 || strings.IndexByte(separators, s[i-1]) >= 0) && (end == len(s) || strings.IndexByte(separators, s[end]) >= 0) {
+			return true
+		}
+		from = i + 1
+	}
 }
 
 func subsequence(s, sub string) bool {

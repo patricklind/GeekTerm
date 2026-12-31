@@ -223,6 +223,8 @@ export const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 export const retryDelay = (tries: number, random = Math.random()) => [1, 2, 5, 10, 20, 30, 60][Math.min(tries, 6)] * (1 + random * 0.3);
 
 // ---- quick connect ----
+/** user:password@host, as links have it. The password would be shown, and kept as a user name. */
+export const holdsPassword = (s: string) => /:.*@/.test(s.trim().replace(/^ssh(:\/\/|\s)/, ""));
 export interface Quick { user: string; host: string; port: number }
 export function parseQuick(s: string): Quick | null {
   // A command as it is written in a shell, with the two options that say where to.
@@ -236,6 +238,7 @@ export function parseQuick(s: string): Quick | null {
   const at = s.lastIndexOf("@");
   const user = at >= 0 ? s.slice(0, at) : "";
   const rest = s.slice(at + 1);
+  if (user.includes(":")) return null; // holdsPassword; -l takes a name that has one
   let target: URL;
   try {
     const address = rest.startsWith("[") || rest.split(":").length <= 2 ? rest : `[${rest}]`;
@@ -244,10 +247,36 @@ export function parseQuick(s: string): Quick | null {
     return null;
   }
   if (target.username || target.password || (target.pathname && target.pathname !== "/") || target.search || target.hash) return null;
-  const host = target.hostname.replace(/^\[|\]$/g, "");
+  let host = target.hostname.replace(/^\[|\]$/g, "");
   if (!host) return null;
+  if (!rest.includes("%")) host = decodeURIComponent(host); // letters such as å are written as they were
   const port = target.port ? Number(target.port) : 0;
   return target.port && port < 1 ? null : { user, host, port };
+}
+
+/** An address that says more than the host, such as admin@sw1:2222, taken apart for the fields it belongs in. What may be a password after the user is left, as a host with a colon is not saved. */
+export function splitAddress(s: string): Quick | null {
+  const q = /[@:]|^ssh\s/.test(s.trim()) ? parseQuick(s) : null;
+  return q && !q.user.includes(":") && (q.user || q.port || /^ssh[\s:]/.test(s.trim())) ? q : null;
+}
+
+// ---- find in the terminal ----
+export interface Hits { n: number; at: number; more: boolean }
+/** Counts what is found, and which of them starts at the marked place. Lines are whole, with the row they begin on. Longer ones than longest are not searched, as a pattern can take seconds on one. */
+export function countHits(lines: Iterable<{ row: number; text: string }>, cols: number, find: RegExp, mark?: { x: number; y: number }, most = 1000, until = Infinity, longest = Infinity): Hits {
+  let n = 0, at = 0, more = false;
+  for (const { row, text } of lines) {
+    if (Date.now() > until) return { n, at, more: true };
+    if (text.length > longest) { more = true; continue; }
+    for (const m of text.matchAll(find)) {
+      if (!m[0]) continue;
+      if (n >= most) return { n, at, more: true };
+      n++;
+      const y = row + Math.floor(m.index / cols), x = m.index % cols;
+      if (mark && (y < mark.y || (y === mark.y && x <= mark.x))) at = n;
+    }
+  }
+  return { n, at, more };
 }
 
 // ---- paste ----
@@ -368,6 +397,13 @@ export function flatten(tree: Tree, open: Set<string>, names: { fav: string; rec
     list("", tree.rootCount, 0);
   }
   return out;
+}
+
+/** How many sessions each folder has, with those in the folders below it. */
+export function countAll(folders: Folder[]): Map<string, number> {
+  const by = new Map(folders.map((f) => [f.id, f])), sum = new Map(folders.map((f) => [f.id, 0]));
+  for (const f of folders) for (let at: Folder | undefined = f, n = 0; at && n < 64; at = by.get(at.parentId), n++) sum.set(at.id, sum.get(at.id)! + f.sessionCount);
+  return sum;
 }
 
 /** "Parent / Child" labels for folder menus. */

@@ -6,12 +6,27 @@
 - Terminal presentation and interaction preferences can now be overridden per folder and session, with field-level reset to inherited settings. Resolution remains session → folder → global preferences and saved settings remain in the existing SQLite JSON column.
 - After a public key is installed or found on the verified server, GeekTerm saves its stable agent reference or actual local key path on the saved SSH session that started the action. Other sessions are unchanged; Quick Connect has no saved session to update.
 
+### Improvements
+- New session, New folder and a session made from a template start in the folder that is in use in the session list.
+- An address such as `admin@sw1:2222` or `ssh -p 2222 admin@sw1` in the host field of a session is divided into host, port and user name.
+- Search puts whole words and whole addresses first: `sw1` finds `core-sw1` before `acc-sw10`, and `10.0.0.1` comes before `10.0.0.10`. The results show their folder.
+- Typing in the session list searches it. A folder shows how many sessions there are in it and in the folders below it.
+- The command palette starts with open terminals and the sessions used last, leaves out commands that need a terminal when none is open, and waits for the sessions when Enter is pressed early.
+- Shortcuts are shown in the command palette, the context menus and the tooltips of the toolbar.
+- A + button beside the tabs opens a connection. Find in terminal shows which match is marked, and how many there are, and is in the context menu.
+- Questions about a login and a host key name the terminal they are for.
+- The session editor keeps its size when the page is changed, and its pages are named for screen readers. The panel buttons keep their labels in a window of the normal size.
+- Duplicate opens the copy, so its name and address can be changed.
+
 ### Fixes
 - Public Key Assistant now checks that the session id supplied by the interface belongs to the active terminal before installing a key, and reports when server installation succeeded but saving the session choice failed.
 - Public Key Assistant does not choose the key for a session that was changed to another server or user while the terminal was open, and says so when it could not check whether the key was added.
 - Session saves retain unrecognized settings fields, and synchronization carries terminal overrides forward when an older client saves the same session or folder. Updating GeekTerm on a second computer neither removes them nor counts as a change of every session.
 - Settings that are never accepted from other computers or imported files, such as a proxy command, are also refused when their names are written with other capital letters.
 - A setting from a newer version among the defaults for all sessions no longer makes GeekTerm ignore the other defaults.
+- The close button, the middle mouse button and Delete on a split tab close the whole tab, after a question when a terminal is connected. They closed one terminal of it.
+- An address with a password in it, such as `admin:secret@sw1`, is refused in Quick connect, as it is on the command line. The password became a part of the user name, which is shown and saved.
+- Enter in an empty search field no longer connects to a session that is not shown as chosen.
 
 ### Tests
 - Make the local DNS test server reserve a port usable by both TCP and UDP on Windows runners.

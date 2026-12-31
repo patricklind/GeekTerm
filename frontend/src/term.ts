@@ -13,7 +13,7 @@ import { coloured } from "./colours";
 import { Highlighter } from "./highlight";
 import { themeOf } from "./schemes";
 import { columnsOf, cursorScrollLeft, Modes, screenOf } from "./screen";
-import { asksSecret, cleanPaste, keystrokes, retryDelay, runsOnPaste, type Quick } from "./logic";
+import { asksSecret, cleanPaste, countHits, keystrokes, literal, retryDelay, runsOnPaste, type Hits, type Quick } from "./logic";
 import { withTerminalSettings } from "./sessionSettings";
 
 export type Spec = { sessionId: string } | { quick: Quick } | { local: true };
@@ -487,6 +487,21 @@ export class Term {
     this.cancelSelectionCopy();
     this.finding = true;
     try { return back ? this.search.findPrevious(text, { regex }) : this.search.findNext(text, { regex }); } finally { this.finding = false; }
+  }
+
+  /** How many there are, and which one is marked. Gives up counting before it is felt. */
+  hits(text: string, regex: boolean): Hits {
+    if (!text) return { n: 0, at: 0, more: false };
+    const b = this.xterm.buffer.active;
+    function* lines() {
+      for (let row = 0; row < b.length;) {
+        const from = row;
+        let s = b.getLine(row)!.translateToString(false);
+        while (++row < b.length && b.getLine(row)!.isWrapped) s += b.getLine(row)!.translateToString(false);
+        yield { row: from, text: s };
+      }
+    }
+    return countHits(lines(), this.xterm.cols, new RegExp(regex ? text : literal(text), "gi"), this.xterm.getSelectionPosition()?.start, 1000, Date.now() + 100, regex ? 10000 : Infinity);
   }
 
   private cancelSelectionCopy() {
