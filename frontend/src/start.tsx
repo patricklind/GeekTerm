@@ -15,7 +15,7 @@ export function Start({ fresh, tree, run, open, layout }: { /** Changes when the
   const recent = tree.recent.filter((i) => !tree.favorites.some((f) => f.id === i.id)).slice(0, MOST);
   const list = (title: string, items: Item[]) => items.length > 0 && <section><h2>{title}</h2><ul className="recent">{items.map((i) => <li key={i.id}><button title={t("Connect")} onClick={() => open([i])}><Icon name={i.protocol === "local" || i.protocol === "serial" ? "terminal" : "server"} />{i.name}{i.host && i.host !== i.name && <small>{i.host}</small>}</button></li>)}</ul></section>;
   return <div className="empty"><Logo />
-    <p>{t("Create a session or connect directly to a host.")}</p>
+    <p>{t("Create a session to save an address, or connect to one right away.")}</p>
     <div><button className="primary" onClick={() => run("new-session")}>{t("New session")}</button><button onClick={() => run("quick")}>{t("Quick connect")}</button><button onClick={() => run("local")}>{t("Local terminal")}</button></div>
     {none && <><p>{t("Do you have sessions in another program?")}</p><div><button onClick={() => run("import")}>{t("Import sessions…")}</button><button onClick={() => run("import-openssh")}>{t("Import from OpenSSH…")}</button><button onClick={() => run("import-putty")}>{t("Import from PuTTY…")}</button></div></>}
     <div className="lists">

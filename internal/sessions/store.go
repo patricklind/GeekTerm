@@ -893,16 +893,6 @@ func (st *Store) Named(ctx context.Context, name string) (*Item, error) {
 	return nil, errors.New("several sessions have this name in folders with the same name")
 }
 
-func (st *Store) Clone(ctx context.Context, id string) (*Session, error) {
-	s, err := st.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	s.ID, s.Favorite = "", false
-	s.Name += " (copy)"
-	return s, st.Save(ctx, s)
-}
-
 func (st *Store) Touch(ctx context.Context, id string) error {
 	_, err := st.db.ExecContext(ctx, "UPDATE sessions SET last_used_at=? WHERE id=?", time.Now().UnixMilli(), id)
 	return err

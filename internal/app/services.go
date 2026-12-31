@@ -320,14 +320,6 @@ func (s *SessionService) Below(ctx context.Context, folderID string) ([]sessions
 	return s.c.Sessions.Below(ctx, folderID, 101)
 }
 
-func (s *SessionService) Clone(ctx context.Context, id string) (*sessions.Session, error) {
-	x, err := s.c.Sessions.Clone(ctx, id)
-	if err == nil {
-		s.audit(ctx, &sessions.Session{}, x)
-	}
-	return x, s.done(err)
-}
-
 func (s *SessionService) SaveFolder(ctx context.Context, f sessions.Folder) (*sessions.Folder, error) {
 	x, err := s.c.Sessions.SaveFolder(ctx, f)
 	return x, s.done(err)

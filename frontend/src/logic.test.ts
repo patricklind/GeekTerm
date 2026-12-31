@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Tree } from "./api";
 import type { Question } from "./term";
-import { putAsk, around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, type Layout } from "./logic";
+import { putAsk, around, arrange, beside, divisions, grow, place, roomy, shift, spotAt, swap, best, moveTo, pace, pingTime, statusOf, worst, fill, hostOf, variables, bytes, joinPath, keyOf, keyText, layoutSize, literal, mappable, matches, risks, unescape, parentPath, cleanPaste, findRow, flatten, folderPaths, lineCount, measure, panes, holdsPassword, parseQuick, readLayout, remove, retryDelay, runsOnPaste, saveLayout, setRatio, showHidden, split, treePositions, credentialUsernameHint, countAll, countHits, splitAddress, foldersFor, quickHits, readForward, tooOld, writeForward, type Layout } from "./logic";
 
 test("split, measure and remove panes", () => {
   let l: Layout = { pane: "1" };
@@ -297,4 +297,30 @@ test("a question that comes again after a move is not shown twice", () => {
   expect(putAsk(one, { pane: "a", id: 7, q })).toBe(one);
   expect(putAsk(one, { pane: "a", id: 8, q })).toHaveLength(2);
   expect(putAsk(one, { pane: "b", id: 7, q })).toHaveLength(2);
+});
+test("a port forward in fields is stored as it was", () => {
+  for (const s of ["L 8080:intranet:80", "R 2222:localhost:22", "D 1080", "L 8443:[2001:db8::1]:443", "L :localhost:"]) expect(writeForward(readForward(s)!)).toBe(s);
+  expect(readForward("L 8443:[2001:db8::1]:443")).toEqual({ kind: "L", port: "8443", host: "2001:db8::1", to: "443" });
+  // These say more than the fields do, or are not right, and are left as they are written.
+  for (const s of ["L 0.0.0.0:8080:intranet:80", "D 0.0.0.0:1080", "l 8080:intranet:80", "L  8080:intranet:80", "L 80:[sw1]:80", "L 8080", "X 1", "", "L 80:a b:80"]) expect(readForward(s)).toBeNull();
+});
+test("a session with just the name that was typed comes first", () => {
+  const of = (...names: string[]) => names.map((name) => ({ name }));
+  expect(quickHits(of("core-sw10", "core-sw1"), " Core-SW1 ")).toEqual({ list: of("core-sw1", "core-sw10"), at: 0, several: false });
+  expect(quickHits(of("sw1", "sw1"), "sw1")).toMatchObject({ at: -1, several: true });
+  expect(quickHits(of("sw10"), "sw1")).toMatchObject({ at: -1, several: false });
+  expect(quickHits(of("sw1"), "")).toMatchObject({ at: -1, several: false });
+  expect(quickHits(of(..."abcdefgh"), "h").list.map((x) => x.name)).toEqual([..."habcde"]);
+});
+test("a folder is not offered itself or what is inside it", () => {
+  const f = (id: string, parentId = "") => ({ id, parentId, name: id, settings: {}, sessionCount: 0 });
+  const all = [f("a"), f("b", "a"), f("c", "b"), f("d")];
+  expect(foldersFor(all, "a").map((x) => x.id)).toEqual(["d"]);
+  expect(foldersFor(all, "c").map((x) => x.id).sort()).toEqual(["a", "b", "d"]);
+  expect(foldersFor(all)).toHaveLength(4);
+});
+test("knows a refusal of old encryption", () => {
+  expect(tooOld("sw1 offers only algorithms that are disabled as insecure; legacy algorithms can be allowed for this session: ssh: no common algorithm")).toBe(true);
+  expect(tooOld("sw1 is too old for the encryption that GeekTerm uses")).toBe(true);
+  expect(tooOld("the connection was refused")).toBe(false);
 });
