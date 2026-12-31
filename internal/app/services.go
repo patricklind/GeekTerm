@@ -185,8 +185,22 @@ func (c *Core) Close() error {
 	c.Files.Close()
 	c.Engine.Close(2 * time.Second)
 	c.Lock()
-	c.Profiles.Discard(context.Background()) // of dialogs that went away with their window
+	c.discard(3 * time.Second)
 	return c.DB.Close()
+}
+
+// discard removes passwords of dialogs that went away with their window. The
+// keychain may be locked and wait for the user, but quitting does not: then
+// they stay.
+func (c *Core) discard(limit time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { c.Profiles.Discard(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // Lock closes the password managers and forgets passwords that were typed.

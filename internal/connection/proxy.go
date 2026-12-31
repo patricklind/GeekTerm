@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -96,6 +97,19 @@ var (
 	errProxyRefused = errors.New("the proxy rejected the login")
 )
 
+// unaccepted is what went wrong after a login was sent and before the proxy had
+// accepted it. Not every proxy says that a login is wrong; some just hang up.
+type unaccepted struct{ error }
+
+func (e unaccepted) Unwrap() error { return e.error }
+
+// loginRefused tells whether err may mean that the login is wrong, and not only
+// that the network is gone.
+func loginRefused(err error) bool {
+	return errors.As(err, new(unaccepted)) && !is(err, noRouteErrs) &&
+		!errors.Is(err, syscall.ETIMEDOUT) && !errors.Is(err, syscall.Errno(10060))
+}
+
 // proxy asks a proxy for a connection to t. The proxy looks up the name, so
 // the local name server never sees it.
 func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
@@ -121,11 +135,13 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	askUser := u.Scheme != "socks4" && (t.ProxyProfile == nil || t.ProxyProfile.Username+t.ProxyProfile.UsernameRef+t.ProxyProfile.PasswordRef == "")
 	who := "user\x00" + a.place
 	loggedIn := false
+	asked := 0 // see Memory.Generation
 	login := func() (string, string, error) {
 		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
 			return l.user, l.pass, nil
 		}
+		asked = d.Memory.Generation()
 		var err error
 		if name, ok := d.Memory.Get(who); ok && askUser && a.user == "" {
 			a.user = name
@@ -153,13 +169,14 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 		nc, err := d.throughProxy(ctx, u, t, login, user, pass, auth)
 		if err == nil {
 			if a.typed != "" && askUser {
-				d.Memory.Put(who, a.user)
+				d.Memory.Put(who, a.user, asked)
 			}
 			a.keep()
 			return nc, nil
 		}
-		// A password that was remembered may have been changed since.
-		old := errors.Is(err, errProxyRefused) && a.tried != ""
+		// A password that was remembered may have been changed since. It is
+		// kept when the time is up or the user cancels, which says nothing.
+		old := a.tried != "" && ctx.Err() == nil && loginRefused(err)
 		if old {
 			a.refused()
 			d.Memory.Drop(who, a.user)
@@ -264,13 +281,13 @@ func viaSOCKS5(c io.ReadWriter, host string, port int, login func() (string, str
 		_, err = c.Write(m)
 		clear(m)
 		if err != nil {
-			return err
+			return unaccepted{err}
 		}
 		if _, err := io.ReadFull(c, b[:]); err != nil {
-			return err
+			return unaccepted{err}
 		}
 		if b[1] != 0 {
-			return errProxyRefused
+			return unaccepted{errProxyRefused}
 		}
 	default:
 		return errors.New("the proxy wants a kind of login that is not supported")
@@ -360,7 +377,14 @@ var (
 const maxProxyHeader = 32 << 10
 
 // viaHTTP uses the CONNECT method (RFC 9110). auth is the header value.
-func viaHTTP(c io.ReadWriter, addr, auth string) error {
+func viaHTTP(c io.ReadWriter, addr, auth string) (err error) {
+	status := 0
+	defer func() {
+		// With 5xx the proxy has tried, or is itself in trouble.
+		if err != nil && auth != "" && status/100 != 5 {
+			err = unaccepted{err}
+		}
+	}()
 	req := "CONNECT " + addr + " HTTP/1.1\r\nHost: " + addr + "\r\n"
 	if auth != "" {
 		req += "Proxy-Authorization: " + auth + "\r\n"
@@ -383,6 +407,7 @@ func viaHTTP(c io.ReadWriter, addr, auth string) error {
 		return errors.New("the answer from the proxy was not understood")
 	}
 	r.Body.Close()
+	status = r.StatusCode
 	switch {
 	case r.StatusCode/100 == 2:
 		return nil
