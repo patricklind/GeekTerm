@@ -226,7 +226,12 @@ func help(in io.Reader, out io.Writer) {
 			c.Text = strings.ToValidUTF8(c.Text[:maxText], "")
 		}
 	}
-	look() // guard may not have had its turn on a busy computer
+	// guard may not have had its turn on a busy computer, and what was too much
+	// may be gone again. The runtime keeps the addresses, so that still shows. It
+	// can keep more than was used at one time, hence the margin.
+	if used, mapped := memory(); used > maxMemory || mapped > maxMemory/2*3 {
+		os.Exit(exitMemory)
+	}
 	r.tell(c)
 }
 
@@ -240,11 +245,17 @@ func guard() {
 }
 
 func look() {
-	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
-	metrics.Read(s)
-	if s[0].Value.Uint64()-s[1].Value.Uint64() > maxMemory {
+	if used, _ := memory(); used > maxMemory {
 		os.Exit(exitMemory)
 	}
+}
+
+// memory tells what is in use now, and what the runtime has ever asked for.
+func memory() (used, mapped uint64) {
+	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(s)
+	mapped = s[0].Value.Uint64()
+	return mapped - s[1].Value.Uint64(), mapped
 }
 
 // remote is the terminal as the process of the script sees it.
