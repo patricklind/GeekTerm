@@ -123,4 +123,5 @@ Session logs contain whatever the device printed. If a device echoes a password,
 - An agent that a credential profile names is used also when `~/.ssh/config` says `IdentitiesOnly` or `PubkeyAuthentication no`, as you chose it in GeekTerm.
 - `~/.ssh/config` and the configuration of the system are only read. Their commands are never run, and a path to another computer is not followed on Windows.
 - `~/.ssh/known_hosts` is trusted for reading, and never written.
+- The import of scrambled names in `known_hosts` uses HMAC-SHA-1, as the format of OpenSSH (`HashKnownHosts`) has no other. It only tells which saved session a line is for. The key in the line is compared in full, nothing is trusted before you confirm it, and a new or changed key is shown as such. Three findings of DevSkim (DS126858, code scanning alerts 952, 953 and 954) were dismissed for this reason on 2026-12-31. Tests: `TestImportScrambled`, `TestTooManyScrambled`, `TestScrambledHostKeysOfSavedSessions`.
 - No external security review has been made.
