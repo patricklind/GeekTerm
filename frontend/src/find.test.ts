@@ -130,6 +130,38 @@ test("searches again when the terminal gets another size meanwhile", async () =>
   expect(await r).toEqual({ ok: true, slow: false, hits: { n: 2, at: 1, more: false } });
 });
 
+test("a wide character that did not fit at the end of a row leaves no space in the text", async () => {
+  for (const [out, cols, pattern, marked, start, end] of [
+    ["abcde日本 x", 6, "e日", "e 日", 4, 8], // the empty cell is between them on the screen
+    ["abcd日本 x", 7, "日本", "日 本", 4, 9],
+    ["ab日本cd", 5, "日本", "日 本", 2, 7],
+    ["abcde日本 x", 6, "本 x", "本 x", 8, 12],
+  ] as const) for (const back of [true, false]) {
+    const { x, search } = await screen(out, cols);
+    const r = await search.find(pattern, back), p = x.getSelectionPosition();
+    expect(r, out).toEqual({ ok: true, slow: false, hits: { n: 1, at: 1, more: false } });
+    expect([x.getSelection(), p && p.start.y * cols + p.start.x, p && p.end.y * cols + p.end.x], out).toEqual([marked, start, end]);
+  }
+  // On from one that is marked after the empty cell, and a space that was written stays.
+  const { x, search } = await screen("abcde日1日2", 6);
+  const at = async (back: boolean) => { await search.find("日\\d", back); return x.getSelection(); };
+  expect([await at(false), await at(false), await at(true), await at(true)]).toEqual(["日1", "日2", "日1", "日2"]);
+  expect((await (await screen("abcde 日", 6)).search.find("e 日", false))?.ok).toBe(true);
+});
+
+test("goes on to the next one when only the width changes meanwhile", async () => {
+  const { x, search } = await screen("p1\np2\np3\np4", 80);
+  const step = async (back: boolean, cols: number) => { const r = search.find("p\\d", back); x.resize(cols, 5); return [(await r)?.hits?.at, x.getSelectionPosition()?.start.y]; };
+  expect(await step(false, 80)).toEqual([1, 0]);
+  expect(await step(false, 90)).toEqual([2, 1]);
+  expect(await step(false, 80)).toEqual([3, 2]);
+  expect(await step(true, 90)).toEqual([2, 1]);
+  // After it is marked, while they are counted, it stays there.
+  const select = x.select.bind(x);
+  Object.assign(x, { select: (c: number, r: number, n: number) => { select(c, r, n); if (x.cols === 90) x.resize(80, 5); } });
+  expect((await search.find("p\\d", false))?.hits?.at).toBe(3);
+});
+
 test("the result from before is gone while a new search runs", async () => {
   const shown: Found[] = [], show = (r: Found) => { shown.push(r); };
   let done = (_: Found | null) => {};
