@@ -321,5 +321,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ github.event_name == 'schedule' && 'The weekly scan fails' || 'The build of main fails' }}
-          RESULTS: ${{ needs.passed.result }} ${{ needs.tag.result }}
-        run: sh packaging/release/report.sh "$TITLE" $RESULTS
+          PASSED: ${{ needs.passed.result }}
+          TAG: ${{ needs.tag.result }}
+        run: sh packaging/release/report.sh "$TITLE" "$PASSED" "$TAG"
