@@ -35,13 +35,14 @@ func TestMergeSettlesAfterComingBack(t *testing.T) {
 		local      map[string]json.RawMessage
 		id         string
 		on, begins bool
+		own        []Own
 	}
 	bad := 0
 	for seed := range int64(3000) {
 		r := rand.New(rand.NewSource(seed))
 		var bs [3]*box
 		for i := range bs {
-			bs[i] = &box{map[string]Entry{}, map[string]json.RawMessage{}, fmt.Sprint("d", i), i == 0, false}
+			bs[i] = &box{map[string]Entry{}, map[string]json.RawMessage{}, fmt.Sprint("d", i), i == 0, false, nil}
 		}
 		files := map[string][]Record{}
 		clock, n := int64(1000), 0
@@ -60,7 +61,12 @@ func TestMergeSettlesAfterComingBack(t *testing.T) {
 			if b.begins && seen == 0 {
 				return
 			}
-			for _, x := range Merge(b.known, b.local, all, b.id, clock, b.begins, union) {
+			if v := b.local["k0"]; b.begins && v != nil {
+				b.own = append(b.own, Own{"k0", v, clock})
+			}
+			todo := Merge(b.known, b.local, all, b.id, clock, b.begins, union)
+			b.own = PutBack(b.known, todo, b.own, b.id, union)
+			for _, x := range todo {
 				if x.Gone {
 					delete(b.local, x.Key)
 				} else {
