@@ -153,7 +153,7 @@ func (m *Manager) runDownload(j *job, c *sftp.Client) error {
 	defer root.Close()
 	for _, x := range j.rest.list[:j.rest.at] { // mend may have stepped over some
 		if x.dir {
-			if err := root.MkdirAll(x.to, 0o755); err != nil {
+			if err := root.MkdirAll(x.to, 0o700); err != nil {
 				return here(err)
 			}
 		}

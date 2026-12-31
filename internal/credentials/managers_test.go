@@ -185,7 +185,7 @@ func TestOneAnswerOpensForAll(t *testing.T) {
 func TestLocksByItself(t *testing.T) {
 	b := newBox()
 	b.keep = 400 * time.Millisecond // a busy computer oversleeps
-	b.set([]byte("key"))
+	b.set([]byte("key"), b.locks)
 	kept := b.key
 	for range 4 {
 		time.Sleep(150 * time.Millisecond)
@@ -334,5 +334,21 @@ func TestProgramThatHangs(t *testing.T) {
 	from := time.Now()
 	if _, err := (Vault{Path: path}).Resolve(ctx, "vault://h/secret/x#f"); !errors.Is(err, context.DeadlineExceeded) || time.Since(from) > 5*time.Second {
 		t.Error(err, time.Since(from))
+	}
+}
+
+// Locking counts also while a password manager is on its way to be opened.
+func TestLockWhileOpening(t *testing.T) {
+	b := newBox()
+	ctx := WithAsk(context.Background(), func(context.Context, Unlock) (*Secret, error) { return NewSecret([]byte("pw")), nil })
+	k, err := b.open(ctx, Unlock{}, func(context.Context, *Secret) ([]byte, error) {
+		b.lock()
+		return []byte("key"), nil
+	})
+	if !errors.Is(err, ErrLocked) || k != nil || b.get() != nil {
+		t.Fatal(k, err, "it is open")
+	}
+	if k, err = b.open(ctx, Unlock{}, func(context.Context, *Secret) ([]byte, error) { return []byte("key"), nil }); err != nil || string(k) != "key" {
+		t.Fatal(k, err)
 	}
 }

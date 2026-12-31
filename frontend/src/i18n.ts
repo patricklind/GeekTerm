@@ -694,6 +694,7 @@ const da: Record<string, string> = {
   "the name is not valid": "Navnet er ikke gyldigt",
   "the permissions must be three digits from 0 to 7": "Rettigheder skal være tre cifre fra 0 til 7",
   "the folders are too deep": "Der er for mange mapper inde i hinanden",
+  "the folder has too many files to list": "Der er for mange filer i mappen til at vise dem",
   "there are too many files for one transfer": "Der er for mange filer til én overførsel",
   "nothing is selected": "Intet er valgt",
   "this is not a file or a folder": "Det er ikke en fil eller en mappe",

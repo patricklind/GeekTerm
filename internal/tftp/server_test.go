@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,9 @@ func TestTake(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "sw1-confg")); string(b) != first[:511]+"\nend\r" {
 		t.Fatalf("%q", b)
+	}
+	if i, err := os.Stat(filepath.Join(dir, "sw1-confg")); err != nil || runtime.GOOS != "windows" && i.Mode().Perm() != 0o600 {
+		t.Error("others can read it", i, err)
 	}
 	// It is never replaced, and one that is not whole goes away.
 	p = dial(t, s)

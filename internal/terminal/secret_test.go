@@ -114,3 +114,54 @@ func TestQuestionsHaveTheirOwnNumbers(t *testing.T) {
 		}
 	}
 }
+
+// The same goes for a password that the user types, one key at a time. The
+// name before it and the commands after it are shown.
+func TestTypedTelnetPasswordIsNotShown(t *testing.T) {
+	port, got := switchd(t, func(c net.Conn, line func() string) {
+		fmt.Fprint(c, "\r\nUsername: ")
+		line()
+		fmt.Fprint(c, "\r\nPassword: ")
+		line()
+		fmt.Fprint(c, "\r\nsw1>")
+		line()
+	})
+	e, _ := setup(t, 0)
+	s := session(t, e, port)
+	on := true
+	s.Protocol, s.Settings.LogEnabled = sessions.ProtocolTelnet, &on
+	if err := e.Sessions.Save(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	c, done := e.start(s.ID)
+	c.until(t, "connection", connected)
+	for _, x := range [][2]string{{"Username:", "admin\r"}, {"Password:", "s3cret\r"}, {"sw1>", "show password x\r"}} {
+		c.until(t, "prompt", func(event) bool { return strings.Contains(c.screen.String(), x[0]) })
+		for _, k := range x[1] {
+			c.in <- append([]byte{frameData}, string(k)...)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for _, want := range []string{"admin", "s3cret", "show password x"} {
+		if s := <-got; strings.Trim(s, "\r\n\x00") != want {
+			t.Errorf("sent %q, not %q", s, want)
+		}
+	}
+	c.until(t, "command", func(event) bool { return strings.Contains(c.screen.String(), "password x\r\n") })
+	screen := c.screen.String()
+	c.cancel()
+	<-done
+	logs := ""
+	filepath.Walk(e.LogDir(), func(at string, i os.FileInfo, err error) error {
+		if err == nil && !i.IsDir() {
+			b, _ := os.ReadFile(at)
+			logs += string(b)
+		}
+		return nil
+	})
+	for what, s := range map[string]string{"screen": screen, "log": logs} {
+		if strings.Contains(s, "s3") || !strings.Contains(s, "admin") || !strings.Contains(s, "show password x") {
+			t.Errorf("%s: %q", what, s)
+		}
+	}
+}

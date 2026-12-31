@@ -97,6 +97,7 @@ func TestSCP(t *testing.T) {
 	if read(t, b.near, "ios.bin") != "mine" || read(t, b.near, "ios (2).bin") != string(big) {
 		t.Error("content")
 	}
+	private(t, b.near, "ios (2).bin")
 	b.Clear("t")
 	b.GetSCP("t", []string{"nvram:empty"}, b.near)
 	if x := b.last(t); x.State != "done" || read(t, b.near, "empty") != "" {

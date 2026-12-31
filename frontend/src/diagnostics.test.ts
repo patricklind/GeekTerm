@@ -55,6 +55,17 @@ describe("offline terminal diagnostics", () => {
   test("strips ANSI sequences and gives safe empty-output guidance", () => {
     expect(diagnose("\u001b[31mGi1/0/1 is down, line protocol is down\u001b[0m")[0].title).toBe("Interface is down");
     expect(diagnose("\u001b]0;window title\u0007Gi1/0/2 is down, line protocol is down")[0].title).toBe("Interface is down");
+    // One without an end hides no other line, and many take no time.
+    const down = "Gi1/0/2 is down, line protocol is down";
+    expect(diagnose(`\u001b]0;title\n${down}\n\u001b\\`)[0].title).toBe("Interface is down");
+    expect(diagnose(`\u001b]0;a\u0007${down}\n\u001b]0;b\u001b\\`)[0].title).toBe("Interface is down");
+    const from = performance.now();
+    expect(diagnose(`${"\u001b]".repeat(100_000)}\n${down}`)[0].title).toBe("Interface is down");
+    diagnose("1,".repeat(125_000));
+    diagnose(`rx power: -3 dBm\nrx power low alarm${" ".repeat(250_000)}x`);
+    diagnose("1 CRC ".repeat(43_000));
+    diagnose("frame:1 ".repeat(32_000));
+    expect(performance.now() - from).toBeLessThan(2000);
     expect(diagnose("   ")[0]).toMatchObject({ severity: "info", title: "No terminal output to analyze" });
   });
 

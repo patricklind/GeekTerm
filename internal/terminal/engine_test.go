@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,12 +68,13 @@ type client struct {
 	screen bytes.Buffer
 	raw    bytes.Buffer // every control frame
 	ack    bool
+	limit  time.Duration // for each thing that is waited for; 20 seconds if not set
 }
 
 // until runs a minimal frontend until cond holds.
 func (c *client) until(t testing.TB, what string, cond func(event) bool) event {
 	t.Helper()
-	to := time.After(20 * time.Second)
+	to := time.After(cmp.Or(c.limit, 20*time.Second))
 	for {
 		select {
 		case b := <-c.out:
@@ -222,17 +224,26 @@ func TestBackpressureAndPromptClose(t *testing.T) {
 	}
 }
 
+// All are connected at the same time before any of them gets its output. They
+// share the processors, so on a slow computer each one waits for the others.
 func Test200ConcurrentSessions(t *testing.T) {
 	e, s := setup(t, 200)
 	before := runtime.NumGoroutine()
-	var wg sync.WaitGroup
+	var wg, up sync.WaitGroup
+	up.Add(len(s))
 	start := time.Now()
 	for _, x := range s {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			ready := sync.OnceFunc(up.Done)
+			defer ready() // also when it fails, so that the others go on
 			c, done := e.start(x.ID)
+			defer c.cancel()
+			c.limit = 2 * time.Minute
 			c.until(t, "connected", connected)
+			ready()
+			up.Wait()
 			c.typed("flood 1000000\r")
 			c.until(t, "flood", func(event) bool { return strings.HasSuffix(c.screen.String(), "done\r\nsim# ") })
 			c.cancel()

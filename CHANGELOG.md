@@ -53,6 +53,13 @@
 - Messages are passed to screen readers while a dialog is open, with the reason a connection was lost, and explanations below fields are read as descriptions.
 - A costly pattern in Find no longer makes the window wait.
 - Telnet: when the terminal shows what is typed, the answer of a quick server is no longer shown before the line it answers. A script that waited for a question for a password could then miss it and stop. Ctrl+C no longer holds up what is typed after it while the output is paused.
+- Telnet: a password that you type is not shown or logged when the server leaves it to the terminal to show what is sent. With such a server a paste is sent line by line, as each line is answered, so a long one takes longer.
+- Host keys: when another terminal has saved a key for the same server while you were asked, GeekTerm asks again. Names in `known_hosts` are recognised in capital and small letters alike.
+- Bitwarden and KeePassXC stay locked when GeekTerm is locked while they are being opened.
+- Files that are downloaded or received can only be read by you, and so can the folders that are made for them. On Windows they follow the folder they are in.
+- SFTP: a folder whose list does not end is given up, instead of filling the memory.
+- Diagnose: a window title in the text no longer hides the lines after it, and long lines take no time.
+- Quick Connect: a password in the address is refused also when its colon is written as `%3A`.
 
 ## 0.13.1
 

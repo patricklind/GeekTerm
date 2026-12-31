@@ -53,7 +53,7 @@ func (x *Incoming) Create(o modem.Offer) (modem.Sink, error) {
 	part, err := free(x.root, name+".part")
 	if err == nil {
 		var f *os.File
-		if f, err = x.root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+		if f, err = x.root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
 			return &incoming{x: x, f: f, part: part, name: name, time: o.Time, most: most(o.Size)}, nil
 		}
 	}

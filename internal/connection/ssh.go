@@ -540,17 +540,28 @@ func (w *watchdog) pause() func() {
 }
 
 func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey, w *watchdog, cert *Certificate) error {
+	for {
+		done, err := d.askHostKey(ctx, addr, key, w, cert)
+		if done || err != nil {
+			return err
+		}
+	}
+}
+
+// askHostKey returns false when another key was recorded while the user was
+// asked, so that the question must be asked again as it is now.
+func (d *Dialer) askHostKey(ctx context.Context, addr string, key ssh.PublicKey, w *watchdog, cert *Certificate) (bool, error) {
 	v, old, err := d.HostKeys.Check(addr, key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	q := Question{Kind: "hostkey", Host: addr, Fingerprint: key.Type() + " " + ssh.FingerprintSHA256(key), Certificate: cert}
 	switch v {
 	case security.Trusted:
-		return nil
+		return true, nil
 	case security.Revoked:
 		d.audit("hostkey.revoked", addr+" "+q.Fingerprint)
-		return fmt.Errorf("the host key of %s is marked as revoked", addr)
+		return false, fmt.Errorf("the host key of %s is marked as revoked", addr)
 	case security.Changed:
 		q.Kind, q.Recorded = "hostkey-changed", old
 		d.audit("hostkey.changed", addr+" "+q.Fingerprint)
@@ -558,17 +569,20 @@ func (d *Dialer) verify(ctx context.Context, addr string, key ssh.PublicKey, w *
 	defer w.pause()()
 	a, err := d.UI.Ask(ctx, q)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !a.OK {
-		return errHostKey
+		return false, errHostKey
 	}
 	// Replacing a key takes more than a click: the host name must be typed.
 	if v == security.Changed && (len(a.Values) != 1 || strings.TrimSpace(a.Values[0]) != addr) {
-		return errHostKey
+		return false, errHostKey
 	}
-	d.audit("hostkey.trusted", addr+" "+q.Fingerprint)
-	return d.HostKeys.Trust(addr, key)
+	done, err := d.HostKeys.Accept(addr, key, v, old)
+	if done && err == nil {
+		d.audit("hostkey.trusted", addr+" "+q.Fingerprint)
+	}
+	return done, err
 }
 
 func (d *Dialer) username(ctx context.Context, t *Target, w *watchdog) (string, error) {

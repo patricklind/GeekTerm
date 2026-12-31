@@ -213,3 +213,19 @@ func TestTooManyScrambled(t *testing.T) {
 		t.Fatalf("%+v %v", in, err)
 	}
 }
+
+// A name in capitals is the same host as the one on record.
+func TestImportCapitals(t *testing.T) {
+	h := &HostKeys{Path: filepath.Join(t.TempDir(), "own")}
+	a, b := newKey(t), newKey(t)
+	if err := h.Trust("sw1:22", a); err != nil {
+		t.Fatal(err)
+	}
+	in, err := h.Read([]byte("SW1 " + string(ssh.MarshalAuthorizedKey(b)) + "SW2 " + string(ssh.MarshalAuthorizedKey(b))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Changed) != 1 || in.Changed[0].Host != "sw1" || len(in.New) != 1 || in.New[0].Host != "sw2" {
+		t.Fatalf("%+v", in)
+	}
+}

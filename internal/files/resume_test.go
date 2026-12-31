@@ -110,6 +110,11 @@ func TestGoOnAfterALostConnection(t *testing.T) {
 			t.Error("another terminal went on with it")
 		}
 		half := x.Done
+		if part := filepath.Join(to, "tree", "b", "big.bin.part"); !up {
+			if err := os.Chmod(part, 0o644); err != nil { // as an older version leaves it
+				t.Fatal(err)
+			}
+		}
 		// Once more, so that a part is added to a part.
 		if err := b.Resume("t2", x.ID); err != nil {
 			t.Fatal(err)
@@ -142,6 +147,9 @@ func TestGoOnAfterALostConnection(t *testing.T) {
 		b.mu.Unlock()
 		if !bytes.Equal([]byte(read(t, to, "tree", "b", "big.bin")), big) || read(t, to, "tree", "a") != "first" || read(t, to, "tree", "z") != "last" {
 			t.Error("content differs, up:", up)
+		}
+		if !up {
+			private(t, to, "tree", "b", "big.bin")
 		}
 		if n := names(filepath.Join(to, "tree", "b")); !slices.Equal(n, []string{"big.bin"}) {
 			t.Error("left behind", n)

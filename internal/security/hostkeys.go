@@ -33,22 +33,97 @@ type HostKeys struct {
 	mu       sync.Mutex
 }
 
+// names is what one file says. All names in it are in small letters, as OpenSSH
+// takes them without regard to that, and the library does not.
+type names struct {
+	all ssh.HostKeyCallback
+	// Scrambled names cannot be changed. Other programs may have made them from
+	// a name as it was typed, so they are also looked up like that. Nothing else
+	// is: a pattern such as !core1 would then not keep Core1 out.
+	scrambled ssh.HostKeyCallback
+}
+
 // open reads the files, GeekTerm's own first.
-func (h *HostKeys) open() (out []ssh.HostKeyCallback, err error) {
+func (h *HostKeys) open() (out []names, err error) {
 	for _, f := range append([]string{h.Path}, h.ReadOnly...) {
-		if _, err := os.Stat(f); errors.Is(err, os.ErrNotExist) {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		cb, err := knownhosts.New(f)
+		var n names
+		if err == nil {
+			low, scrambled := lowered(string(b))
+			n.all, err = h.parse(low)
+			if err == nil && scrambled != "" {
+				n.scrambled, err = h.parse(scrambled)
+				if err != nil && !errors.Is(err, errCopy) {
+					n.scrambled, err = nil, nil // these lines make no sense, but the others have been read
+				}
+			}
+		}
 		if err != nil {
-			if f != h.Path {
+			if f != h.Path && !errors.Is(err, errCopy) {
 				continue // an unreadable OpenSSH file must not grant or block trust
 			}
 			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
-		out = append(out, cb)
+		out = append(out, n)
 	}
 	return out, nil
+}
+
+// errCopy is no fault of the file. What it says must then not be passed over,
+// as it may be that a key is revoked.
+var errCopy = errors.New("no room for a temporary file")
+
+// parse reads lines as the library does, which takes them from files only.
+func (h *HostKeys) parse(lines string) (ssh.HostKeyCallback, error) {
+	f, err := os.CreateTemp("", "geekterm-hosts-")
+	if err != nil {
+		f, err = os.CreateTemp(filepath.Dir(h.Path), "geekterm-hosts-")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errCopy, err)
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(lines)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return nil, fmt.Errorf("%w: %w", errCopy, err)
+	}
+	return knownhosts.New(f.Name())
+}
+
+// lowered writes the names of all hosts in small letters. The lines with
+// scrambled names, |1|, are kept, and also returned by themselves.
+func lowered(file string) (all, scrambled string) {
+	var out, own strings.Builder
+	for l := range strings.Lines(file) {
+		rest := strings.TrimLeft(l, " \t")
+		if strings.HasPrefix(rest, "@") {
+			if i := strings.IndexAny(rest, " \t"); i >= 0 {
+				rest = strings.TrimLeft(rest[i:], " \t")
+			}
+		}
+		end := strings.IndexAny(rest, " \t")
+		if end < 0 || rest[0] == '#' {
+			out.WriteString(l)
+			continue
+		}
+		if rest[0] == '|' {
+			own.WriteString(l)
+			if !strings.HasSuffix(l, "\n") {
+				own.WriteString("\n")
+			}
+		}
+		names := strings.Split(rest[:end], ",")
+		for i, n := range names {
+			if !strings.HasPrefix(n, "|") {
+				names[i] = strings.ToLower(n)
+			}
+		}
+		out.WriteString(l[:len(l)-len(rest)] + strings.Join(names, ",") + rest[end:])
+	}
+	return out.String(), own.String()
 }
 
 func ask(cb ssh.HostKeyCallback, addr string, key ssh.PublicKey) (Verdict, []string, error) {
@@ -93,10 +168,21 @@ func (h *HostKeys) Check(addr string, key ssh.PublicKey) (Verdict, []string, err
 	return v, old, err
 }
 
-func judge(files []ssh.HostKeyCallback, addr string, key ssh.PublicKey) (Verdict, []string, error) {
+func judge(files []names, addr string, key ssh.PublicKey) (Verdict, []string, error) {
 	verdict, recorded := Unknown, []string(nil)
-	for _, cb := range files {
-		v, old, err := ask(cb, addr, key)
+	low := strings.ToLower(addr)
+	_, cert := key.(*ssh.Certificate)
+	for _, f := range files {
+		v, old, err := ask(f.all, low, key)
+		// A certificate that is good stays so. The scrambled lines need not know its
+		// authority, and all has the marks that revoke, which hold for every name.
+		if err == nil && v != Revoked && low != addr && f.scrambled != nil && !cert {
+			var also Verdict
+			var more []string
+			if also, more, err = ask(f.scrambled, addr, key); v == Unknown || also == Revoked {
+				v, old = also, more
+			}
+		}
 		if err != nil {
 			return Unknown, nil, err
 		}
@@ -154,7 +240,37 @@ func (h *HostKeys) Trust(addr string, key ssh.PublicKey) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.trust(addr, key)
+}
+
+func (h *HostKeys) trust(addr string, key ssh.PublicKey) error {
+	addr = strings.ToLower(addr)
 	return h.rewrite(map[string]bool{knownhosts.Normalize(addr): true}, knownhosts.Line([]string{addr}, key))
+}
+
+// Accept records key after the user has answered a question about it. was and
+// old are what Check said before the question. It returns false, and records
+// nothing, when something else is on record now: the answer was not about that.
+func (h *HostKeys) Accept(addr string, key ssh.PublicKey, was Verdict, old []string) (bool, error) {
+	if !plainHost(addr) {
+		return false, fmt.Errorf("%q cannot be recorded as a host", addr)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	files, err := h.open()
+	if err != nil {
+		return false, err
+	}
+	v, now, err := judge(files, addr, key)
+	switch {
+	case err != nil:
+		return false, err
+	case v == Trusted: // answered in another terminal
+		return true, nil
+	case v != was || !slices.Equal(now, old):
+		return false, nil
+	}
+	return true, h.trust(addr, key)
 }
 
 // plainHost refuses what has a meaning in known_hosts and could make the entry
@@ -172,7 +288,11 @@ func (h *HostKeys) Forget(addr string) error {
 
 // rewrite removes the lines of some hosts, by their name in the file, and adds
 // others. A mark that a key is revoked is no such line, and stays.
-func (h *HostKeys) rewrite(drop map[string]bool, add ...string) error {
+func (h *HostKeys) rewrite(names map[string]bool, add ...string) error {
+	drop := map[string]bool{}
+	for n := range names {
+		drop[strings.ToLower(n)] = true
+	}
 	b, err := os.ReadFile(h.Path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -181,7 +301,7 @@ func (h *HostKeys) rewrite(drop map[string]bool, add ...string) error {
 	for l := range strings.Lines(string(b)) {
 		l = strings.TrimRight(l, "\r\n")
 		host, _, _ := strings.Cut(l, " ")
-		if l != "" && !drop[host] {
+		if l != "" && !drop[strings.ToLower(host)] {
 			out = append(out, l)
 		}
 	}

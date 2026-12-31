@@ -143,7 +143,7 @@ func (h *HostKeys) Read(b []byte, known ...string) (*Import, error) {
 				}
 				n = names[i]
 			}
-			if n = knownhosts.Normalize(n); !hostName.MatchString(n) {
+			if n = knownhosts.Normalize(strings.ToLower(n)); !hostName.MatchString(n) {
 				in.Skipped++
 				continue
 			}
@@ -207,7 +207,7 @@ func (h *HostKeys) Read(b []byte, known ...string) (*Import, error) {
 
 // judge takes all the keys of a host together: it is trusted only if each of
 // them is, and has changed if any of them is another than what is recorded.
-func (x *NewHost) judge(files []ssh.HostKeyCallback) (Verdict, []string, error) {
+func (x *NewHost) judge(files []names) (Verdict, []string, error) {
 	out, was := Trusted, []string{}
 	for _, k := range x.keys {
 		v, old, err := judge(files, x.addr(), k)

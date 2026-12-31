@@ -79,6 +79,7 @@ type Manager struct {
 	lines     map[string]chan struct{} // closed when the last transfer in line for a terminal has ended
 	now       map[string]string        // the terminal that shows the transfers of a place
 	sweeps    map[string]*sync.RWMutex // see sweep
+	names     sync.Map                 // *sftp.Client to its *nameMeter
 }
 
 type channel struct {
@@ -152,6 +153,8 @@ func (m *Manager) channel(term string) (*channel, error) {
 	first := false
 	ch.once.Do(func() {
 		var sess *ssh.Session
+		late := false
+		n := &nameMeter{}
 		ch.c, ch.err = wait(context.Background(), m.limit(), func() (*sftp.Client, error) {
 			s, err := cl.NewSession()
 			if err != nil {
@@ -159,17 +162,23 @@ func (m *Manager) channel(term string) (*channel, error) {
 			}
 			m.mu.Lock()
 			sess = s
+			gone := late
 			m.mu.Unlock()
-			return start(s)
+			if gone { // nobody waits for it now
+				s.Close()
+				return nil, errSilent
+			}
+			return start(s, n)
 		})
 		if ch.err == nil {
-			go func() { ch.c.Wait(); m.drop(term, ch) }()
+			m.names.Store(ch.c, n)
+			go func() { ch.c.Wait(); m.drop(term, ch); m.names.Delete(ch.c) }()
 			first = true
 			return
 		}
 		m.drop(term, ch) // the next attempt starts over
 		m.mu.Lock()
-		if sess != nil {
+		if late = true; sess != nil {
 			go sess.Close()
 		}
 		m.mu.Unlock()
@@ -185,7 +194,7 @@ func (m *Manager) channel(term string) (*channel, error) {
 	return ch, ch.err
 }
 
-func start(s *ssh.Session) (*sftp.Client, error) {
+func start(s *ssh.Session, n *nameMeter) (*sftp.Client, error) {
 	in, err := s.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -197,7 +206,8 @@ func start(s *ssh.Session) (*sftp.Client, error) {
 	if err := s.RequestSubsystem("sftp"); err != nil {
 		return nil, err
 	}
-	return sftp.NewClientPipe(out, in, sftp.UseConcurrentWrites(true))
+	n.r = out
+	return sftp.NewClientPipe(n, in, sftp.UseConcurrentWrites(true))
 }
 
 func (m *Manager) drop(term string, ch *channel) {
@@ -478,7 +488,7 @@ func (m *Manager) ListBy(ctx context.Context, term, dir string, look Look) (*Lis
 		if err != nil {
 			return nil, err
 		}
-		all, err := c.ReadDir(full)
+		all, err := m.readDir(ctx, c, full)
 		if err != nil {
 			return nil, err
 		}
@@ -588,7 +598,7 @@ func (m *Manager) Delete(ctx context.Context, term, dir string, names []string) 
 		var in []fs.FileInfo
 		err := step(func() (_ none, err error) {
 			if i, err = ch.c.Lstat(p); err == nil && i.IsDir() {
-				in, err = ch.c.ReadDir(p)
+				in, err = m.readDir(ctx, ch.c, p)
 			}
 			return
 		})
