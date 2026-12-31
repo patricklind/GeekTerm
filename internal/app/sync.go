@@ -45,6 +45,24 @@ type syncConfig struct {
 	// Was is its name when it took part before, if what it knew then is still
 	// here. That is how it is named in there.
 	Was string `json:"was,omitempty"`
+	// Former are its names from before, until the files with them are removed.
+	Former []syncFormer `json:"former,omitempty"`
+	Off    int64        `json:"off,omitempty"` // when it was turned off, in milliseconds
+}
+
+type syncFormer struct {
+	Device string `json:"device"`
+	Off    int64  `json:"off"` // when it was turned off, 0 is not known
+}
+
+// wrote tells whether a file with the former name is from this computer. The data
+// may be a copy from one that still takes part, and writes the same file.
+func (x syncFormer) wrote(f *cloud.File) bool {
+	host, _ := os.Hostname()
+	if f.Left {
+		return x.Off == 0 || f.At <= x.Off
+	}
+	return f.Name == host && f.At <= x.Off
 }
 
 // SyncOther is another computer.
@@ -312,25 +330,64 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if skipped == nil {
 		skipped = []string{}
 	}
-	list := []SyncOther{}
-	for _, f := range others {
-		if !f.Left {
-			list = append(list, SyncOther{f.Name, f.At})
+	list := func() {
+		l := []SyncOther{}
+		for _, f := range others {
+			if !f.Left {
+				l = append(l, SyncOther{f.Name, f.At})
+			}
 		}
+		slices.SortFunc(l, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
+		s.show(func(x *SyncState) { x.Others, x.Missing = l, need })
 	}
-	slices.SortFunc(list, func(a, b SyncOther) int { return int(max(-1, min(1, b.At-a.At))) })
-	s.show(func(x *SyncState) { x.Others, x.Missing = list, need })
+	list()
 	if hold { // not over a file that has not been read
 		return skipped, true, bad
 	}
 	s.had = s.had || mine != nil && !unread
-	if mine == nil || s.renew || !sameRecords(mine.Records, all) {
+	// A copy of the data on another computer may have said that this one left.
+	if mine == nil || mine.Left || s.renew || !sameRecords(mine.Records, all) {
 		if err := s.write(ctx, s.folder, all, false); err != nil {
 			return skipped, true, err
 		}
 		s.had, s.renew = true, false
 	}
+	if len(s.conf.Former) > 0 {
+		s.forget(ctx, others)
+		list()
+	}
 	return skipped, true, bad
+}
+
+// forget removes what this computer wrote under its former names. All of it is in
+// the new file now. Otherwise it would be shown as another computer.
+func (s *syncer) forget(ctx context.Context, others map[string]*cloud.File) {
+	left := []syncFormer{}
+	for _, x := range s.conf.Former {
+		if _, unread := s.folder.Unread(x.Device); unread {
+			left = append(left, x)
+			continue
+		}
+		f := others[x.Device]
+		if s.folder.Absent(x.Device) || f == nil || !x.wrote(f) {
+			continue // gone, or of a computer that takes part
+		}
+		if err := s.folder.Forget(x.Device); err != nil {
+			left = append(left, x)
+			continue
+		}
+		delete(others, x.Device)
+	}
+	if len(left) == len(s.conf.Former) {
+		return
+	}
+	conf := s.conf
+	conf.Former = left
+	if err := s.c.DB.SetSetting(ctx, syncKey, string(pack(conf))); err != nil {
+		slog.Error("synchronisation", "error", err)
+		return // done again the next time
+	}
+	s.conf = conf
 }
 
 // setAside keeps the unreadable file of this computer under another name.
@@ -614,6 +671,10 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 		was, err = syncConfig{}, clearKnown(ctx, s.c)
 	}
 	if err == nil && was.Device != "" {
+		conf.Former = was.Former
+		if !slices.ContainsFunc(conf.Former, func(x syncFormer) bool { return x.Device == was.Device }) {
+			conf.Former = append(conf.Former, syncFormer{was.Device, was.Off})
+		}
 		err = s.c.DB.QueryRowContext(ctx, "SELECT COALESCE((SELECT ? FROM sync_records LIMIT 1), '')", was.Device).Scan(&conf.Was)
 	}
 	if err == nil {
@@ -632,14 +693,6 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	_ = s.c.DB.Audit(ctx, "sync.on", f.Dir)
 	// It is on, also when this does not work yet; the window shows why.
 	if s.c.Sync.passLocked(context.WithoutCancel(ctx), true) == nil {
-		// What this computer wrote under its former name is in the new file now.
-		// Otherwise it would be shown as another computer.
-		if was.Device != "" {
-			if f.Forget(was.Device) == nil {
-				s.c.Sync.fresh = true
-				_ = s.c.Sync.passLocked(context.WithoutCancel(ctx), true)
-			}
-		}
 		_ = s.c.DB.SetSetting(ctx, syncBefore, "")
 	}
 	s.c.Sync.emit()
@@ -713,7 +766,8 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		}
 	}
 	// What is known stays for when it is turned on again: see Start.
-	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device)}))
+	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device),
+		Former: s.c.Sync.conf.Former, Off: time.Now().UnixMilli()}))
 	if all {
 		before = ""
 	}
@@ -744,6 +798,9 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 		return errors.New("the key is gone")
 	}
 	_ = s.passLocked(ctx, true)
+	if s.conf.Join {
+		return nil // it has not begun, and its former file says what it had
+	}
 	tx, err := s.c.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

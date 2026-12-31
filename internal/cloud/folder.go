@@ -454,12 +454,22 @@ func (f *Folder) Remove(ctx context.Context) error {
 	return err
 }
 
-// Forget removes the file of one computer.
+// Forget removes the file of one computer, if it is still what Read has read.
 func (f *Folder) Forget(device string) error {
 	if device == "" || filepath.Base(device) != device {
 		return errors.New("damaged")
 	}
-	return os.Remove(filepath.Join(f.Dir, device+ext))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := filepath.Join(f.Dir, device+ext)
+	st, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	if c, ok := f.read[device+ext]; !ok || c.size != st.Size() || !c.at.Equal(st.ModTime()) {
+		return errors.New("not read yet")
+	}
+	return os.Remove(p)
 }
 
 // ask wants a file from iCloud Drive that is only in the cloud. Up to macOS 13
