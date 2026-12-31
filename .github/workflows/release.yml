@@ -23,7 +23,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v') && inputs.release_tag != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       actions: read
       attestations: write
@@ -56,7 +56,7 @@ jobs:
           dispatch_sha=$(git rev-parse "$DISPATCH_REF^{commit}")
           source_run=
           attempt=0
-          while [ "$attempt" -lt 36 ]; do
+          while [ "$attempt" -lt 120 ]; do
             attempt=$((attempt + 1))
             source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
             status=$(printf '%s' "$source_run" | jq -r .status)
@@ -122,25 +122,37 @@ jobs:
           (cd files && sha256sum -- * > SHA256SUMS)
           case $version in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$RELEASE_TAG" --verify-tag $pre --title "GeekTerm $version" --notes-file page.md files/*
-      # From the outside, as those who download see it.
+
+  # From the outside, as those who download see it. A job of its own, as the
+  # release cannot be made again when only this fails.
+  verify:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { attestations: read, contents: read }
+    steps:
       - name: What was published is whole
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download "$RELEASE_TAG" --dir published
-          diff <(ls files) <(ls published)
+          # GitHub needs a moment at times, and three failures are no accident.
+          again() { for i in 1 2 3; do if "$@"; then return 0; fi; sleep $((i * 20)); done; return 1; }
+          again gh release download "$RELEASE_TAG" --dir published --clobber
           cd published
+          diff <(awk '{print $2}' SHA256SUMS | sort) <(find . -type f ! -name SHA256SUMS -printf '%f\n' | sort)
           sha256sum --check --strict SHA256SUMS
           for f in *; do
-            [ "$f" = SHA256SUMS ] || gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" > /dev/null
+            if [ "$f" != SHA256SUMS ]; then again gh attestation verify "$f" --repo "$GH_REPO" > /dev/null; fi
           done
-          echo "$RELEASE_TAG is out: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "$RELEASE_TAG is out: $GITHUB_SERVER_URL/$GH_REPO/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
 
   # The run is started by the build and not by a person, so GitHub tells nobody.
+  # The titles name no version, so that the next good release closes them.
   report:
     if: always()
-    needs: release
+    needs: [release, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, issues: write }
@@ -149,6 +161,8 @@ jobs:
         with: { persist-credentials: false }
       - env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: ${{ inputs.release_tag }} was not published
-          RESULT: ${{ needs.release.result }}
-        run: sh packaging/release/report.sh "$TITLE" "$RESULT"
+          RELEASE: ${{ needs.release.result }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          sh packaging/release/report.sh "A version was not published" "$RELEASE"
+          sh packaging/release/report.sh "The files of a release may be damaged" "$VERIFY"

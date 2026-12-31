@@ -22,7 +22,8 @@ const fakeGH = `#!/bin/sh
 echo "$*" >> "$GH_LOG"
 case "$1 $2" in
 "release view") printf '%s\n' "$GH_RELEASE"; case $GH_RELEASE in published|"a draft"|"without files") exit 0 ;; esac; exit 1 ;;
-"issue list") printf '%s\n' "$GH_ISSUES" ;;
+"run list") echo "${GH_RUNNING:-0}" ;;
+"issue list") case $* in *"--author github-actions[bot] "*) ;; *) echo "wrong author" >&2; exit 1 ;; esac; printf '%s\n' "$GH_ISSUES" ;;
 "issue view") printf '%s\n' "$GH_ISSUE" ;;
 esac
 `
@@ -101,7 +102,7 @@ func (p *place) asked() string {
 	os.Remove(log)
 	var out []string
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if l != "" && !strings.HasPrefix(l, "release view") && !strings.HasPrefix(l, "issue list") && !strings.HasPrefix(l, "issue view") {
+		if l != "" && !strings.HasPrefix(l, "release view") && !strings.HasPrefix(l, "run list") && !strings.HasPrefix(l, "issue list") && !strings.HasPrefix(l, "issue view") {
 			out = append(out, l)
 		}
 	}
@@ -128,12 +129,17 @@ func TestTag(t *testing.T) {
 	out, err = p.tag(none)
 	want("the same once more, as nothing came out", out, err, true, "", started)
 
+	out, err = p.tag(none, "GH_RUNNING=1")
+	want("the release is running", out, err, true, "is being published", "")
+	out, err = p.tag("DRY_RUN=1", none)
+	want("a pull request after a failed release", out, err, true, "its release is none", "")
+
 	for _, x := range []string{"a draft", "without files"} {
 		out, err = p.tag("GH_RELEASE=" + x)
 		want(x, out, err, false, "is "+x, "")
 	}
 	out, err = p.tag("GH_RELEASE=HTTP 502")
-	want("GitHub does not answer", out, err, false, "cannot tell", "")
+	want("GitHub does not answer", out, err, false, "is unknown", "")
 	out, err = p.tag("GH_RELEASE=published")
 	want("published", out, err, true, "the program is the same", "")
 
@@ -148,8 +154,8 @@ func TestTag(t *testing.T) {
 	p.commit("internal/app/x.go", "package app\n")
 	out, err = p.tag("GH_RELEASE=published")
 	want("a change without a version", out, err, true, "come out when the version is raised", "")
-	out, err = p.tag("DRY_RUN=1")
-	want("a pull request without a version", out, err, true, "Raise the version", "")
+	out, err = p.tag("DRY_RUN=1", "GH_RELEASE=published")
+	want("a pull request without a version", out, err, true, "come out when the version is raised", "")
 
 	p.version("0.9.0")
 	out, err = p.tag(none)
@@ -188,7 +194,9 @@ func TestReport(t *testing.T) {
 		{"an older good one", []string{mine, issue("200", "github-actions")}, []string{"success"}, ""},
 		{"somebody else's number", []string{mine, issue("200", "someone")}, []string{"success"}, "issue close 7 -R o/r --comment Good again: " + about},
 		{"good, and nothing was wrong", []string{"GH_ISSUES=[]"}, []string{"success"}, ""},
-		{"cancelled", []string{mine}, []string{"cancelled", "skipped"}, ""},
+		{"the same one, run again", []string{mine, issue("100", "github-actions")}, []string{"success"}, "issue close 7 -R o/r --comment Good again: " + about},
+		{"too slow", []string{mine}, []string{"success", "cancelled"}, "issue comment 7 -R o/r --body Again: " + about},
+		{"not meant to run", []string{mine}, []string{"skipped"}, ""},
 	} {
 		out, err := p.run(x.env, "sh", append([]string{filepath.Join(p.scripts, "report.sh"), "It fails"}, x.results...)...)
 		if got := p.asked(); err != nil || got != x.asks {

@@ -37,29 +37,33 @@ dispatch_release() {
 }
 
 if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
-	if [ "${DRY_RUN:-}" ]; then
-		if changed; then say warning "Merging this publishes nothing: v$v is out already. Raise the version to publish the changes since then."
-		else say notice "Merging this publishes nothing: v$v is out already, and the program is the same."; fi
-		exit 0
-	fi
 	# A release that is a draft or has no files is not finished, and an answer
 	# that is not understood is not a no.
-	if state=$(gh release view "v$v" --json isDraft,assets --jq 'if .isDraft then "a draft" elif (.assets | length) == 0 then "without files" else "published" end' 2>&1); then
-		if [ "$state" != published ]; then
-			echo "the release v$v is $state; look at it by hand" >&2
-			exit 1
-		fi
-		if changed; then say warning "Nothing was published: v$v is out already. The changes since then come out when the version is raised."
-		else say notice "Nothing to publish: v$v is out already, and the program is the same."; fi
+	if ! state=$(gh release view "v$v" --json isDraft,assets --jq 'if .isDraft then "a draft" elif (.assets | length) == 0 then "without files" else "published" end' 2>&1); then
+		case $state in
+		*"release not found"*) state=none ;;
+		*) state="unknown: $state" ;;
+		esac
+	fi
+	if [ "$state" = published ]; then
+		if changed; then say warning "Nothing is published by this: v$v is out already. The changes since then come out when the version is raised."
+		else say notice "Nothing is published by this: v$v is out already, and the program is the same."; fi
 		exit 0
 	fi
-	case $state in
-	*"release not found"*) ;;
-	*)
-		echo "cannot tell whether v$v is published: $state" >&2
+	if [ "${DRY_RUN:-}" ]; then
+		say warning "v$v has a tag, but its release is $state. A change of only the workflows or the release rules would try to publish it again."
+		exit 0
+	fi
+	if [ "$state" != none ]; then
+		echo "the release v$v is $state; look at it by hand" >&2
 		exit 1
-		;;
-	esac
+	fi
+	# It may be on its way, from the build before this one.
+	running=$(gh run list --workflow release.yml --limit 30 --json headBranch,status --jq "[.[] | select(.status != \"completed\" and (.headBranch | startswith(\"v$v-release.\")))] | length")
+	if [ "$running" != 0 ]; then
+		say notice "v$v is being published by an earlier build."
+		exit 0
+	fi
 	# release.yml refuses these too, but after this run has turned green.
 	if ! git diff --quiet "v$v" HEAD -- . ':!.github/workflows' ':!packaging/release/tag.sh' ':!VERSION.md' ':!docs/RELEASING.md'; then
 		echo "v$v has a tag but no release, and main has moved on. Run its failed Release again, or the job \"tag\" of the Build of $(git rev-parse "v$v^{commit}")" >&2
