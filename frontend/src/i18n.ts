@@ -601,7 +601,7 @@ const da: Record<string, string> = {
   "two of the files have the same name": "to af filerne har samme navn",
   "Place on the server": "Sted på serveren", "Files on the server": "Filer på serveren", "One on each line.": "En på hver linje.",
   "If it ends with / or :, the files keep their names. Several files need that.": "Slutter det med / eller :, beholder filerne deres navne. Det kræves til flere filer.",
-  "the file became shorter while it was sent": "Filen blev kortere, mens den blev sendt",
+  "the file became shorter while it was sent": "Filen blev kortere, mens den blev sendt", "the file changed while it was sent; send it again": "Filen blev ændret, mens den blev sendt. Send den igen",
   "several sessions have this name; write the folder too: {0}": "Flere sessioner har dette navn. Skriv også mappen: {0}",
   "several sessions have this name in folders with the same name": "Flere sessioner har dette navn i mapper med samme navn",
   "Files": "Filer",

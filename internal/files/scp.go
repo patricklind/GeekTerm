@@ -353,7 +353,7 @@ func (m *Manager) putSCP(term, from, to string) error {
 			started.Store(true)
 			n, err := io.CopyN(x.in, r, i.Size())
 			if errors.Is(err, io.EOF) && n < i.Size() && r.ended {
-				return n, errors.New("the file became shorter while it was sent")
+				return n, errShrunk
 			}
 			if err != nil {
 				// The server says why it stopped taking data.

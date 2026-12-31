@@ -54,7 +54,18 @@ func (t *tally) start(ctx context.Context, root *os.Root, name string, size int6
 		return err
 	}
 	defer f.Close()
-	from, b := io.LimitReader(f, size), make([]byte, 1<<20)
+	if err := t.read(ctx, io.LimitReader(f, size)); err != nil {
+		return err
+	}
+	if n, _ := t.proof(); n != size {
+		return errors.New("the partial file has changed")
+	}
+	return nil
+}
+
+// read adds all that a file on this computer still has.
+func (t *tally) read(ctx context.Context, from io.Reader) error {
+	b := make([]byte, 1<<20)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -62,15 +73,11 @@ func (t *tally) start(ctx context.Context, root *os.Root, name string, size int6
 		n, err := from.Read(b)
 		t.add(b[:n])
 		if err == io.EOF {
-			break
+			return nil
 		} else if err != nil {
-			return err
+			return here(err)
 		}
 	}
-	if n, _ := t.proof(); n != size {
-		return errors.New("the partial file has changed")
-	}
-	return nil
 }
 
 // intact tells whether the partial file is what this program left.

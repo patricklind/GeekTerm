@@ -820,8 +820,8 @@ type meter struct {
 	idle *time.Timer
 	w    io.Writer
 	r    io.Reader
-	// For downloads: the sum of what is written, and the name it is written to.
-	sum   *tally
+	sum  *tally // of what passes, if somebody asks
+	// For downloads: the name it is written to, and which one of the list.
 	at    string
 	index int
 	// ended tells that r had no more, and not the server.
@@ -854,6 +854,9 @@ func (x *meter) Read(b []byte) (int, error) {
 		return 0, context.Cause(x.ctx)
 	}
 	n, err := x.r.Read(b)
+	if x.sum != nil {
+		x.sum.add(b[:n])
+	}
 	if err != io.EOF {
 		err = here(err)
 	} else {
@@ -1200,6 +1203,10 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 	if _, err := src.Seek(from, io.SeekStart); err != nil {
 		return here(err)
 	}
+	sum := newTally() // of what the server has from us
+	if err := sum.read(j.ctx, io.NewSectionReader(src, 0, from)); err != nil {
+		return err
+	}
 	if isNew {
 		r.ours = true // also when the answer to the next question is lost
 	}
@@ -1223,7 +1230,10 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		// one is missing, which is not the size of the file.
 		at, _ := dst.Seek(0, io.SeekCurrent)
 		return at, err
-	}, &meter{m: m, j: j, r: src})
+	}, &meter{m: m, j: j, r: src, sum: sum})
+	if err == nil {
+		err = sent(j.ctx, src, i, n, sum)
+	}
 	lost := err != nil && r.stopped(j, err)
 	if r.got = 0; lost {
 		r.got = max(from, n)
@@ -1247,6 +1257,31 @@ func (m *Manager) write(j *job, c *sftp.Client, x *item, to string, replace bool
 		return fmt.Errorf("the file on the server is incomplete now: %w", plain(err))
 	}
 	return err
+}
+
+// sent tells whether the first n bytes, which have been sent, are what the
+// file has. It may have become longer meanwhile, as a log does. The whole of
+// it is only read again when it has been written to.
+func sent(ctx context.Context, src *os.File, was fs.FileInfo, n int64, sum *tally) error {
+	if n < was.Size() {
+		return errShrunk
+	}
+	now, err := src.Stat()
+	if err != nil {
+		return here(err)
+	}
+	if now.Size() == was.Size() && now.ModTime().Equal(was.ModTime()) {
+		return nil
+	}
+	again := newTally()
+	if err := again.read(ctx, io.NewSectionReader(src, 0, n)); err != nil {
+		return err
+	}
+	a, x := sum.proof()
+	if b, y := again.proof(); a != n || b != n || x != y {
+		return errOther
+	}
+	return nil
 }
 
 // same is compare for a job. When it cannot be told, it is not the same.
