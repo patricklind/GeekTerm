@@ -135,8 +135,10 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	askUser := u.Scheme != "socks4" && (t.ProxyProfile == nil || t.ProxyProfile.Username+t.ProxyProfile.UsernameRef+t.ProxyProfile.PasswordRef == "")
 	who := "user\x00" + a.place
 	loggedIn := false
-	doubted, used := "", "" // the remembered password that did not work, and the last one
-	asked := 0              // see Memory.Generation
+	// The remembered login that did not work, and the last password.
+	var doubted struct{ key, user, pass string }
+	used := ""
+	asked := 0 // see Memory.Generation
 	login := func() (string, string, error) {
 		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
@@ -144,7 +146,7 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 		}
 		asked = d.Memory.Generation()
 		var err error
-		if name, ok := d.Memory.Get(who); ok && askUser && a.user == "" {
+		if name, ok := d.Memory.Get(who); ok && askUser && a.user == "" && !a.unsure {
 			a.user = name
 		} else if a.user == "" { // or else only the password was wrong
 			if a.user, err = d.username(ctx, pt, w); err != nil {
@@ -171,8 +173,9 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	for {
 		nc, err := d.throughProxy(ctx, u, t, login, user, pass, auth)
 		if err == nil {
-			if doubted != "" && used != doubted { // so that one was wrong
-				d.Memory.Drop(a.memoryKey(), doubted)
+			if x := doubted; x.pass != "" && (used != x.pass || a.user != x.user) { // so that one was wrong
+				d.Memory.Drop(x.key, x.pass)
+				d.Memory.Drop(who, x.user)
 			}
 			if a.typed != "" && askUser {
 				d.Memory.Put(who, a.user, asked)
@@ -189,9 +192,13 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 				d.Memory.Drop(who, a.user)
 			} else {
 				// It may be right, and the server not allowed. It is kept
-				// until another one has worked.
+				// until another one has worked. The user name is as doubtful.
 				d.UI.Notice("proxy " + u.Host + ": " + err.Error())
-				doubted, a.tried, a.unsure = a.tried, "", true
+				doubted.key, doubted.user, doubted.pass = a.memoryKey(), a.user, a.tried
+				a.tried, a.unsure = "", true
+				if askUser {
+					a.user = ""
+				}
 			}
 			if t.proxyLogin != nil {
 				*t.proxyLogin = proxyLogin{}

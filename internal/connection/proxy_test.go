@@ -512,13 +512,13 @@ func TestRememberedProxyLoginThatFails(t *testing.T) {
 			bad.Store(true)
 			want = "new"
 			n, err := login()
-			if x.forget && (n != 1 || err != nil) {
-				t.Error("not asked once for the new password", n, err)
+			if x.forget && (n != 2 || err != nil) {
+				t.Fatal("not asked once for the user name and the new password", n, err)
 			} else if !x.forget && (n != 0 || err == nil) {
 				t.Error("asked for a password that was right", n, err)
 			}
-			if x.forget && !strings.Contains(u.asked[0].Text, "does not say whether") {
-				t.Errorf("the question claims to know: %q", u.asked[0].Text)
+			if x.forget && !strings.Contains(u.asked[1].Text, "does not say whether") {
+				t.Errorf("the question claims to know: %q", u.asked[1].Text)
 			}
 			bad.Store(x.forget) // with the new password it works from now on
 			if n, err := login(); n != 0 || err != nil {
@@ -592,7 +592,7 @@ func TestForbiddenServerKeepsTheProxyLogin(t *testing.T) {
 	}
 	for name, x := range map[string]Answer{"the same password": answer, "a wrong one": {OK: true, Values: []string{"wrong"}, Remember: true}, "cancel": {}} {
 		answer = x
-		if err := login("forbidden.invalid"); err == nil || len(u.asked) != 1 || strings.Contains(u.asked[0].Text, "rejected") {
+		if err := login("forbidden.invalid"); err == nil || len(u.asked) != 2 || strings.Contains(u.asked[1].Text, "rejected") {
 			t.Errorf("%s: %v %+v", name, err, u.asked)
 		}
 		if n := strings.Join(u.notices, "\n"); !strings.Contains(n, "403 Forbidden") {
@@ -600,6 +600,111 @@ func TestForbiddenServerKeepsTheProxyLogin(t *testing.T) {
 		}
 		if err := login("ok.invalid"); err != nil || len(u.asked) != 0 {
 			t.Errorf("%s: the right password was forgotten: %v %+v", name, err, u.asked)
+		}
+	}
+}
+
+// The account at the proxy is replaced by another one, and the proxy hangs up on
+// the old one without a word.
+func TestProxyAccountIsReplaced(t *testing.T) {
+	srv := testssh.Start(t, testssh.Options{Password: "s3cret"})
+	for _, kind := range []string{"http", "socks5"} {
+		for name, x := range map[string]struct {
+			password string
+			remember bool
+		}{"remembered": {"new", true}, "not remembered": {"new", false}, "the same password": {"old", true}} {
+			t.Run(kind+" "+name, func(t *testing.T) {
+				var good atomic.Value
+				good.Store("bob/old")
+				px := listen(t, func(c net.Conn) {
+					r := bufio.NewReader(c)
+					take := func(n int) []byte { b := make([]byte, n); io.ReadFull(r, b); return b }
+					ok := "HTTP/1.1 200 OK\r\n\r\n"
+					if kind == "http" {
+						req, err := http.ReadRequest(r)
+						if err != nil {
+							return
+						}
+						user, pass, sent := (&http.Request{Header: http.Header{"Authorization": req.Header["Proxy-Authorization"]}}).BasicAuth()
+						if !sent {
+							io.WriteString(c, "HTTP/1.1 407 Login\r\nProxy-Authenticate: Basic\r\n\r\n")
+							return
+						}
+						if user+"/"+pass != good.Load() {
+							return
+						}
+					} else {
+						take(int(take(2)[1]))
+						c.Write([]byte{5, 2})
+						user := string(take(int(take(2)[1])))
+						if user+"/"+string(take(int(take(1)[0]))) != good.Load() {
+							return
+						}
+						c.Write([]byte{1, 0})
+						take(4)
+						take(int(take(1)[0]) + 2)
+						ok = "\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+					}
+					o, err := net.Dial("tcp", srv.Addr)
+					if err != nil {
+						return
+					}
+					io.WriteString(c, ok)
+					relay(c, o)
+				})
+				d, u := dialer(t, nil)
+				d.Memory = &credentials.Memory{}
+				user, answer := "bob", Answer{OK: true, Values: []string{"old"}, Remember: true}
+				u.reply = func(q Question) Answer {
+					switch {
+					case strings.HasPrefix(q.Kind, "hostkey"):
+						return Answer{OK: true}
+					case q.Fields[0].Echo:
+						return Answer{OK: true, Values: []string{user}}
+					}
+					return answer
+				}
+				place := kind + "://" + net.JoinHostPort(px.Host, strconv.Itoa(px.Port))
+				login := func() (questions int, err error) {
+					u.asked = nil
+					c, err := d.SSH(ctxT(t), []Target{{Host: "switch.invalid", Port: 22, Username: "admin", TimeoutSec: 5, Proxy: place, Profile: &credentials.Profile{PasswordRef: "op://a/b/pw"}}}, "xterm", 80, 24)
+					if err == nil {
+						c.Close()
+					}
+					return len(u.asked), err
+				}
+				if _, err := login(); err != nil {
+					t.Fatal(err)
+				}
+				good.Store("alice/" + x.password)
+
+				// A login that does not work changes nothing.
+				user, answer.Values = "carol", []string{"wrong"}
+				if n, err := login(); n != 2 || err == nil {
+					t.Error("a wrong login:", n, err)
+				}
+				if v, _ := d.Memory.Get("user\x00" + place); v != "bob" {
+					t.Errorf("the user name was replaced by %q before it had worked", v)
+				}
+				if v, _ := d.Memory.Get("password\x00bob\x00" + place); v != "old" {
+					t.Error("the password was forgotten before another one had worked")
+				}
+
+				user, answer = "alice", Answer{OK: true, Values: []string{x.password}, Remember: x.remember}
+				if n, err := login(); n != 2 || err != nil {
+					t.Fatal("the new account:", n, err)
+				}
+				if _, ok := d.Memory.Get("password\x00bob\x00" + place); ok {
+					t.Error("the old password is still remembered")
+				}
+				want := 2
+				if x.remember {
+					want = 0
+				}
+				if n, err := login(); n != want || err != nil {
+					t.Error("the time after:", n, err, "expected questions:", want)
+				}
+			})
 		}
 	}
 }
