@@ -21,6 +21,7 @@ import (
 	"github.com/geekterm/geekterm/internal/security"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/testssh"
+	"golang.org/x/crypto/ssh"
 )
 
 type fakeStream struct {
@@ -451,4 +452,40 @@ func TestFixedColumns(t *testing.T) {
 	c.until(t, "connected", connected)
 	c.typed("size\r")
 	c.until(t, "size", func(event) bool { return strings.Contains(c.screen.String(), "132x24") })
+}
+
+// A name that was typed once is used when the terminal connects again, and
+// never instead of one that the session has.
+func TestTypedUserNameComesBack(t *testing.T) {
+	e, _ := setup(t, 1)
+	names := make(chan string, 4)
+	srv := testssh.Start(t, testssh.Options{Config: func(c *ssh.ServerConfig) {
+		c.PasswordCallback = func(m ssh.ConnMetadata, _ []byte) (*ssh.Permissions, error) { names <- m.User(); return nil, nil }
+	}})
+	open := func(quick map[string]any, user string) (event, []string) {
+		c := &client{fakeStream: newStream(), ack: true}
+		defer c.cancel()
+		go e.Serve(c.fakeStream)
+		c.ctl(map[string]any{"type": "open", "quick": quick, "user": user, "cols": 80, "rows": 24})
+		var asked []string
+		ev := c.until(t, "connected", func(ev event) bool {
+			if q := ev.Question; q != nil && q.Kind == "auth" {
+				asked = append(asked, q.Fields[0].Label)
+				c.ctl(map[string]any{"type": "reply", "id": ev.ID, "ok": true, "values": []string{"bob"}})
+			}
+			return connected(ev)
+		})
+		return ev, asked
+	}
+	quick := map[string]any{"host": srv.Host, "port": srv.Port}
+	if ev, asked := open(quick, ""); ev.User != "bob" || len(asked) != 2 || <-names != "bob" {
+		t.Errorf("%+v %q", ev, asked)
+	}
+	if ev, asked := open(quick, "bob"); ev.User != "" || len(asked) != 1 || <-names != "bob" {
+		t.Errorf("%+v %q", ev, asked)
+	}
+	quick["user"] = "admin"
+	if _, asked := open(quick, "bob"); len(asked) != 1 || <-names != "admin" {
+		t.Errorf("%q", asked)
+	}
 }

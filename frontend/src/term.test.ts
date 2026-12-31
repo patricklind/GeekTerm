@@ -63,3 +63,16 @@ test("the reason a connection ended is told along with it", () => {
   x.ended("", false);
   expect(state).toHaveBeenLastCalledWith("closed", "");
 });
+
+test("a user name that worked is used again, and forgotten when the login fails", () => {
+  const none = () => {};
+  const x = Object.assign(Object.create(Term.prototype), { prefs: global, up: 0, tries: 0, user: "bob", stream: null, mark: none, xterm: { write: none }, hooks: { state: none, lost: none, waiting: none, log: none, term: none, files: none } }) as { up: number; user: string; ended(text: string, error: boolean, retry?: boolean): void };
+  x.ended("no answer", true, true);
+  expect(x.user).toBe("bob");
+  x.up = 1;
+  x.ended("connection lost", false, true);
+  expect(x.user).toBe("bob");
+  x.up = 0;
+  x.ended("refused", true);
+  expect(x.user).toBe("");
+});

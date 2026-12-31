@@ -204,6 +204,7 @@ type control struct {
 		Port int    `json:"port"`
 		User string `json:"user"`
 	} `json:"quick"`
+	User     string   `json:"user"` // typed for an earlier connection of this terminal
 	Cols     int      `json:"cols"`
 	Rows     int      `json:"rows"`
 	Bytes    int      `json:"bytes"`
@@ -221,6 +222,7 @@ type event struct {
 	Error    bool                 `json:"error,omitempty"`
 	Term     string               `json:"term,omitempty"`  // names the terminal
 	Files    bool                 `json:"files,omitempty"` // it can move files
+	User     string               `json:"user,omitempty"`  // the name that the user typed, and that worked
 	Retry    bool                 `json:"retry,omitempty"` // connecting again may help
 	ID       int                  `json:"id,omitempty"`
 	Question *connection.Question `json:"question,omitempty"`
@@ -360,7 +362,7 @@ func (e *Engine) Serve(s Stream) {
 		t.auto = &auto{ctx: c, cancel: stop, on: true, extra: len(steps) == 0}
 		t.mu.Unlock()
 	}
-	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil})
+	t.send(event{Type: "state", State: "connected", Term: id, Files: client != nil, User: connection.TypedUser(conn)})
 	if t.eff.LogEnabled {
 		t.logging("on")
 	}
@@ -803,7 +805,7 @@ func (t *term) connect(open control) (connection.Conn, error) {
 	}
 	t.host, t.name, t.sid = s.Host, s.Name, s.ID
 	t.mu.Unlock()
-	c, err := t.dial(ctx, s)
+	c, err := t.dial(ctx, s, open.User)
 	if err == nil && s.ID != "" && t.alone == nil {
 		t.e.Sessions.Touch(ctx, s.ID)
 	}
@@ -817,7 +819,8 @@ func (e *Engine) savedProxy(ctx context.Context, id string) (*sessions.Proxy, er
 	return e.Proxy(ctx, id)
 }
 
-func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, error) {
+// dial connects. user is for a session without a user name.
+func (t *term) dial(ctx context.Context, s *sessions.Session, user string) (connection.Conn, error) {
 	if s.Protocol == sessions.ProtocolLocal {
 		shell := ""
 		if t.e.Shell != nil {
@@ -876,6 +879,9 @@ func (t *term) dial(ctx context.Context, s *sessions.Session) (connection.Conn, 
 		hops = append(hops, tg)
 	}
 	last := &hops[len(hops)-1]
+	if last.AsksUser() {
+		last.Username = user
+	}
 	eff := route[len(route)-1].Effective
 	last.Forwards, last.AgentForwarding, last.Command = eff.Forwards, eff.AgentForwarding, eff.RemoteCommand
 	if t.alone != nil { // what the user did not ask for just now
