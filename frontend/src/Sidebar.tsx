@@ -176,7 +176,7 @@ export const Sidebar = memo(function Sidebar({ tree, version, act, on, searchRef
       act.menu({ x: e.clientX, y: e.clientY, items: all.length > 1
         ? [{ label: t("Connect to {n} sessions", { n: all.length }), run: () => act.open(all) }, null, { label: t("Edit {n} sessions…", { n: all.length }), key: "F2", run: () => several(all) }, moveTo({ items: all }), start, { label: t("Delete…"), danger: true, key: DEL, run: () => remove(all) }]
         : [...(on.has(it.id) ? [{ label: t("Show the open terminal"), run: () => act.show(it.id) }] : []), { label: t("Connect"), key: ENTER, run: () => act.open([it]) }, { label: t("Open to the right"), run: () => act.beside(it, "right") }, { label: t("Open below"), run: () => act.beside(it, "bottom") }, null, { label: t("Edit…"), key: "F2", run: () => act.editSession(it.id, it.folderId) }, moveTo({ items: [it] }),
-          { label: t("Duplicate"), run: () => act.duplicate(it.id) }, { label: t("Save as template…"), run: () => act.saveTemplate(it.id) },
+          { label: t("Duplicate…"), run: () => act.duplicate(it.id) }, { label: t("Save as template…"), run: () => act.saveTemplate(it.id) },
           { label: it.favorite ? t("Remove from favorites") : t("Add to favorites"), run: () => flip().catch(act.error) }, start, null,
           { label: t("Delete…"), danger: true, key: DEL, run: () => remove([it]) }] });
     } else if (r.id === "$all") {

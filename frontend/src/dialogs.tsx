@@ -308,7 +308,7 @@ function Forwards({ list, set }: { list: string[]; set: (l: string[] | undefined
             {f.kind !== "D" && <><label>{f.kind === "R" ? t("Address, seen from this computer") : t("Address, seen from the server")}<input className="mono" required value={f.host} onChange={(e) => up({ host: e.target.value.replace(/[\s[\]]/g, "") })} spellCheck={false} autoCapitalize="off" /></label>{port(t("Port there"), f.to, (v) => up({ to: v }))}</>}</>}
       </li>;
     })}</ol>}
-    <button type="button" onClick={() => put([...list, writeForward({ kind: "L", port: "", host: "localhost", to: "" })])}>{t("Add a port forward")}</button>
+    <button type="button" onClick={(e) => { const box = e.currentTarget.parentElement!; put([...list, writeForward({ kind: "L", port: "", host: "localhost", to: "" })]); setTimeout(() => box.querySelector<HTMLElement>("ol > li:last-child input")?.focus()); }}>{t("Add a port forward")}</button>
   </div></div>;
 }
 

@@ -416,7 +416,7 @@ const da: Record<string, string> = {
   "Search sessions": "Søg i sessioner", "New session": "Ny session", "New folder": "Ny mappe", "Quick connect": "Hurtig forbindelse",
   "Local terminal": "Lokal terminal", "Favorites": "Favoritter", "Recent": "Seneste", "Sessions": "Sessioner", "No matches": "Ingen resultater",
   "No sessions yet": "Ingen sessioner endnu", "Create a session or connect directly to a host.": "Opret en session, eller forbind direkte til en vært.",
-  "Connect": "Forbind", "Edit…": "Rediger…", "Duplicate": "Dupliker", "Delete": "Slet", "Delete…": "Slet…", "Rename and settings…": "Navn og indstillinger…",
+  "Connect": "Forbind", "Edit…": "Rediger…", "Duplicate…": "Dupliker…", "Delete": "Slet", "Delete…": "Slet…", "Rename and settings…": "Navn og indstillinger…",
   "Add to favorites": "Føj til favoritter", "Remove from favorites": "Fjern fra favoritter", "New session here…": "Ny session her…", "New subfolder…": "Ny undermappe…",
   "Connect to {n} sessions": "Forbind til {n} sessioner", "Delete {n} sessions?": "Slet {n} sessioner?", "Delete the session “{name}”?": "Slet sessionen “{name}”?",
   "Delete the folder “{name}” with everything in it?": "Slet mappen “{name}” med alt indhold?", "{n} sessions will be deleted.": "{n} sessioner bliver slettet.",
