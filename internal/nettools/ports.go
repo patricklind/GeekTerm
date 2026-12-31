@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -39,10 +41,27 @@ var (
 
 var names = map[int]string{20: "FTP data", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 49: "TACACS+", 53: "DNS", 80: "HTTP", 88: "Kerberos", 110: "POP3", 111: "RPC", 135: "MS RPC", 139: "NetBIOS", 143: "IMAP", 179: "BGP", 389: "LDAP", 443: "HTTPS", 445: "SMB", 465: "SMTPS", 514: "Syslog", 587: "SMTP", 636: "LDAPS", 646: "LDP", 830: "NETCONF", 853: "DNS over TLS", 989: "FTPS data", 990: "FTPS", 993: "IMAPS", 995: "POP3S", 1433: "SQL Server", 1521: "Oracle", 1723: "PPTP", 2000: "SCCP", 2049: "NFS", 3306: "MySQL", 3389: "RDP", 5060: "SIP", 5061: "SIPS", 5432: "PostgreSQL", 5900: "VNC", 5985: "WinRM", 5986: "WinRM TLS", 6379: "Redis", 6514: "Syslog TLS", 8080: "HTTP", 8291: "WinBox", 8443: "HTTPS", 8728: "RouterOS API", 9100: "Printer", 9339: "gNMI", 57400: "gNMI"}
 
-// ParsePorts reads a list with ranges.
+// byName finds the usual port of a service, so that "https" can be written too.
+var byName = func() map[string]int {
+	out := map[string]int{}
+	for p, n := range names {
+		n = strings.ToLower(n)
+		if old := out[n]; old == 0 || p < old {
+			out[n] = p
+		}
+	}
+	return out
+}()
+
+var dash = regexp.MustCompile(`\s*-\s*`)
+
+// ParsePorts reads a list with ranges and names of services.
 func ParsePorts(text string) ([]int, error) {
 	var out []int
-	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+	for _, f := range strings.FieldsFunc(dash.ReplaceAllString(text, "-"), func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) }) {
+		if p := byName[strings.ToLower(f)]; p != 0 {
+			f = strconv.Itoa(p)
+		}
 		a, b, span := strings.Cut(f, "-")
 		from, err := strconv.Atoi(a)
 		to := from

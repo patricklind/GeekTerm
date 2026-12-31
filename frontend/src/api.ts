@@ -107,7 +107,7 @@ export interface DnsRecord { type: string; value: string; error: string }
 export interface Subnet { address: string; network: string; mask: string; wildcard: string; broadcast: string; first: string; last: string; hosts: string; use: string; parts: string[]; total: string }
 export interface PlannedSubnet { request: number; count: string; prefix: string }
 export interface Mac { colons: string; dots: string; hyphens: string; link: string; group: boolean; local: boolean; known: string; number: number; maker: string; block: string }
-export interface Owner { kind: "address" | "as" | "mac"; text: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
+export interface Owner { kind: "address" | "as" | "mac"; text: string; /** the name that was written */ asked: string; use: string; range: string; name: string; holder: string; country: string; abuse: string[]; changed: string; registry: string; mac: Mac | null }
 export interface TftpEvent { id: string; peer: string; name: string; up: boolean; done: number; size: number; state: "running" | "done" | "failed" | "refused"; error: string }
 export interface TftpState { on: boolean; settings: { folder: string; port: number; allow: string; write: boolean }; addresses: string[]; log: TftpEvent[] }
 /** Saved configurations of equipment. */
@@ -295,7 +295,10 @@ export const api = {
   stopTftp: () => d<void>("Stop"),
 
   info: () => y<Info>("Info"),
-  showFolder: (what: "logs" | "data") => y<void>("ShowFolder", what),
+  showFolder: (what: "logs" | "data" | "scripts") => y<void>("ShowFolder", what),
+  /** Closes the password managers and forgets what was typed. */
+  forget: () => y<void>("Forget"),
+  newWindow: () => w<void>("Open"),
   preferences: () => y<Preferences>("Preferences"),
   /** Saves only what is given; the rest stays as it was last saved. */
   changePreferences: (p: Partial<Preferences>) => y<void>("ChangePreferences", p),
