@@ -21,7 +21,25 @@ const SIGNS: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Equ
 /** The parts of a key named by its place, such as Ctrl+Shift+KeyK, with the sign that is on it. */
 const partsOf = (key: string) => keyText(key, true).replace("Option+", "Alt+").split("+").map((x) => SIGNS[x] ?? x);
 const same = (parts: string[]) => [...parts].sort().join(" ");
-const builtIn = (mac: boolean) => new Set([SHORTCUTS, OWN].flatMap((all) => Object.values(all).map((k) => k[mac ? 0 : 1])).filter(Boolean).map((k) => same(k.endsWith("++") ? [...k.slice(0, -2).split("+"), "+"] : k.split("+"))));
+const signs = (k: string) => (k.endsWith("++") ? [...k.slice(0, -2).split("+"), "+"] : k.split("+"));
+const builtIn = (mac: boolean) => new Set([SHORTCUTS, OWN].flatMap((all) => Object.values(all).map((k) => k[mac ? 0 : 1])).filter(Boolean).map((k) => same(signs(k))));
+
+/** The action that the menu or the system has a key for already, or "". The page never gets such a key. */
+export function takenBy(key: string, mac = onMac): string {
+  const it = key && same(partsOf(key));
+  for (const all of [SHORTCUTS, OWN]) for (const [a, k] of Object.entries(all)) { const x = k[mac ? 0 : 1]; if (x && same(signs(x)) === it) return a; }
+  return "";
+}
+/** The keys that are there from the start, by action, as the system writes them. */
+export const given = (mac = onMac): [string, string][] => [...new Set([...Object.keys(OWN), ...Object.keys(SHORTCUTS)])].map((a): [string, string] => [a, shortcut(a, mac, {})]).filter(([, k]) => k);
+
+/** The text of a key without the Enter at its end, and whether there is one. */
+export function splitEnter(text: string): { body: string; enter: boolean } {
+  const m = /^((?:[^\\]|\\[^])*)\\r$/.exec(text);
+  return m ? { body: m[1], enter: true } : { body: text, enter: false };
+}
+/** A lone backslash at the end must not take the Enter with it. */
+export const joinEnter = ({ body, enter }: { body: string; enter: boolean }) => (enter ? `${/^(?:[^\\]|\\[^])*\\$/.test(body) ? `${body}\\` : body}\\r` : body);
 
 /**
  * The keys the user has chosen, by menu action. Those of the session go before

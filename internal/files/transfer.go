@@ -182,6 +182,21 @@ func (m *Manager) place(term string) string {
 	return m.Place(term)
 }
 
+// Folder is where a download that is done was saved on this computer.
+func (m *Manager) Folder(id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.jobs {
+		if j.t.ID == id && !j.t.Up && j.t.State == "done" {
+			return j.to, nil
+		}
+	}
+	return "", ErrNoFolder
+}
+
+// ErrNoFolder is for a transfer that has been cleared.
+var ErrNoFolder = errors.New("the transfer is not in the list any more")
+
 func (m *Manager) Cancel(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1023,11 +1038,33 @@ func (m *Manager) Compare(ctx context.Context, term, dir, id string) (*Pick, err
 // Upload sends a choice to a folder on the server. Existing files are only
 // replaced when the user has agreed to it.
 func (m *Manager) Upload(term, dir, id string, replace bool) error {
-	if err := check(dir); err != nil {
-		return err
-	}
 	paths, err := m.picked(id)
 	if err != nil {
+		return err
+	}
+	return m.upload(term, dir, id, paths, replace)
+}
+
+// UploadNew sends those of a choice that are not in the folder yet. One that
+// appears there meanwhile is not replaced either.
+func (m *Manager) UploadNew(ctx context.Context, term, dir, id string) error {
+	paths, err := m.picked(id)
+	if err != nil {
+		return err
+	}
+	p, err := m.Compare(ctx, term, dir, id)
+	if err != nil {
+		return err
+	}
+	paths = slices.DeleteFunc(slices.Clone(paths), func(x string) bool { return slices.Contains(p.InUse, filepath.Base(x)) })
+	if len(paths) == 0 {
+		return errors.New("all of them are on the server already")
+	}
+	return m.upload(term, dir, id, paths, false)
+}
+
+func (m *Manager) upload(term, dir, id string, paths []string, replace bool) error {
+	if err := check(dir); err != nil {
 		return err
 	}
 	var names []string

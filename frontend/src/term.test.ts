@@ -73,3 +73,25 @@ test("a screen reader hears the name of the terminal in the language of the prog
   x.applySession({}, outer());
   expect(said.mock.calls).toEqual([["aria-label", "Skriv i terminalen"], ["aria-label", "Type in the terminal"]]);
 });
+
+test("nothing is asked or said to be pasted when it would not arrive", async () => {
+  const sent = vi.fn(), unpasted = vi.fn();
+  let moving = false, answer = async () => true;
+  const confirmPaste = vi.fn(() => answer());
+  const x = Object.assign(Object.create(Term.prototype), { prefs: global, state: "closed", pasting: false, xterm: { paste: sent }, focus() {}, hooks: { confirmPaste, unpasted, moving: () => moving } }) as { state: string; paste(s: string): Promise<void> };
+  await x.paste("a\nb");
+  expect(unpasted.mock.calls).toEqual([["offline"]]);
+  x.state = "connected"; moving = true;
+  await x.paste("a");
+  expect(unpasted).toHaveBeenLastCalledWith("moving");
+  expect(confirmPaste).not.toHaveBeenCalled();
+  moving = false;
+  // The connection is lost while the question is open.
+  answer = async () => { x.state = "closed"; return true; };
+  await x.paste("a\nb");
+  expect(unpasted).toHaveBeenCalledTimes(3);
+  expect(sent).not.toHaveBeenCalled();
+  x.state = "connected"; answer = async () => true;
+  await x.paste("a\nb");
+  expect(sent.mock.calls).toEqual([["a\nb"]]);
+});

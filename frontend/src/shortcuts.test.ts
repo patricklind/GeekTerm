@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { chosen, setChosen, shortcut, SHORTCUTS, withKey } from "./shortcuts";
+import { unescape } from "./logic";
+import { chosen, given, joinEnter, setChosen, shortcut, SHORTCUTS, splitEnter, takenBy, withKey } from "./shortcuts";
 
 test("the keys shown are those of the native menu", () => {
   const [menu] = Object.values(import.meta.glob("../../cmd/desktop/menu.go", { query: "?raw", import: "default", eager: true }) as Record<string, string>);
@@ -43,4 +44,24 @@ test("a key that is not in force is not shown", () => {
   // The native menu takes these first.
   expect(chosen([key("Ctrl+Shift+KeyN", "find"), key("Ctrl+PageDown", "log")], [], false)).toEqual({});
   expect(chosen([key("Shift+Meta+KeyK", "find"), key("Meta+Comma", "log")], [], true)).toEqual({});
+});
+
+test("a key that the menu has already is known, with what it does", () => {
+  expect(takenBy("Ctrl+Shift+KeyN", false)).toBe("new-session");
+  expect(takenBy("Ctrl+Comma", false)).toBe("settings");
+  expect(takenBy("Shift+Meta+KeyK", true)).toBe("clear");
+  expect(takenBy("Meta+KeyC", true)).toBe("copy");
+  expect(takenBy("Ctrl+Shift+KeyN", true)).toBe("");
+  for (const k of ["", "F7", "Ctrl+Alt+KeyR"]) expect(takenBy(k, false)).toBe("");
+  expect(given(true)).toContainEqual(["clear", "⇧⌘K"]);
+  expect(given(false).every(([, k]) => k)).toBe(true);
+});
+
+test("the Enter at the end of a text is a box of its own", () => {
+  expect(splitEnter("show ver\\r")).toEqual({ body: "show ver", enter: true });
+  expect(splitEnter("a\\rb")).toEqual({ body: "a\\rb", enter: false });
+  expect(splitEnter("c:\\\\r")).toEqual({ body: "c:\\\\r", enter: false }); // a backslash and an r
+  expect(splitEnter("\\r")).toEqual({ body: "", enter: true });
+  for (const s of ["", "x", "x\\r", "\\r\\r", "a\\\\\\r", "a\\\\r", "\\t\\e[A"]) expect(joinEnter(splitEnter(s))).toBe(s);
+  expect(unescape(joinEnter({ body: "a\\", enter: true }))).toBe("a\\\r"); // half written
 });

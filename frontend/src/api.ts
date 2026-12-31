@@ -250,7 +250,7 @@ export const api = {
   opItems: (v: string) => c<OPEntry[]>("OPItems", v),
   opFields: (v: string, i: string) => c<OPField[]>("OPFields", v, i),
 
-  files: (term: string, dir: string) => f<Listing>("List", term, dir),
+  files: (term: string, dir: string, order: string, find: string) => f<Listing>("List", term, dir, order, find),
   makeFolder: (term: string, dir: string, name: string) => f<void>("Mkdir", term, dir, name),
   renameFile: (term: string, dir: string, from: string, to: string) => f<void>("Rename", term, dir, from, to),
   permissions: (term: string, dir: string, name: string, mode: number) => f<void>("Chmod", term, dir, name, mode),
@@ -259,6 +259,9 @@ export const api = {
   chooseFiles: (folder: boolean) => f<string>("Choose", folder),
   compareFiles: (term: string, dir: string, pick: string) => f<{ names: string[]; inUse: string[] }>("Compare", term, dir, pick),
   upload: (term: string, dir: string, pick: string, replace: boolean) => f<void>("Upload", term, dir, pick, replace),
+  uploadNew: (term: string, dir: string, pick: string) => f<void>("UploadNew", term, dir, pick),
+  /** Opens the folder on this computer where a download was saved. */
+  showTransfer: (id: string) => f<void>("Show", id),
   getScp: (term: string, from: string[]) => f<boolean>("GetSCP", term, from),
   putScp: (term: string, to: string) => f<boolean>("PutSCP", term, to),
   transfers: (term: string) => f<Transfer[]>("Transfers", term),
@@ -269,6 +272,7 @@ export const api = {
   sendMove: (term: string, protocol: string) => m<boolean>("Send", term, protocol),
   receiveMove: (term: string, protocol: string, name: string) => m<boolean>("Receive", term, protocol, name),
   stopMove: (id: string) => m<void>("Stop", id),
+  showMove: (id: string) => m<void>("Show", id),
   refuseMove: (term: string) => m<void>("Refuse", term),
   textFile: () => m<{ name: string; text: string } | null>("Text"),
   update: () => up<UpdateState>("State"),

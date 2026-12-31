@@ -4,6 +4,7 @@ import { Events } from "@wailsio/runtime";
 import { api, message, type KeyMap, type NamedLayout } from "./api";
 import { t } from "./i18n";
 import { keyOf, keyText, layoutSize, mappable, matches, type Status } from "./logic";
+import { given, joinEnter, splitEnter, takenBy } from "./shortcuts";
 import type { State } from "./term";
 import { Icon, Modal, Row, statusText } from "./ui";
 
@@ -78,7 +79,7 @@ export function OpenDialog({ panes: given, show, act, onClose }: { panes: OpenPa
 }
 
 // ---- keys ----
-export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
+export const ACTIONS: [string, string][] = [["copy", "Copy"], ["paste", "Paste"], ["find", "Find"], ["clear", "Clear screen and history"], ["reconnect", "Reconnect"], ["disconnect", "Disconnect"], ["break", "Send Break"], ["log", "Start or stop log"], ["log-pause", "Pause or resume log"],
   ["files", "Files"], ["scratchpad", "Scratchpad"], ["scripts", "Scripts"], ["configs", "Configurations"], ["network", "Network tools"], ["update", "Look for a new version"], ["report", "Report a bug"], ["command-bar", "Command line"], ["split-right", "Split right"], ["split-down", "Split down"], ["next-pane", "Next pane"], ["pane-alone", "Show the terminal alone, or all"], ["pane-left", "Move the terminal left"], ["pane-right", "Move the terminal right"], ["pane-up", "Move the terminal up"], ["pane-down", "Move the terminal down"], ["pane-tab", "Move the terminal to a tab of its own"], ["pane-window", "Move the terminal to a window of its own"], ["wider", "Make the terminal wider"], ["narrower", "Make the terminal narrower"], ["taller", "Make the terminal taller"], ["shorter", "Make the terminal shorter"], ["arrange-grid", "Arrange the terminals as a grid"], ["arrange-row", "Arrange the terminals side by side"], ["arrange-col", "Arrange the terminals on top of each other"], ["undo-move", "Undo the move of a terminal"], ["panel-side", "Move the panel to the other side"], ["next-area", "Next area"], ["edit-session", "Edit this session"], ["settings", "Settings"], ["palette", "Command palette"], ["next-tab", "Next tab"], ["prev-tab", "Previous tab"], ["tab-left", "Move tab left"], ["tab-right", "Move tab right"],
   ["sidebar", "Toggle session list"], ["search", "Search sessions"], ["open-list", "Open terminals"], ["layouts", "Layouts"], ["quick", "Quick connect"], ["local", "Local terminal"], ["new-session", "New session"], ["lock", "Lock GeekTerm"], ["data", "Data on this computer"], ["sync", "Synchronise with other computers"], ["welcome", "First steps"]];
 export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
@@ -86,9 +87,22 @@ export const isAction = (a: string) => ACTIONS.some(([x]) => x === a);
 /** What the key of a session or folder can do besides. */
 export const SCRIPT = "run-script", USUAL = "as-usual";
 
+const LABELS: Record<string, string> = Object.fromEntries([...ACTIONS, ["zoom-in", "Larger text"], ["zoom-out", "Smaller text"], ["close", "Close terminal"]]);
+const taken = (key: string) => { const a = takenBy(key); return a && t("{key} is already used for {action}", { key: keyText(key), action: t(LABELS[a] ?? a) }); };
+
+/** What a key types, with a box for the Enter at the end. */
+function KeyWords({ value, set }: { value: string; set: (text: string) => void }) {
+  const [own, setOwn] = useState(() => splitEnter(value)), now = joinEnter(own) === value ? own : splitEnter(value);
+  const put = (x: typeof own) => { setOwn(x); set(joinEnter(x)); };
+  return <>
+    <input className="mono" style={{ flex: "1 1 120px", width: 0 }} required={!now.enter} maxLength={3990} aria-label={t("Text")} value={now.body} spellCheck={false} autoCapitalize="off" onChange={(e) => put({ ...now, body: e.target.value })} />
+    <label style={{ order: 1, flex: "1 0 100%", display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={now.enter} onChange={(e) => put({ ...now, enter: e.target.checked })} />{t("Press Enter afterwards")}</label>
+  </>;
+}
+
 /** The list of keys, of the program or of a session or folder (own). */
 export function KeyList({ list, set, own }: { list: KeyMap[]; set: (l: KeyMap[]) => void; own?: boolean }) {
-  const [scripts, setScripts] = useState<string[]>([]);
+  const [scripts, setScripts] = useState<string[]>([]), [no, setNo] = useState("");
   useEffect(() => { api.scripts().then((l) => setScripts(l.map((x) => x.name)), () => {}); }, []);
   const up = (i: number, p: Partial<KeyMap>) => set(list.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const press = (e: React.KeyboardEvent<HTMLInputElement>, i: number) => {
@@ -96,18 +110,24 @@ export function KeyList({ list, set, own }: { list: KeyMap[]; set: (l: KeyMap[])
     // Tab and Escape keep their use in the dialog.
     if (!key || !mappable(key)) { if (!["Tab", "Escape", "Enter"].includes(e.key)) e.preventDefault(); return; }
     e.preventDefault();
-    up(i, { key });
+    const why = taken(key);
+    setNo(why);
+    if (!why) up(i, { key });
   };
   const twice = (k: string) => k !== "" && list.filter((x) => x.key === k).length > 1;
   return <>
-    <ul className="list rules">{list.map((x, i) => <li key={i}>
+    <ul className="list rules">{list.map((x, i) => <li key={i} style={{ flexWrap: "wrap" }}>
       <input className="key" required aria-label={t("Key")} placeholder={t("Press keys")} value={keyText(x.key)} onChange={() => {}} onKeyDown={(e) => press(e, i)} ref={(el) => el?.setCustomValidity(twice(x.key) ? t("The same key is used twice") : "")} />
       <select aria-label={t("What it does")} value={x.menu} onChange={(e) => up(i, { menu: e.target.value, ...((e.target.value === SCRIPT) !== (x.menu === SCRIPT) && { text: "" }) })}><option value="">{t("Send text")}</option><option value={SCRIPT}>{t("Run a script")}</option>{own && <option value={USUAL}>{t("As usual")}</option>}{ACTIONS.map(([v, n]) => <option key={v} value={v}>{t(n)}</option>)}</select>
       {x.menu === SCRIPT ? <select className="wide" required aria-label={t("Script")} value={x.text} onChange={(e) => up(i, { text: e.target.value })}><option value="">{t("Select…")}</option>{x.text && !scripts.includes(x.text) && <option value={x.text}>{x.text} ({t("missing")})</option>}{scripts.map((n) => <option key={n} value={n}>{n}</option>)}</select>
-        : x.menu ? <span /> : <input className="mono" required maxLength={4000} aria-label={t("Text")} value={x.text} spellCheck={false} autoCapitalize="off" onChange={(e) => up(i, { text: e.target.value })} />}
-      <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => set(list.filter((_, k) => k !== i))}><Icon name="close" /></button></li>)}</ul>
+        : x.menu ? <span /> : <KeyWords value={x.text} set={(text) => up(i, { text })} />}
+      <button type="button" aria-label={`${t("Delete")}: ${keyText(x.key)}`} onClick={() => set(list.filter((_, k) => k !== i))}><Icon name="close" /></button>
+      {taken(x.key) && <small style={{ order: 2, flex: "1 0 100%" }}>{taken(x.key)}. {t("This one has no effect.")}</small>}</li>)}</ul>
+    {no && <p className="error" role="alert">{no}. {t("Press other keys.")}</p>}
     <button type="button" onClick={() => set([...list, { key: "", menu: "", text: "" }])}>{t("New key")}</button>
-    <p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash. Do not write passwords here; they would be stored unprotected.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p>
+    <details><summary>{t("Built-in shortcuts")}</summary><ul className="list">{given().map(([a, k]) => <li key={a}><span>{t(LABELS[a] ?? a)}</span><kbd>{k}</kbd></li>)}</ul></details>
+    <p className="note">{t("Do not write passwords here; they would be stored unprotected.")}</p>
+    <details><summary>{t("Special characters")}</summary><p className="note">{t("In a text, {r} is Enter, {t} is Tab, {e} is Esc and {b} is a backslash.", { r: "\\r", t: "\\t", e: "\\e", b: "\\\\" })}</p></details>
   </>;
 }
 

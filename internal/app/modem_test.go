@@ -180,6 +180,12 @@ func TestModem(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "ios.bin")); !bytes.Equal(b, image) {
 		t.Fatal("not the same file")
 	}
+	if at, err := s.folder(e.ID); err != nil || at != dir {
+		t.Error(at, err)
+	}
+	if at, err := s.folder(dir); err == nil {
+		t.Error("a path was taken for a transfer:", at)
+	}
 	until("ended <nil>\r\nsw1#")
 
 	// The other way, while the user types.

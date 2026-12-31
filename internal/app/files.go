@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -39,8 +40,8 @@ func (s *FileService) used(last *string, dir string) {
 	*last = dir
 }
 
-func (s *FileService) List(ctx context.Context, term, dir string) (*files.Listing, error) {
-	return s.c.Files.List(ctx, term, dir)
+func (s *FileService) List(ctx context.Context, term, dir, order, find string) (*files.Listing, error) {
+	return s.c.Files.ListBy(ctx, term, dir, files.Look{Order: order, Find: find})
 }
 
 func (s *FileService) Mkdir(ctx context.Context, term, dir, name string) error {
@@ -103,6 +104,28 @@ func (s *FileService) Compare(ctx context.Context, term, dir, pick string) (*fil
 
 func (s *FileService) Upload(term, dir, pick string, replace bool) error {
 	return s.c.Files.Upload(term, dir, pick, replace)
+}
+
+// UploadNew leaves out what is in the folder already.
+func (s *FileService) UploadNew(ctx context.Context, term, dir, pick string) error {
+	return s.c.Files.UploadNew(ctx, term, dir, pick)
+}
+
+// Show opens the folder on this computer where a download was saved. The
+// interface only knows the transfer, and cannot have any other folder opened.
+func (s *FileService) Show(id string) error {
+	dir, err := s.c.Files.Folder(id)
+	if err != nil {
+		return err
+	}
+	return showSaved(dir)
+}
+
+func showSaved(dir string) error {
+	if i, err := os.Stat(dir); err != nil || !i.IsDir() {
+		return errors.New("the folder is not there any more")
+	}
+	return application.Get().Env.OpenFileManager(dir, false)
 }
 
 // GetSCP asks for a folder and fetches files by their names. It returns false
