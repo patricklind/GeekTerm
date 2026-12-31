@@ -261,14 +261,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if err != nil {
 		return nil, false, err
 	}
-	if s.conf.Join {
-		conf := s.conf
-		conf.Join, conf.Was = false, ""
-		if err := s.c.DB.SetSetting(ctx, syncKey, string(pack(conf))); err != nil {
-			return nil, true, err
-		}
-		s.conf = conf
-	}
+	s.conf.Join, s.conf.Was = false, "" // merge has saved that
 	s.fresh, s.whole = false, time.Now()
 	for _, x := range w.skipped {
 		skipped = append(skipped, x.Error())
@@ -344,7 +337,11 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		if !ok || local[key] == nil {
 			continue
 		}
-		e.Record = cloud.Record{Key: key, Value: local[key], At: max(time.Now().UnixMilli(), e.At+1), By: me}
+		at := e.At + 1
+		if !begins { // otherwise a newer one may still be on its way
+			at = max(time.Now().UnixMilli(), at)
+		}
+		e.Record = cloud.Record{Key: key, Value: local[key], At: at, By: me}
 		known[key] = e
 	}
 	for k, e := range known {
@@ -354,6 +351,13 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			continue
 		}
 		if err := saveKnown(ctx, tx, e); err != nil {
+			return nil, w, nil, err
+		}
+	}
+	if s.conf.Join { // together with what is known, which has the new name in it
+		conf := s.conf
+		conf.Join, conf.Was = false, ""
+		if err := writeSetting(ctx, tx, syncKey, string(pack(conf))); err != nil {
 			return nil, w, nil, err
 		}
 	}
@@ -589,7 +593,7 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		}
 	}
 	// What is known stays for when it is turned on again: see Start.
-	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: s.c.Sync.conf.Device}))
+	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device)}))
 	if all {
 		before = ""
 	}

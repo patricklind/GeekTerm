@@ -325,3 +325,97 @@ func TestSyncAloneAgain(t *testing.T) {
 		}
 	}
 }
+
+// b changes nothing, but its records become newer. a changed and deleted something while it was off.
+func bothBack(t *testing.T, how string) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	set := sessions.Settings{LegacyAlgorithms: true}
+	x := b.add(sessions.Session{Name: "x", Host: "one", Settings: set})
+	y := b.add(sessions.Session{Name: "y", Host: "one", Settings: set})
+	a.start(dir, false)
+	b.start(dir, true)
+	a.sync()
+	b.sync()
+	must(0, a.syn.Stop(ctx, false))
+	e := a.get(x.ID)
+	e.Host = "two"
+	a.add(*e)
+	must(0, a.ss.Delete(ctx, []string{y.ID}))
+	time.Sleep(3 * time.Millisecond)
+	must(0, b.syn.Stop(ctx, false))
+	switch how {
+	case "once":
+		b.start(dir, true)
+	case "stopped before it succeeded":
+		ph := filepath.Join(dir, "GeekTerm", ".late.gtsync.icloud")
+		must(0, os.WriteFile(ph, nil, 0o600))
+		must(0, b.syn.Start(ctx, dir, syncPass, true))
+		must(0, b.syn.Stop(ctx, false))
+		must(0, os.Remove(ph))
+		b.start(dir, true)
+	case "setting not saved":
+		must(b.DB.ExecContext(ctx, `CREATE TRIGGER z BEFORE UPDATE ON app_settings WHEN NEW.key='sync' AND NEW.value NOT LIKE '%"join"%' AND NEW.value<>'' BEGIN SELECT RAISE(FAIL,'disk'); END`))
+		must(0, b.syn.Start(ctx, dir, syncPass, true))
+		must(b.DB.ExecContext(ctx, "DROP TRIGGER z"))
+		b.sync()
+	}
+	a.start(dir, true)
+	b.sync()
+	a.sync()
+	for n, m := range map[string]*machine{"a": a, "b": b} {
+		h := ""
+		if s := m.get(x.ID); s != nil {
+			h = s.Host
+		}
+		if m.get(y.ID) != nil || h != "two" {
+			t.Error(n, "deleted is back:", m.get(y.ID) != nil, "host:", h)
+		}
+	}
+}
+func TestSyncBothCameBack(t *testing.T)        { bothBack(t, "once") }
+func TestSyncStoppedWhileWaiting(t *testing.T) { bothBack(t, "stopped before it succeeded") }
+func TestSyncBackNotSaved(t *testing.T)        { bothBack(t, "setting not saved") }
+
+// The same detour must not revert what a changed while it was on.
+func TestSyncStoppedWhileWaitingOthersOn(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b, c := newMachine(t), newMachine(t), newMachine(t)
+	x := b.add(sessions.Session{Name: "x", Host: "one", Settings: sessions.Settings{LegacyAlgorithms: true}})
+	w := a.add(sessions.Session{Name: "w", Host: "one"})
+	a.start(dir, false)
+	b.start(dir, true)
+	c.start(dir, true)
+	a.sync()
+	must(0, b.syn.Stop(ctx, false))
+	f := b.get(w.ID)
+	f.Host = "off" // an edit made while off, with a low stamp
+	b.add(*f)
+	p := filepath.Join(dir, "GeekTerm", a.Sync.conf.Device+".gtsync")
+	old := must(os.ReadFile(p))
+	e := a.get(x.ID)
+	e.Host = "two"
+	a.add(*e)
+	a.sync()
+	sent := must(os.ReadFile(p))
+	must(0, os.WriteFile(p, old, 0o600))
+	ph := filepath.Join(dir, "GeekTerm", ".late.gtsync.icloud")
+	must(0, os.WriteFile(ph, nil, 0o600))
+	must(0, b.syn.Start(ctx, dir, syncPass, true))
+	must(0, b.syn.Stop(ctx, false))
+	must(0, os.Remove(ph))
+	b.start(dir, true)
+	must(0, os.WriteFile(p, sent, 0o600))
+	for range 2 {
+		b.sync()
+		a.sync()
+		c.sync()
+	}
+	for _, m := range []*machine{a, b, c} {
+		if m.get(x.ID).Host != "two" || m.get(w.ID).Host != "off" {
+			t.Error(m.get(x.ID).Host, m.get(w.ID).Host)
+		}
+	}
+}
