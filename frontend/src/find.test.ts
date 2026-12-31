@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { findIn, PatternSearch } from "./find";
+import { answer, count, findAndShow, PatternSearch, seek, type Ask, type Found } from "./find";
 import { countHits } from "./logic";
 
 // A real terminal that is not drawn, and a worker that answers when it is told to.
@@ -11,7 +11,7 @@ let stuck = false, ended = 0, asked = 0;
 vi.stubGlobal("Worker", class {
   onmessage: ((e: unknown) => void) | null = null;
   private over = false;
-  postMessage(m: { lines: string[]; pattern: string }) { asked++; if (!stuck) queueMicrotask(() => { if (!this.over) this.onmessage?.({ data: findIn(m.lines, m.pattern) }); }); }
+  postMessage(m: Ask) { asked++; if (!stuck) queueMicrotask(() => { if (!this.over) this.onmessage?.({ data: answer(m) }); }); }
   terminate() { this.over = true; ended++; }
 });
 afterEach(() => { stuck = false; ended = asked = 0; vi.useRealTimers(); });
@@ -90,7 +90,58 @@ test("a new search takes the place of the one that runs, and a held key does not
 });
 
 test("nothing is counted without end", () => {
-  expect(findIn(["aaaa", "b", ""], "a*", 2)).toEqual([[[0, 4]], [], []]);
-  expect(findIn(["aaaa"], "a", 2)[0]).toHaveLength(2);
+  expect(count(["b", "aaaa", ""], "a*", 2, { line: 1, from: 0 })).toEqual({ n: 1, at: 1, more: false });
+  expect(count(["aaaa"], "a", 2, null)).toEqual({ n: 2, at: 0, more: true });
+  expect(count(["aa"], "a", 2, null)).toEqual({ n: 2, at: 0, more: false });
+  expect(seek(["", "b"], "a*", true)).toBeNull();
   expect(countHits([{ row: 0, text: "aaaa" }], 10, /a/g, undefined, 2).more).toBe(true);
+});
+
+test("a long line with many hits is not read cell by cell for each of them", async () => {
+  const { x, search } = await screen(("hit" + "x".repeat(17)).repeat(1500), 100);
+  const b = x.buffer.active, get = b.getLine.bind(b);
+  let cells = 0;
+  Object.assign(b, { getLine: (y: number) => {
+    const l = get(y);
+    if (l) { const cell = l.getCell.bind(l); Object.assign(l, { getCell: (n: number) => { cells++; return cell(n); } }); }
+    return l;
+  } });
+  // The line has 30000 cells. Going through it once would be fine, but not once for each hit.
+  for (const back of [true, true, false]) { cells = 0; expect((await search.find("hit", back))?.ok).toBe(true); expect(cells).toBeLessThan(60000); }
+});
+
+test("more hits on one line than are counted are all reached, and it says that there are more", async () => {
+  const { x, search } = await screen("ab".repeat(1500));
+  const place = () => { const p = x.getSelectionPosition()!.start; return p.y * 20 + p.x; };
+  expect((await search.find("ab", true))?.hits).toEqual({ n: 1000, at: 0, more: true });
+  expect(place()).toBe(2998);
+  await search.find("ab", true);
+  expect(place()).toBe(2996);
+  expect((await search.find("ab", false))?.hits).toMatchObject({ n: 1000, more: true });
+  expect(place()).toBe(2998);
+  expect((await search.find("ab", false))?.hits).toEqual({ n: 1000, at: 1, more: true });
+  expect(place()).toBe(0);
+});
+
+test("searches again when the terminal gets another size meanwhile", async () => {
+  const { x, search } = await screen("one two\nthree");
+  const r = search.find("t\\w+", false);
+  x.resize(30, 5);
+  expect(await r).toEqual({ ok: true, slow: false, hits: { n: 2, at: 1, more: false } });
+});
+
+test("the result from before is gone while a new search runs", async () => {
+  const shown: Found[] = [], show = (r: Found) => { shown.push(r); };
+  let done = (_: Found | null) => {};
+  const search = { find: () => new Promise<Found | null>((d) => { done = d; }) };
+  const nothing = { ok: true, slow: false, hits: null }, found = { ok: true, slow: false, hits: { n: 1, at: 1, more: false } };
+  const run = findAndShow(search, "a", true, show);
+  expect(shown).toEqual([nothing]);
+  done(found);
+  await run;
+  expect(shown).toEqual([nothing, found]);
+  const other = findAndShow(search, "a", true, show);
+  done(null); // another took its place and shows its own
+  await other;
+  expect(shown).toEqual([nothing, found, nothing]);
 });

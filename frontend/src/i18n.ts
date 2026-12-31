@@ -1344,6 +1344,8 @@ const da: Record<string, string> = {
   "Interface is down": "Interfacet er nede",
   "{key} goes to the buttons under the terminal": "{key} går til knapperne under terminalen",
   "The pattern is too slow": "Mønstret er for langsomt",
+  "Lines of more than 4096 characters were left out": "Linjer på mere end 4096 tegn er udeladt",
+  "Paste the part of the line that says something about the interface.": "Indsæt den del af linjen, der siger noget om interfacet.",
   "The log says that an interface went down": "Loggen siger, at et interface gik ned",
   "The log says that an interface was error-disabled": "Loggen siger, at et interface blev lukket på grund af en fejl",
   "Check whether it came up again, and then the peer, cable or optic, and the interface configuration.": "Se, om det kom op igen, og kontrollér derefter den anden ende, kablet eller optikken og interfacets opsætning.",

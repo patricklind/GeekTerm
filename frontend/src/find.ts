@@ -7,29 +7,75 @@ import type { Hits } from "./logic";
 const PART = 500; // lines at a time
 const LIMIT = 1000; // ms for one part
 const WHOLE = 5000; // ms for a search that finds nothing
+const TRIES = 5; // when the terminal gets another size
 const COUNT = 300, MOST = 1000; // ms, and how many are counted
 
-/** Where something is found in a line: the place in the text, and how long it is. */
-export type Match = [number, number];
-/** All in each line, but not more than most of them. */
-export function findIn(lines: string[], pattern: string, most = MOST): Match[][] {
-  const find = new RegExp(pattern, "gi");
-  return lines.map((text) => {
-    const out: Match[] = [];
-    for (const m of text.matchAll(find)) { if (m[0]) out.push([m.index, m[0].length]); if (out.length >= most) break; }
-    return out;
-  });
-}
+/** What the worker is asked: to find one, or to count them. Places are in the text of a line, never in cells. */
+export type Ask = { lines: string[]; pattern: string } & ({ back: boolean; min: number; max: number } | { most: number; mark: { line: number; from: number } | null });
+/** The line, the place in it, and how long it is. */
+export type Match = [number, number, number];
+export type Answer = Match | Hits | null;
 
-/** The visible cells of a line that may take several rows: where the text of each begins, its place and its width. */
-function* cells(rows: IBufferLine[], cols: number) {
-  let at = 0;
-  for (let y = 0; y < rows.length; y++) for (let x = 0; x < cols; x++) {
+function* all(text: string, find: RegExp) { for (const m of text.matchAll(find)) if (m[0]) yield m; }
+/** The first in the lines, or the last in the first line that has one, that begins from min and before max. */
+export function seek(lines: string[], pattern: string, back: boolean, min = 0, max = Infinity): Match | null {
+  const find = new RegExp(pattern, "gi");
+  for (let i = 0; i < lines.length; i++) {
+    let hit: Match | null = null;
+    for (const m of all(lines[i], find)) {
+      if (m.index >= max) break;
+      if (m.index < min) continue;
+      hit = [i, m.index, m[0].length];
+      if (!back) break;
+    }
+    if (hit) return hit;
+  }
+  return null;
+}
+/** How many there are, but not more than most, and the number of the marked one; 0 when it is not among them. */
+export function count(lines: string[], pattern: string, most: number, mark: { line: number; from: number } | null): Hits {
+  const find = new RegExp(pattern, "gi");
+  let n = 0, at = 0;
+  for (let i = 0; i < lines.length; i++) for (const m of all(lines[i], find)) {
+    if (n >= most) return { n, at, more: true };
+    n++;
+    if (mark?.line === i && mark.from === m.index) at = n;
+  }
+  return { n, at, more: false };
+}
+export const answer = (a: Ask): Answer => ("most" in a ? count(a.lines, a.pattern, a.most, a.mark) : seek(a.lines, a.pattern, a.back, a.min, a.max));
+
+/** The row that holds a place, and how much text is in the rows before it. The last row takes what is after it. */
+function rowAt(rows: IBufferLine[], place: number): [number, number] {
+  let y = 0, before = 0;
+  for (; y < rows.length - 1; y++) {
+    const n = rows[y].translateToString(false).length;
+    if (before + n > place) break;
+    before += n;
+  }
+  return [y, before];
+}
+/** The cell that shows a place in the text, and the one after it. Only the row it is in is read cell by cell. */
+function cellAt(rows: IBufferLine[], cols: number, place: number): [number, number] {
+  let [y, at] = rowAt(rows, place), cell: [number, number] = [y * cols, y * cols + 1];
+  for (let x = 0; x < cols && at <= place; x++) {
     const c = rows[y].getCell(x), w = c?.getWidth();
     if (!c || !w) continue; // the second half of a wide character
-    yield { at, place: y * cols + x, w };
+    cell = [y * cols + x, y * cols + x + w];
     at += c.getChars().length || 1;
   }
+  return cell;
+}
+/** The place in the text of the first character that begins at a cell or after it. */
+function placeAt(rows: IBufferLine[], cols: number, cell: number): number {
+  const y = Math.min(Math.floor(cell / cols), rows.length - 1);
+  let at = 0;
+  for (let i = 0; i < y; i++) at += rows[i].translateToString(false).length;
+  for (let x = 0; x < cols && y * cols + x < cell; x++) {
+    const c = rows[y].getCell(x);
+    if (c?.getWidth()) at += c.getChars().length || 1;
+  }
+  return at;
 }
 
 export interface Found { ok: boolean; /** It took too long and was given up. */ slow: boolean; hits: Hits | null }
@@ -56,15 +102,15 @@ export class PatternSearch {
   }
 
   /** null when it took too long, or was stopped. */
-  private ask(lines: string[], pattern: string, limit: number): Promise<Match[][] | null> {
+  private ask<T extends Answer>(a: Ask, limit: number): Promise<{ v: T } | null> {
     const w = this.worker ??= new Worker(new URL("./find.worker.ts", import.meta.url), { type: "module" });
     return new Promise((done) => {
-      const end = (v: Match[][] | null) => { clearTimeout(timer); this.give = null; if (!v) this.quit(); done(v); };
+      const end = (v: { v: T } | null) => { clearTimeout(timer); this.give = null; if (!v) this.quit(); done(v); };
       const timer = setTimeout(end, limit, null);
       this.give = () => end(null);
-      w.onmessage = (e: MessageEvent<Match[][]>) => end(e.data);
+      w.onmessage = (e: MessageEvent<T>) => end({ v: e.data });
       w.onerror = () => end(null);
-      w.postMessage({ lines, pattern });
+      w.postMessage(a);
     });
   }
 
@@ -73,8 +119,25 @@ export class PatternSearch {
     const what = `${back} ${pattern}`;
     if (this.running === what) return null; // a key that is held down
     this.stop();
-    const turn = this.turn, x = this.x, b = x.buffer.active, cols = x.cols;
+    const turn = this.turn, again = this.before === pattern;
     this.running = what;
+    this.before = pattern;
+    try {
+      // Once more when the terminal got another size meanwhile, as the lines are then in other rows.
+      for (let i = 0; i < TRIES; i++) {
+        const r = await this.once(turn, pattern, back, again && !i);
+        if (turn !== this.turn) return null;
+        if (r) return r;
+      }
+      return { ok: false, slow: true, hits: null };
+    } finally {
+      if (turn === this.turn) this.running = "";
+    }
+  }
+
+  /** null when the text has moved in a way that cannot be followed. */
+  private async once(turn: number, pattern: string, back: boolean, again: boolean): Promise<Found | null> {
+    const x = this.x, b = x.buffer.active, cols = x.cols;
     // Shows how far the text has moved while the worker was looking.
     const at = b.baseY + b.cursorY, pin = x.registerMarker(0);
     const moved = () => (pin ? pin.line - at : 0);
@@ -84,13 +147,8 @@ export class PatternSearch {
     const rowsOf = (y: number) => { const all: IBufferLine[] = []; for (let l = row(y); l && (!all.length || l.isWrapped); l = row(++y)) all.push(l); return all; };
     // Without the empty cells after the text, so that $ is the end of it.
     const text = (rows: IBufferLine[]) => rows.map((l, i) => l.translateToString(i === rows.length - 1)).join("");
-    const placed = (rows: IBufferLine[], [from, size]: Match) => {
-      let start = -1, end = -1;
-      for (const c of cells(rows, cols)) { if (c.at <= from) start = c.place; if (c.at >= from + size) break; end = c.place + c.w; }
-      return { start, size: end - start };
-    };
-    /** Reads parts of the text in one direction and gives each line to see, until that says it is enough. */
-    const read = async (from: number, to: number, until: number, see: (y: number, rows: IBufferLine[], found: Match[]) => boolean): Promise<"found" | "end" | "slow" | null> => {
+    /** The text between two lines, a part at a time. */
+    function* parts(from: number, to: number) {
       const step = from <= to ? 1 : -1;
       for (let y = from; step * (to - y) >= 0;) {
         const part: { y: number; text: string }[] = [];
@@ -99,59 +157,61 @@ export class PatternSearch {
           if (rows.length) part.push({ y: start, text: text(rows) });
           y = step > 0 ? start + Math.max(1, rows.length) : start - 1;
         }
-        const left = until - Date.now(), all = left > 0 ? await this.ask(part.map((l) => l.text), pattern, Math.min(LIMIT, left)) : null;
-        if (!valid()) return null;
-        if (!all) return "slow";
-        for (let i = 0; i < part.length; i++) {
-          if (!all[i].length) continue;
-          const rows = rowsOf(part[i].y);
-          if (text(rows) === part[i].text && see(part[i].y, rows, all[i])) return "found";
-        }
+        yield part;
       }
-      return "end";
+    }
+    const until = Date.now() + WHOLE;
+    let hit: { y: number; from: number; start: number; size: number } | null = null, slow = false;
+    /** Looks from one line to another. True when there is nothing more to look for. */
+    const look = async (from: number, to: number, back: boolean, min = 0, max = Infinity): Promise<boolean> => {
+      for (let part of parts(from, to)) while (part.length) {
+        const left = until - Date.now();
+        const a = left > 0 ? await this.ask<Match | null>({ lines: part.map((l) => l.text), pattern, back, min, max }, Math.min(LIMIT, left)) : null;
+        if (!valid()) return true;
+        if (!a) return slow = true;
+        if (!a.v) break;
+        const [i, place, size] = a.v, { y, text: was } = part[i], rows = rowsOf(y);
+        if (text(rows) === was) {
+          const start = cellAt(rows, cols, place)[0];
+          hit = { y, from: place, start, size: cellAt(rows, cols, place + size - 1)[1] - start };
+          return true;
+        }
+        part = part.slice(i + 1); // written over since then
+      }
+      return false;
     };
     try {
-      const old = x.getSelectionPosition(), again = this.before === pattern, last = b.length - 1;
-      this.before = pattern;
+      const old = x.getSelectionPosition(), last = b.length - 1;
       // From the end of the one that is marked, or from its start when more was typed.
       const from = old ? (back || !again ? old.start : old.end) : back ? { x: cols, y: last } : { x: 0, y: 0 };
-      const line = first(Math.min(from.y, last)), limit = (from.y - line) * cols + from.x;
-      let hit: { start: number; size: number; y: number } | null = null;
-      const take = (dir: boolean, ok: (place: number) => boolean) => (y: number, rows: IBufferLine[], found: Match[]) => {
-        for (const m of dir ? found.toReversed() : found) {
-          const p = placed(rows, m);
-          if (ok(p.start)) { hit = { ...p, y }; return true; }
-        }
-        return false;
-      };
-      const until = Date.now() + WHOLE, all = () => true;
-      let how: Awaited<ReturnType<typeof read>> = "end";
-      if (back && old && !again) how = await read(line, line, until, take(false, (p) => p >= limit));
-      if (how === "end") how = await read(line, line, until, take(back, back ? (p) => p < limit : (p) => p >= limit));
-      if (how === "end" && (back ? line > 0 : line < last)) how = back ? await read(line - 1, 0, until, take(true, all)) : await read(line + rowsOf(line).length, last, until, take(false, all));
-      if (how === "end") how = back ? await read(last, line, until, take(true, all)) : await read(0, line, until, take(false, all));
-      if (!how) return null;
-      if (how === "slow") return { ok: false, slow: true, hits: null };
-      const h = hit as { start: number; size: number; y: number } | null;
-      if (!h) { x.clearSelection(); return { ok: false, slow: false, hits: null }; }
-      const start = h.y * cols + h.start;
-      this.select(start % cols, Math.floor(start / cols) + moved(), h.size);
+      const line = first(Math.min(from.y, last)), rows = rowsOf(line), edge = placeAt(rows, cols, (from.y - line) * cols + from.x);
+      // First the line it is in, then the rest that way, and then around.
+      if (!(back && old && !again && await look(line, line, false, edge)) && !(await look(line, line, back, back ? 0 : edge, back ? edge : Infinity))
+        && !((back ? line > 0 : line + rows.length <= last) && await look(back ? line - 1 : line + rows.length, back ? 0 : last, back))) await look(back ? last : 0, line, back);
+      if (!valid()) return null;
+      if (slow) return { ok: false, slow, hits: null };
+      const h = hit as { y: number; from: number; start: number; size: number } | null;
+      if (!h) { x.clearSelection(); return { ok: false, slow, hits: null }; }
+      this.select(h.start % cols, h.y + Math.floor(h.start / cols) + moved(), h.size);
       // How many there are, and which one is marked.
-      const hits: Hits = { n: 0, at: 0, more: false };
-      const counted = await read(0, last, Date.now() + COUNT, (y, rows, found) => {
-        for (const m of found) {
-          if (hits.n >= MOST) { hits.more = true; return true; }
-          hits.n++;
-          if (y * cols + (y > h.y ? 0 : y === h.y ? placed(rows, m).start : 0) <= start) hits.at = hits.n;
-        }
-        return false;
-      });
-      if (!counted) return turn === this.turn ? { ok: true, slow: false, hits: null } : null;
-      return { ok: true, slow: false, hits: counted === "slow" ? { ...hits, more: true } : hits };
-    } finally {
-      pin?.dispose();
-      if (turn === this.turn) this.running = "";
-    }
+      const hits: Hits = { n: 0, at: 0, more: false }, end = Date.now() + COUNT;
+      for (const part of parts(0, last)) {
+        const mark = part.findIndex((l) => l.y === h.y), left = end - Date.now();
+        const a = left > 0 ? await this.ask<Hits>({ lines: part.map((l) => l.text), pattern, most: MOST - hits.n, mark: mark < 0 ? null : { line: mark, from: h.from } }, left) : null;
+        if (!valid()) return null;
+        if (a?.v.at) hits.at = hits.n + a.v.at;
+        hits.n += a?.v.n ?? 0;
+        if (!a || a.v.more) { hits.more = true; break; }
+      }
+      return { ok: true, slow, hits };
+    } finally { pin?.dispose(); }
   }
   dispose() { this.stop(); this.quit(); }
+}
+
+/** Searches and shows the result. The one from before goes away at once, as it does not belong to this pattern. */
+export async function findAndShow(search: Pick<PatternSearch, "find">, pattern: string, back: boolean, show: (r: Found) => void) {
+  show({ ok: true, slow: false, hits: null });
+  const r = await search.find(pattern, back);
+  if (r) show(r);
 }

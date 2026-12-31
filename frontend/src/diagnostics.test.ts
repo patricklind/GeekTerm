@@ -62,6 +62,38 @@ describe("offline terminal diagnostics", () => {
     expect(diagnose("x".repeat(MAX_DIAGNOSTIC_CHARS + 1))[0]).toMatchObject({ severity: "warning", title: "Terminal output is too large to analyze" });
   });
 
+  test("long rows of the same take no longer than their length", () => {
+    // The time grew with the square of the length: 2 to 6 seconds for each of these.
+    const n = 65536, rows = (s: string) => s.repeat(n / s.length);
+    for (const [name, text] of [
+      ["header", `RX: bytes packets errors${rows(" ")}1`],
+      ["counter", rows("1,")],
+      ["ansi", rows("\u001b]")],
+      ["threshold", `rx power: -5 dBm\nrx power low alarm${rows(" ")}x`],
+    ]) {
+      const from = performance.now();
+      diagnose(text);
+      expect(performance.now() - from, name).toBeLessThan(1000);
+    }
+    // Just below the limit for a line, where the patterns themselves have to be quick.
+    const from = performance.now();
+    diagnose("rx power: -5 dBm\n" + [`RX: bytes packets errors${" ".repeat(4000)}1`, "1,".repeat(2000), `rx power low alarm${" ".repeat(4000)}x`].join("\n").concat("\n").repeat(21));
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
+  test("says so when a long line was left out", () => {
+    const left = "Lines of more than 4096 characters were left out", long = "Gi1/0/9 is down, line protocol is down ".padEnd(4097, "x");
+    expect(diagnose(`${long}\nGi1/0/1 is down, line protocol is down`).map((f) => f.title)).toEqual(["Interface is down", left]);
+    expect(diagnose(long).map((f) => f.title)).toEqual([NOTHING, left]);
+    expect(diagnose(long.slice(0, 4096)).map((f) => f.title)).toEqual(["Interface is down"]);
+  });
+
+  test("reads the numbers before the name of a counter", () => {
+    const counted = "Interface has errors or dropped traffic";
+    for (const text of ["1,234 CRC", "0 CRC, 3 input errors", "in,5 CRC", "(7 drops)", "x5,3 overruns"]) expect(diagnose(text)[0].title, text).toBe(counted);
+    for (const text of ["0,000 CRC", "x5 CRC", ", CRC"]) expect(diagnose(text)[0].title, text).toBe(NOTHING);
+  });
+
   const NOTHING = "No supported fault was found in the captured output";
   test("finds a port with a description in the table of ports", () => {
     const table = (state: string, name = "Uplink to core") => `Port      Name               Status       Vlan       Duplex  Speed Type\nGi1/0/5   ${name.padEnd(18)} ${state.padEnd(12)} 10           auto   auto 10/100/1000BaseTX`;

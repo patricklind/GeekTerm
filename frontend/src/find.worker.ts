@@ -1,3 +1,3 @@
-import { findIn } from "./find";
+import { answer, type Ask } from "./find";
 
-onmessage = (e: MessageEvent<{ lines: string[]; pattern: string }>) => postMessage(findIn(e.data.lines, e.data.pattern));
+onmessage = (e: MessageEvent<Ask>) => postMessage(answer(e.data));
