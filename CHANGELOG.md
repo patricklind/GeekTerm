@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Files: Delete, Rename and Permissions in the file panel always act on the folder where they were chosen. The panel says above the list when a folder has more entries than it shows.
+- SFTP: an upload of a file that becomes shorter or changes while it is sent is reported as failed, and no longer replaces the file on the server.
+- SFTP: a download goes on with the other files when one is shorter than the server said, and names those that failed.
+- GeekTerm quits in a few seconds when the network has gone silent and the file panel was used, and a partial download is kept if the connection is lost just as it goes on.
+- Login: the time limit and Cancel also end a login when the SSH agent does not answer, or when a jump host stops answering before the terminal is open.
+- Login: “Remember until GeekTerm quits” also works for the login to a proxy.
+- Login: a server that has a host certificate beside its key can be used; its plain key is checked as usual.
+- Login: a question follows its terminal to another window.
+- A password typed in a credential profile is removed from the keychain again if you cancel the profile.
+- Backup: a backup of an encrypted database never replaces the key of another backup.
+- Synchronisation: a damaged file of this computer is made again from its own data, and the damaged one is kept beside it.
+- Synchronisation: commands, keys and notes that only one computer had are kept when it joins before all files have arrived.
+- Synchronisation: a time in the future no longer wins over a change that has not been sent, and the window tells when the clocks of two computers are not alike.
+- Synchronisation: a login profile that is deleted on another computer is kept, with its password, if something here uses it.
+- Import: a CSV file that is not UTF-8 is read as Windows-1252, and the preview shows the letters to check.
+- A scheduled reading at midnight also runs on the day when summer time removes midnight.
+- NOC Diagnose recognises log lines as the equipment writes them, ports with a description and more error counters from Linux, and no longer mistakes an optical threshold for the measurement.
+- Context menus, tooltips and the command palette show the keys you have chosen yourself.
+- The buttons for a file through the terminal can be reached with Cmd+F6 or Ctrl+F6.
+- Messages are passed to screen readers while a dialog is open, with the reason a connection was lost, and explanations below fields are read as descriptions.
+- A costly pattern in Find no longer makes the window wait.
+
 ## 0.13.1
 
 ### Fixes
