@@ -4,6 +4,8 @@
 <dict>
   <key>CFBundleName</key><string>GeekTerm</string>
   <key>CFBundleDisplayName</key><string>GeekTerm</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>da</string></array>
   <key>CFBundleIdentifier</key><string>io.github.geekterm.desktop</string>
   <key>CFBundleExecutable</key><string>GeekTerm</string>
   <key>CFBundleIconFile</key><string>GeekTerm</string>

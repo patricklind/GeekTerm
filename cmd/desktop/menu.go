@@ -72,8 +72,27 @@ func (d *desktop) firstMenu() *application.Menu {
 	if runtime.GOOS == "darwin" {
 		m.AddRole(application.AppMenu)
 		d.editRoles(m.AddSubmenu(d.tr("Rediger", "Edit")))
+		d.systemLabels(m)
 	}
 	return m
+}
+
+// systemLabels puts the system's own items on a Mac in the chosen language. They
+// come in English, with the name of the program where it belongs.
+func (d *desktop) systemLabels(m *application.Menu) {
+	if d.tr("da", "en") != "da" {
+		return
+	}
+	for role, label := range map[application.Role]string{
+		application.About: "Om GeekTerm", application.ServicesMenu: "Tjenester", application.Hide: "Skjul GeekTerm",
+		application.HideOthers: "Skjul andre", application.UnHide: "Vis alle", application.Quit: "Slut GeekTerm",
+		application.WindowMenu: "Vindue", application.Minimise: "Minimer", application.Zoom: "Zoom",
+		application.Front: "Anbring alle forrest",
+	} {
+		if it := m.FindByRole(role); it != nil {
+			it.SetLabel(label)
+		}
+	}
 }
 
 // editRoles adds the system's own items, so they also work in text fields.
@@ -150,7 +169,7 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Importér fra PuTTY…", "Import from PuTTY…", "", send("import-putty"))
 	item(f, "Hent udstyr fra servere og labs…", "Get Equipment from Servers and Labs…", "", send("inventory"))
 	item(f, "Eksportér alle sessioner…", "Export All Sessions…", "", send("export"))
-	item(f, "Sikkerhedskopier database…", "Back Up Database…", "", send("backup"))
+	item(f, "Sikkerhedskopiér database…", "Back Up Database…", "", send("backup"))
 	item(f, "Gendan sikkerhedskopi…", "Put Back a Backup…", "", send("restore"))
 	item(f, "Data på denne computer…", "Data on This Computer…", "", send("data"))
 	item(f, "Synkronisér med andre computere…", "Synchronise with Other Computers…", "", send("sync"))
@@ -240,5 +259,8 @@ func (d *desktop) menu() *application.Menu {
 	h := m.AddSubmenu(d.tr("Hjælp", "Help"))
 	item(h, "De første trin…", "First Steps…", "", send("welcome"))
 	item(h, "Rapportér en fejl…", "Report a Bug…", "", send("report"))
+	if mac {
+		d.systemLabels(m)
+	}
 	return m
 }
