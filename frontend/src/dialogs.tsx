@@ -722,7 +722,7 @@ export function QuestionDialog({ q, name, reply }: { q: Question; /** What the t
   // The question may come from a jump host, so the address is not left out.
   const whose = name && !q.host.includes(name) && <p className="note">{t("For the terminal {name}", { name: showHidden(name) })}</p>;
   if (q.kind === "auth") return (
-    <Modal title={t("Log in to {host}", { host: q.host })} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
+    <Modal title={q.host ? t("Log in to {host}", { host: q.host }) : t("Log in")} submit={t("Log in")} onClose={no} onSubmit={() => reply(true, v, keep)}>
       {whose}
       {q.text && q.text !== q.fields?.[0]?.label && <p className="note pre">{q.text.split("\n").map(terr).join("\n")}</p>}
       {q.said && q.said !== q.fields?.[0]?.label && <p className="note pre">{t("The server says:")}{"\n"}{q.said}</p>}

@@ -33,6 +33,9 @@ test("a question at the login is in the language of the user, and the user name 
   const pass = ask({ text: "The password was rejected.\nWelcome", fields: [{ label: "Password", echo: false }] });
   expect(pass).toContain("Adgangskoden blev afvist.\nWelcome");
   expect(pass).not.toMatch(/<input[^>]* required=""/);
+  // A script in a local terminal asks without a host.
+  expect(ask({})).toContain("Log ind på h:22");
+  expect(ask({ host: "" })).not.toContain("Log ind på");
   expect(ask({ kind: "hostkey", certificate: { subject: "", issuer: "", until: "", sha256: "", why: "it has expired" } })).toContain("det er udløbet");
   setLanguage("en");
 });
