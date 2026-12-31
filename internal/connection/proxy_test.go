@@ -399,7 +399,7 @@ func TestProxyLoginIsRemembered(t *testing.T) {
 				t.Error(kind, "another proxy got the login", n)
 			}
 			// The password has been changed: one question, with the reason.
-			d.Memory.Put("password\x00bob\x00"+tg.Proxy, "old")
+			d.Memory.Put("password\x00bob\x00"+tg.Proxy, "old", d.Memory.Generation())
 			if n := login(tg, true); n != 1 {
 				t.Error(kind, n)
 			}
@@ -414,6 +414,62 @@ func TestProxyLoginIsRemembered(t *testing.T) {
 			if said := strings.Join(u.notices, "\n"); strings.Contains(said, "s3cret") || strings.Contains(said, "SSH keys") {
 				t.Error(kind, said)
 			}
+		}
+	}
+}
+
+// "Lock and Forget Passwords" is chosen after the password was typed, and before
+// the login has worked.
+func TestNothingIsRememberedAfterTheLock(t *testing.T) {
+	for _, kind := range []string{"proxy", "server", "interactive"} {
+		var tg Target
+		d, u := dialer(t, nil)
+		switch kind {
+		case "proxy":
+			d, u, tg, _ = proxied(t, "socks5", "bob")
+		case "server":
+			tg = target(testssh.Start(t, testssh.Options{Password: "s3cret"}), nil)
+		case "interactive":
+			tg = target(testssh.Start(t, testssh.Options{Interactive: map[string]string{"Password: ": "s3cret", "Verification code: ": "1"}}), nil)
+		}
+		d.Memory = &credentials.Memory{}
+		lock := true
+		u.reply = func(q Question) Answer {
+			switch {
+			case strings.HasPrefix(q.Kind, "hostkey"):
+				return Answer{OK: true}
+			case q.Fields[0].Label == "Verification code:":
+				return Answer{OK: true, Values: []string{"1"}}
+			case q.Fields[0].Echo:
+				return Answer{OK: true, Values: []string{"bob"}}
+			}
+			if lock {
+				defer d.Memory.Clear()
+			}
+			return Answer{OK: true, Values: []string{"s3cret"}, Remember: true}
+		}
+		questions := func() (n int) {
+			t.Helper()
+			u.asked = nil
+			c, err := d.SSH(ctxT(t), []Target{tg}, "xterm", 80, 24)
+			if err != nil {
+				t.Fatal(kind, err)
+			}
+			c.Close()
+			for _, q := range u.asked {
+				if q.Kind == "auth" && !strings.HasPrefix(q.Fields[0].Label, "Verif") {
+					n++
+				}
+			}
+			return n
+		}
+		first := questions()
+		lock = false
+		if n := questions(); n != first {
+			t.Error(kind, "remembered after the lock", n)
+		}
+		if n := questions(); n != 0 {
+			t.Error(kind, "not remembered without a lock", n)
 		}
 	}
 }

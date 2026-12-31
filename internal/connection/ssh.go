@@ -570,6 +570,7 @@ type auth struct {
 	user      string
 	place     string // of a proxy, which has a memory of its own
 	typed     string // to be remembered if it works
+	asked     int    // when that was; see Memory.Generation
 	tried     string // remembered, and sent
 	pwUsed    bool
 	otpUsed   bool
@@ -671,7 +672,7 @@ func (a *auth) refused() {
 // keep remembers what was typed, now that the login has worked.
 func (a *auth) keep() {
 	if a.typed != "" {
-		a.d.Memory.Put(a.memoryKey(), a.typed)
+		a.d.Memory.Put(a.memoryKey(), a.typed, a.asked)
 		a.typed = ""
 	}
 }
@@ -702,8 +703,9 @@ func (a *auth) prompt(q Question) (Answer, error) {
 	q.Kind, q.Host = "auth", a.t.addr()
 	q.Remember = q.Remember && a.d.Memory != nil
 	defer a.w.pause()()
+	asked := a.d.Memory.Generation()
 	r, err := a.d.UI.Ask(a.ctx, q)
-	r.Remember = r.Remember && q.Remember
+	r.Remember, r.asked = r.Remember && q.Remember, asked
 	return r, err
 }
 
@@ -931,7 +933,7 @@ func (a *auth) keyFile(p credentials.Profile) (ssh.Signer, error) {
 		return nil, a.fail(fmt.Errorf("private key %s: %w", p.KeyPath, err))
 	}
 	if r.Remember {
-		a.d.Memory.Put(what, r.Values[0])
+		a.d.Memory.Put(what, r.Values[0], r.asked)
 	}
 	return s, nil
 }
@@ -982,7 +984,7 @@ func (a *auth) typedPassword(text string) (string, error) {
 		return "", err
 	}
 	if r.Remember {
-		a.typed = r.Values[0]
+		a.typed, a.asked = r.Values[0], r.asked
 	}
 	return r.Values[0], nil
 }
@@ -1052,7 +1054,7 @@ func (a *auth) interactive(name, instruction string, questions []string, echos [
 			out[i] = r.Values[j]
 		}
 		if r.Remember {
-			a.typed = r.Values[pw]
+			a.typed, a.asked = r.Values[pw], r.asked
 		}
 	}
 	return out, nil

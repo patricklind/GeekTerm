@@ -69,7 +69,7 @@ func TestKeyService(t *testing.T) {
 	if err := s.AddToAgent(context.Background(), made.ID, "phrase", -1); err == nil {
 		t.Error("negative time accepted")
 	}
-	c.Memory.Put("x", "y")
+	c.Memory.Put("x", "y", c.Memory.Generation())
 	c.Lock()
 	if _, ok := c.Memory.Get("x"); ok {
 		t.Error("the lock forgot nothing")

@@ -121,11 +121,13 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 	askUser := u.Scheme != "socks4" && (t.ProxyProfile == nil || t.ProxyProfile.Username+t.ProxyProfile.UsernameRef+t.ProxyProfile.PasswordRef == "")
 	who := "user\x00" + a.place
 	loggedIn := false
+	asked := 0 // see Memory.Generation
 	login := func() (string, string, error) {
 		loggedIn = true
 		if l := t.proxyLogin; l != nil && l.known {
 			return l.user, l.pass, nil
 		}
+		asked = d.Memory.Generation()
 		var err error
 		if name, ok := d.Memory.Get(who); ok && askUser && a.user == "" {
 			a.user = name
@@ -153,7 +155,7 @@ func (d *Dialer) proxy(ctx context.Context, t *Target) (net.Conn, error) {
 		nc, err := d.throughProxy(ctx, u, t, login, user, pass, auth)
 		if err == nil {
 			if a.typed != "" && askUser {
-				d.Memory.Put(who, a.user)
+				d.Memory.Put(who, a.user, asked)
 			}
 			a.keep()
 			return nc, nil

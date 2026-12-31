@@ -189,7 +189,7 @@ func (k *lockedKey) unlock() error {
 		}
 		if err = try(r.Values[0]); err == nil {
 			if r.Remember {
-				a.d.Memory.Put(what, r.Values[0])
+				a.d.Memory.Put(what, r.Values[0], r.asked)
 			}
 			return nil
 		}
