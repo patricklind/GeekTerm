@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/geekterm/geekterm/internal/cloud"
+	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/zalando/go-keyring"
 )
@@ -158,3 +159,63 @@ func joinsEarly(t *testing.T, again bool) {
 }
 func TestSyncJoinsEarlyKeepsItsOwn(t *testing.T)     { joinsEarly(t, false) }
 func TestSyncComesBackEarlyKeepsItsOwn(t *testing.T) { joinsEarly(t, true) }
+
+// a deletes a profile while b, which a does not know yet, has begun to use it.
+func TestSyncKeepsAProfileThatIsUsed(t *testing.T) {
+	keyring.MockInit()
+	ctx, dir := context.Background(), t.TempDir()
+	a, b := newMachine(t), newMachine(t)
+	used, free := &credentials.Profile{Name: "used", Username: "u"}, &credentials.Profile{Name: "free", Username: "f"}
+	must(0, a.Profiles.Save(ctx, used))
+	must(0, a.Profiles.Save(ctx, free))
+	a.start(dir, false)
+	b.start(dir, true)
+	own := map[string]string{}
+	for _, id := range []string{used.ID, free.ID} {
+		p := must(b.Profiles.Get(ctx, id))
+		p.PasswordRef = must(credentials.Keychain{}.Store("secret of b"))
+		own[id] = p.PasswordRef
+		must(0, b.Profiles.Save(ctx, p))
+	}
+	b.sync()
+	a.sync()
+	x := b.add(sessions.Session{Name: "s", Host: "h", Settings: sessions.Settings{CredentialID: &used.ID}})
+	must(0, a.Profiles.Delete(ctx, used.ID))
+	must(0, a.Profiles.Delete(ctx, free.ID))
+	a.sync()
+	b.sync()
+	if s := b.syn.State().Skipped; len(s) != 1 || !strings.HasPrefix(s[0], "used: ") {
+		t.Error("it was not told", s)
+	}
+	for range 2 {
+		a.sync()
+		b.sync()
+	}
+	p, err := b.Profiles.Get(ctx, used.ID)
+	if err != nil || p.PasswordRef != own[used.ID] {
+		t.Fatal("the profile is gone", p, err)
+	}
+	if _, err := (credentials.Keychain{}).Resolve(ctx, own[used.ID]); err != nil {
+		t.Error("the password is gone", err)
+	}
+	if _, err := a.Profiles.Get(ctx, used.ID); err != nil || a.get(x.ID) == nil {
+		t.Error("a does not have what the session needs", err)
+	}
+	// One that nothing uses is deleted as before.
+	if _, err := b.Profiles.Get(ctx, free.ID); err == nil {
+		t.Error("not deleted")
+	}
+	if _, err := (credentials.Keychain{}).Resolve(ctx, own[free.ID]); err == nil {
+		t.Error("its password is left")
+	}
+	// When the session is gone too, both can go.
+	must(0, a.ss.Delete(ctx, []string{x.ID}))
+	must(0, a.Profiles.Delete(ctx, used.ID))
+	for range 2 {
+		a.sync()
+		b.sync()
+	}
+	if _, err := b.Profiles.Get(ctx, used.ID); err == nil {
+		t.Error("it came back")
+	}
+}
