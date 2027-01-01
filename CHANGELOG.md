@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 ### New features
 - **Ping graph**, **MTR** and **iperf3** have buttons beside Local terminal. They open in a tab of their own, which can fill the whole window while it goes on measuring.
@@ -24,6 +24,10 @@
 
 ### Fixes
 - Ping and traceroute on a server with Dropbear, as on many small devices, no longer end before they have begun.
+
+### Known limitations
+- The new look and the network tools have not been tried by hand on Windows or Linux, only by the automatic tests.
+- MTR shows MPLS labels on Mac and Linux, but not on Windows.
 
 ## 0.15.0
 
