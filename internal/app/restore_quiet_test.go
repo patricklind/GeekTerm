@@ -103,7 +103,10 @@ func TestOldEncryptionIsNotAllowedByABackup(t *testing.T) {
 	}
 	_, now := boot(t, home)
 	defer (*now).Close()
-	_, list, err := sessions.AllIn(ctx, must((*now).DB.BeginTx(ctx, nil)))
+	tx := must((*now).DB.BeginTx(ctx, nil))
+	_, list, err := sessions.AllIn(ctx, tx)
+	// Windows cannot remove the file while the transaction holds it.
+	tx.Rollback()
 	if err != nil || len(list) != 5 {
 		t.Fatal(list, err)
 	}
