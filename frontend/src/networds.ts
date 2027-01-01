@@ -71,7 +71,7 @@ export const searchWords = (): Record<string, string> => ({
   hostkeys: t("fingerprint known hosts trust"),
   credentials: t("password login user name"),
   keys: t("private key public key"),
-  settings: t("preferences options"),
+  settings: `${t("preferences options")} ${t("Theme")} ${t("dark mode light mode night")} ${t("Language")}`,
   update: t("upgrade new version"),
   data: t("encrypt encryption move folder"),
   "lock-setup": t("lock password screen"),

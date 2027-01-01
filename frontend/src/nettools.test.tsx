@@ -92,10 +92,10 @@ test("MTR asks from this computer, and shows the steps and what they mean", asyn
   expect(copied.split("\n")).toHaveLength(3);
   expect(copied).toContain("gw.lan");
   // It goes on when the page fills the window, and is seen from the other tools.
-  wide(8, { full: true });
+  const whole = wide(8, { full: true });
   expect(api.stopNet).not.toHaveBeenCalled();
   expect(says("All packets reach sw1.")).toBe(true);
-  draw().find((e) => e.type === "pages")!.props.set(7);
+  whole.find((e) => e.type === "pages")!.props.set(7);
   expect(says("MTR is still running")).toBe(true);
 });
 
@@ -104,8 +104,9 @@ test("what is measured over time has a page of its own, and is not in the panel"
   expect(tabs(draw())).toEqual([0, 1, 2, 3, 4, 5, 6]);
   hooks.kept = [];
   const tell = vi.fn();
-  wide(9, { tell });
-  expect(tabs(wide(9, { tell }))).toEqual([7, 8, 9]);
+  // The toolbar chooses between them, and the page does when it covers the toolbar.
+  expect(wide(9, { tell }).some((e) => e.type === "pages")).toBe(false);
+  expect(tabs(wide(9, { tell, full: true }))).toEqual([7, 8, 9]);
   expect(tell).toHaveBeenCalledTimes(1);
 });
 

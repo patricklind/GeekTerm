@@ -1,7 +1,7 @@
 // Small tools beside the terminal: ping, traceroute, the same over time, speed, ports, DNS, subnets and owners.
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState } from "react";
-import { api, message, type DnsRecord, type Mac, type NetEvent, type NetPort, type NetSpeed, type Owner, type PlannedSubnet, type Subnet } from "./api";
+import { api, message, type DnsRecord, type Item, type Mac, type NetEvent, type NetPort, type NetSpeed, type Owner, type PlannedSubnet, type Subnet } from "./api";
 import { DiagnosePanel, type Shown } from "./diagnose";
 import { has } from "./features";
 import { locale, t, terr } from "./i18n";
@@ -9,14 +9,12 @@ import { divisions, hostOf, pingTime, systemOf } from "./logic";
 import { lacksSize, pingWords, portWords, routeWords, typedHost, typedName, typedOwner, withPort, type Ran } from "./networds";
 import { HopFacts, HopPlot, SpeedResult, Way } from "./plot";
 import { CopyButton, Icon, Pages } from "./ui";
-import { add, bits, learn, nothing, plotText, plotWords, shown, speedWords, wayText, wayWords } from "./watch";
+import { add, bits, learn, millis, nothing, plotText, plotWords, shown, speedWords, wayText, wayWords } from "./watch";
 
 const LINES = 1000, CLOSED = 20; // that are shown; and closed ports, before they are only counted
 const PING = 0, TRACE = 1, PORTS = 2, DNS = 3, NET = 4, WHO = 5, DIAG = 6, PLOT = 7, MTR = 8, SPEED = 9;
 /** Those with a button of their own beside the one for a local terminal: what is measured over time. */
-export const MEASURES = [{ at: PLOT, icon: "graph", name: () => t("Ping graph") }, { at: MTR, icon: "hops", name: () => "MTR" }, { at: SPEED, icon: "gauge", name: () => "iperf3" }];
-/** A field that is wrong must be seen, or nothing tells why it does not start. */
-const unfold = (e: React.InvalidEvent<HTMLInputElement>) => { e.currentTarget.closest("details")!.open = true; };
+export const MEASURES = [{ at: PLOT, icon: "graph", name: () => t("Ping graph"), about: () => t("How steady is the connection?") }, { at: MTR, icon: "hops", name: () => "MTR", about: () => t("Where on the way is it slow?") }, { at: SPEED, icon: "gauge", name: () => "iperf3", about: () => t("How fast is the connection?") }];
 const TOOLS = { [PING]: "ping", [TRACE]: "trace", [PORTS]: "ports", [PLOT]: "plot", [MTR]: "mtr", [SPEED]: "speed" } as const;
 const IPERF = "5201";
 const TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SRV", "PTR"];
@@ -43,7 +41,7 @@ const macFacts = (m: Mac, inside: boolean): [string, string][] => [
 ];
 
 /** term: a connected terminal. ssh: the same, if tools can go through it. */
-export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, wide }: { detail: string; term: string; ssh: string; title: string; deviceKind: string; read: () => Shown | null; onClose: () => void; wide?: Wide }) {
+export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, wide, known = [] }: { /** Saved devices to offer before an address is written. */ known?: Item[]; detail: string; term: string; ssh: string; title: string; deviceKind: string; read: () => Shown | null; onClose: () => void; wide?: Wide }) {
   const mine = wide ? wroteWide : wrote;
   const [state, setV] = useState(() => ({ ...mine, host: mine.host || hostOf(detail) }));
   // Diagnose can be turned off while it is shown.
@@ -55,6 +53,7 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
   const [live, setLive] = useState(""), [err, setErr] = useState(""), [owner, setOwner] = useState<Owner | null>(null), [makers, setMakers] = useState(""), [fetching, setFetching] = useState(false), [of, setOf] = useState(0), [from, setFrom] = useState(""); // of: whose results are shown
   const [answer, setAnswer] = useState<{ ms: string; at: number } | null>(null), [, tick] = useState(0);
   const [ran, setRan] = useState<Ran>({ host: "", count: 0, early: false }), began = useRef(0);
+  const [unfolded, setUnfolded] = useState(false), unfold = () => setUnfolded(true); // a field that is wrong must be seen, or nothing tells why it does not start
   const way = useRef(nothing()), [picked, pick] = useState(0), [speeds, setSpeeds] = useState<NetSpeed[]>([]), ended = useRef(0); // picked: the step whose graph is shown, 0 for the host
   const id = useRef(""), gone = useRef(false), pre = useRef<HTMLPreElement>(null), low = useRef(true), planRun = useRef(0);
   const over = () => { id.current = ""; ended.current = Date.now(); setLive(""); };
@@ -103,7 +102,7 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
     if (!wide) return;
     if (wide.ask.at !== undefined) { setErr(""); set({ at: wide.ask.at }); }
     // The keyboard follows, but not away from something in the page.
-    setTimeout(() => { const box = document.getElementById("measure"); if (box && !box.contains(document.activeElement)) box.querySelector<HTMLElement>("[data-area]")?.focus(); });
+    setTimeout(() => { const box = document.getElementById("measure"); if (box && !box.contains(document.activeElement)) { const to = box.querySelector<HTMLElement>("[data-area]"); to?.focus(); if (to instanceof HTMLInputElement) to.select(); } });
   }, [wide?.ask.n]);
   const names = (): Record<number, string> => ({ [PING]: "Ping", [TRACE]: t("Route"), [PORTS]: t("Ports"), [DNS]: "DNS", [WHO]: t("Owner"), [PLOT]: t("Ping graph"), [MTR]: "MTR", [SPEED]: "iperf3" });
   const shownAs = live && ran.host ? `${names()[of]}: ${ran.host}` : names()[v.at];
@@ -177,9 +176,14 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
     : far ? t("Measures through the SSH connection to an iperf3 server that the SSH server can reach. The test fills the line while it runs.")
     : t("Measures how fast data goes to and from an iperf3 server. Start one on the other device with iperf3 -s. Nothing has to be installed on this computer. The test fills the line while it runs.") + (ssh ? " " + t("With the SSH connection chosen above, GeekTerm can start it for you.") : "");
   const terminal = hostOf(detail), choices = net ? divisions(lengthOf(net), widthOf(net)) : [];
+  const familyBox = <label><span>{t("Address family")}</span><select value={v.family} disabled={!!live} onChange={(e) => set({ family: e.target.value })}><option value="">{t("Automatic")}</option><option value="4">IPv4</option><option value="6">IPv6</option></select></label>;
+  const buttons = <>
+    {other && <p className="note" role="status">{t("{tool} is still running. Stop it to use this one.", { tool: other })}</p>}
+    {v.at !== DIAG && <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{other ? t("Stop {tool}", { tool: other }) : t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !begin && !(v.at === WHO ? v.who : v.host).trim() || (far && !ssh)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>}
+  </>;
   return (
     <aside className={`files network${wide ? " wide" : ""}`} aria-label={wide ? t("Ping graph, MTR and iperf3") : t("Network tools")}>
-      {wide ? <header><Pages tabs={MEASURES.map((x) => [x.at, x.name()])} at={v.at} set={(at) => { setErr(""); set({ at }); }} /><button aria-pressed={wide.full} title={wide.full ? t("Back to the tab (Esc)") : t("Fill the whole window")} onClick={() => wide.fill(!wide.full)}><Icon name={wide.full ? "less" : "more"} />{t("Full size")}</button></header> : <><header><strong>{t("Network tools")}</strong><button data-area={v.at === DIAG && !title ? "" : undefined} aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
+      {wide ? wide.full && <header><Pages tabs={MEASURES.map((x) => [x.at, x.name()])} at={v.at} set={(at) => { setErr(""); set({ at }); }} /></header> : <><header><strong>{t("Network tools")}</strong><button data-area={v.at === DIAG && !title ? "" : undefined} aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></header>
       <Pages tabs={[[PING, "Ping"], [TRACE, t("Route")], [PORTS, t("Ports")], [DNS, "DNS"], [NET, t("Subnet")], [WHO, t("Owner")], ...(has("diagnose") ? [[DIAG, t("Diagnose")] as [number, string]] : [])]} at={v.at} set={(at) => { setErr(""); set({ at }); }} /></>}
       <form className={v.at === DIAG ? "diagnose-form" : undefined} onKeyDown={(e) => { if (busy && e.key === "Enter" && (e.target as Element).tagName === "INPUT") e.preventDefault(); /* only the button stops it */ }} onSubmit={(e) => { e.preventDefault(); if (v.at !== DIAG) void go(); }}>
         {v.at === DIAG ? <DiagnosePanel term={term} title={title} deviceKind={deviceKind} read={read} /> : v.at === NET ? <>
@@ -196,19 +200,21 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
         </> : v.at === WHO ? <label><span>{t("Address")}</span><input data-area="" className="mono" value={v.who} placeholder={t("IP, name, AS or MAC")} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ who: e.target.value })} /></label> : <>
           {v.at === SPEED && throughBox}
           {begin || v.at === SPEED && far ? <label><span>{t("iperf3 server")}</span><select data-area={begin ? "" : undefined} value={v.begin ? "1" : ""} disabled={!!live} onChange={(e) => set({ begin: !!e.target.value })}><option value="1">{t("Start one for the test")}</option><option value="">{t("Use one that runs already")}</option></select></label> : null}
-          {!begin && <><label><span>{v.at === DNS ? t("Name or address") : t("Address")}</span><input data-area="" className="mono" value={v.host} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
+          {!begin && <><label><span className={wide && "hear"}>{v.at === DNS ? t("Name or address") : t("Address")}</span><input data-area="" className="mono" placeholder={wide && t("Name or IP address, such as 10.0.0.5")} value={v.host} spellCheck={false} autoCapitalize="off" readOnly={!!live} onChange={(e) => set({ host: e.target.value })} /></label>
           {terminal && terminal !== v.host && !live && <button type="button" className="link" onClick={(e) => { set({ host: terminal }); e.currentTarget.form?.querySelector<HTMLElement>("[data-area]")?.focus(); }}>{t("Use {host} from the terminal", { host: terminal })}</button>}</>}
           {v.at === DNS ? <>
             <label><span>{t("Type")}</span><select value={v.kind} onChange={(e) => set({ kind: e.target.value })}><option value="">{t("The usual ones")}</option>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span>{t("DNS server")}</span><input className="mono" value={v.server} placeholder={far ? "10.1.2.3" : t("That of this computer")} required={far} spellCheck={false} onChange={(e) => set({ server: e.target.value })} /></label>
-          </> : !far && <label><span>{t("Address family")}</span><select value={v.family} disabled={!!live} onChange={(e) => set({ family: e.target.value })}><option value="">{t("Automatic")}</option><option value="4">IPv4</option><option value="6">IPv6</option></select></label>}
+          </> : !wide && !far && familyBox}
           {v.at === PORTS && <label><span>{t("Ports")}</span><input className="mono" value={v.ports} readOnly={!!live} onChange={(e) => set({ ports: e.target.value })} /></label>}
           {can && v.at !== SPEED && throughBox}
           {far && !ssh && !live && <p className="note" role="status">{t("This terminal has no SSH connection. Choose another, or untick it to use this computer.")}</p>}
-          {watching && <label><span>{t("Interval")}</span><select value={v.every} disabled={!!live} onChange={(e) => set({ every: e.target.value })}><option value="1">{t("Every second")}</option>{[5, 30, 60].map((n) => <option key={n} value={n}>{t("Every {n} seconds", { n })}</option>)}</select></label>}
-          {v.at === MTR && <label className="check"><input type="checkbox" checked={v.names} disabled={!!live} onChange={(e) => set({ names: e.target.checked })} />{t("Show the names of the steps (asks DNS)")}</label>}
-          {v.at === MTR && <label className="check"><input type="checkbox" checked={v.as} disabled={!!live} onChange={(e) => set({ as: e.target.checked })} />{t("Show whose network each step is in, ASN (asks Team Cymru through DNS)")}</label>}
-          {watching && <details className="fold"><summary>{t("More options")}</summary><div>
+          {wide && <div className="tools">{buttons}<button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}><Icon name="gear" />{t("More options")}</button><button type="button" aria-pressed={wide.full} title={wide.full ? t("Back to the tab (Esc)") : t("Fill the whole window")} onClick={() => wide.fill(!wide.full)}><Icon name={wide.full ? "less" : "more"} />{t("Full size")}</button></div>}
+          {watching && <div className="fold" hidden={!unfolded}>
+            {familyBox}
+            <label><span>{t("Interval")}</span><select value={v.every} disabled={!!live} onChange={(e) => set({ every: e.target.value })}><option value="1">{t("Every second")}</option>{[5, 30, 60].map((n) => <option key={n} value={n}>{t("Every {n} seconds", { n })}</option>)}</select></label>
+            {v.at === MTR && <label className="check"><input type="checkbox" checked={v.names} disabled={!!live} onChange={(e) => set({ names: e.target.checked })} />{t("Show the names of the steps (asks DNS)")}</label>}
+            {v.at === MTR && <label className="check"><input type="checkbox" checked={v.as} disabled={!!live} onChange={(e) => set({ as: e.target.checked })} />{t("Show whose network each step is in, ASN (asks Team Cymru through DNS)")}</label>}
             <label><span>{t("Bytes in each")}</span><input type="number" min={0} max={1472} onInvalid={unfold} value={v.size} placeholder={t("Automatic")} readOnly={!!live} onChange={(e) => set({ size: e.target.value })} /></label>
             <label><span>{t("How many")}</span><select value={v.times} disabled={!!live} onChange={(e) => set({ times: e.target.value })}><option value="0">{t("Until I stop it")}</option>{[10, 100, 1000].map((n) => <option key={n}>{n}</option>)}</select></label>
             {v.at === MTR && <>
@@ -216,40 +222,40 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
               <label className="check"><input type="checkbox" checked={v.more} onChange={(e) => set({ more: e.target.checked })} />{t("Show more numbers")}</label>
               <p className="note">{systemOf(navigator.platform) === "windows" ? t("Windows does not let programs see MPLS labels, so they cannot be shown on this computer.") : t("MPLS labels are shown by themselves at the steps where the routers tell of them.")} {t("For ASN only the first part of public addresses is sent, and never private addresses.")}</p>
             </>}
-          </div></details>}
-          {v.at === SPEED && <>
-            {!begin && <label><span>Port</span><input type="number" min={1} max={65535} required value={v.port} readOnly={!!live} onChange={(e) => set({ port: e.target.value })} /></label>}
+          </div>}
+          {v.at === SPEED && <div className="fold" hidden={!unfolded}>
+            {!far && familyBox}
             <label><span>{t("Direction")}</span><select value={v.way} disabled={!!live} onChange={(e) => set({ way: e.target.value as typeof v.way })}><option value="both">{t("Both, one after the other")}</option><option value="up">{t("From here (upload)")}</option><option value="down">{t("To here (download)")}</option></select></label>
+            {!begin && <label><span>Port</span><input type="number" min={1} max={65535} required onInvalid={unfold} value={v.port} readOnly={!!live} onChange={(e) => set({ port: e.target.value })} /></label>}
             <label><span>{t("Time for each")}</span><select value={v.seconds} disabled={!!live} onChange={(e) => set({ seconds: e.target.value })}>{[5, 10, 30, 60].map((n) => <option key={n} value={n}>{t("{n} seconds", { n })}</option>)}</select></label>
             <label><span>{t("Connections at once")}</span><select value={v.streams} disabled={!!live} onChange={(e) => set({ streams: e.target.value })}>{[1, 2, 4, 8, 16].map((n) => <option key={n}>{n}</option>)}</select></label>
             {far ? <p className="note">{t("SSH only carries TCP, so UDP cannot be tested through it.")}</p> : <label><span>{t("Kind")}</span><select value={v.udp ? "udp" : ""} disabled={!!live} onChange={(e) => set({ udp: !!e.target.value })}><option value="">{t("Highest speed (TCP)")}</option><option value="udp">{t("Loss at a chosen speed (UDP)")}</option></select></label>}
-            {v.udp && !far && <label><span>{t("Speed in Mbit/s")}</span><input type="number" min={1} max={10000} required value={v.mbits} readOnly={!!live} onChange={(e) => set({ mbits: e.target.value })} /></label>}
-          </>}
+            {v.udp && !far && <label><span>{t("Speed in Mbit/s")}</span><input type="number" min={1} max={10000} required onInvalid={unfold} value={v.mbits} readOnly={!!live} onChange={(e) => set({ mbits: e.target.value })} /></label>}
+          </div>}
           {v.at === PING && <>
             <label><span>{t("How many")}</span><select value={v.count} disabled={!!live} onChange={(e) => set({ count: e.target.value })}><option value="0">{t("Until I stop it")}</option>{[5, 20, 100].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span>{t("Bytes in each")}</span><input type="number" min={0} max={65000} value={v.size} placeholder={t("Automatic")} readOnly={!!live} onChange={(e) => set({ size: e.target.value })} /></label>
             {!far && <label className="check"><input type="checkbox" checked={v.whole} disabled={!!live} onChange={(e) => set({ whole: e.target.checked })} />{t("Do not divide the packets (finds the MTU)")}</label>}
           </>}
         </>}
-        {other && <p className="note" role="status">{t("{tool} is still running. Stop it to use this one.", { tool: other })}</p>}
-        {v.at !== DIAG && <div className="acts">{v.at === NET ? <button type="submit" className="primary">{t("Calculate")}</button> : (live && of !== DNS && of !== WHO ? <button type="submit">{other ? t("Stop {tool}", { tool: other }) : t("Stop")}</button> : <button type="submit" className="primary" disabled={!!live || !begin && !(v.at === WHO ? v.who : v.host).trim() || (far && !ssh)}>{v.at === DNS || v.at === WHO ? t("Look up") : t("Start")}</button>)}<CopyButton text={text} disabled={!text} onError={(e) => setErr(message(e))} /></div>}
+        {!wide && buttons}
       </form>
       {err && (v.at === NET && !asked ? <p className="note" role="status">{err}</p> : <p className="error" role="alert">{err}</p>)}
       {planError && v.at === NET && <p className="error" role="alert">{terr(planError)}</p>}
       <p className="hear" role="status">{!here ? "" : live && v.at !== SPEED ? (v.at === PING && answer ? (silent ? t("No answer") : answer.ms ? t("Answers") : "") : watching ? reached : "") : means.length ? means.join(" ") : speeds.some((x) => x.done) ? speeds.filter((x) => x.done).map((x) => [`${x.back ? t("To here (download)") : t("From here (upload)")}: ${bits(x.bits)}`, ...speedWords(x)].join(". ")).join(". ") : live ? "" : lines.length || records || owner ? t("Finished") : ""}</p>
       {v.at !== DIAG && <div className={`found${v.at === MTR ? " steps-of" : ""}`} aria-busy={!!live && !watching && v.at !== SPEED}>
         {here && from && v.at !== SPEED && (lines.length > 0 || records) && <p className="note">{t("From {name}", { name: from })}</p>}
-        {means.map((x, i) => <p key={i}>{x}</p>)}
+        {(v.at === PLOT && hop ? means.slice(1) : means).map((x, i) => <p key={i}>{x}</p>)}
         {here && v.at === PING && live && answer && (answer.ms || silent) && <p className={`answer${silent ? " bad" : ""}`}><i className={`dot ${silent ? "closed" : "connected"}`} /><b>{silent ? t("No answer") : t("Answers")}</b> {!silent ? `${answer.ms} ms` : answer.ms && t("last {n} s ago", { n: quiet })}</p>}
         {here && (v.at === PING || v.at === TRACE) && lines.length > 0 && <pre ref={pre} tabIndex={0} aria-label={t("Result")} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 30; }}>{lines.join("\n")}</pre>}
-        {here && watching && lines.length > 0 && ran.host !== lines[0] && <p className="note mono">{lines[0]}</p>}
-        {here && watching && hop && <div className="hop-side">
-          <div className="hop-top">{v.at === MTR && <h3>{t("Step {n}", { n: hop.hop })} {hop.from[0] && <span className="mono">{hop.from[0]}</span>}</h3>}<label><span>{t("Show")}</span><select value={v.span} onChange={(e) => set({ span: e.target.value })}><option value="0">{t("Everything")}</option><option value="5">{t("The last 5 minutes")}</option><option value="60">{t("The last hour")}</option></select></label></div>
-          <HopPlot hop={hop} span={Number(v.span)} now={now} name={v.at === MTR ? `${t("Step {n}", { n: hop.hop })}. ${t("Answer time")}` : t("Answer time")} />
-          {v.at === PLOT && <HopFacts hop={hop} />}
-        </div>}
+        {here && v.at === MTR && lines.length > 0 && ran.host !== lines[0] && <p className="note mono">{lines[0]}</p>}
         {here && v.at === MTR && steps.length > 0 && <p className="note">{t("Press a step to see its graph.")}</p>}
         {here && v.at === MTR && steps.length > 0 && <div className="way-side"><Way way={way.current} picked={hop?.hop ?? 0} pick={pick} more={v.more} /></div>}
+        {here && watching && hop && <div className="hop-side">
+          <div className="hop-top">{v.at === PLOT && <p className="latest"><i className={`dot ${reached === t("No answer") ? "closed" : hop.lost ? "lossy" : live ? "connected" : ""}`} />{live && reached === t("No answer") ? <b className="bad">{t("No answer")}</b> : <b>{hop.last === null ? "–" : `${millis(hop.last)} ms`}</b>} <span>{means[0] ?? (live ? reached : t("Finished"))}{lines.length > 0 && ran.host !== lines[0] && <small className="mono">{lines[0]}</small>}</span></p>}{v.at === MTR && <h3>{t("Step {n}", { n: hop.hop })} {hop.from[0] && <span className="mono">{hop.from[0]}</span>}</h3>}<label><span>{t("Show")}</span><select value={v.span} onChange={(e) => set({ span: e.target.value })}><option value="0">{t("Everything")}</option><option value="5">{t("The last 5 minutes")}</option><option value="60">{t("The last hour")}</option></select></label></div>
+          {v.at === PLOT && <HopFacts hop={hop} />}
+          <HopPlot live={!!live} hop={hop} span={Number(v.span)} now={now} name={v.at === MTR ? `${t("Step {n}", { n: hop.hop })}. ${t("Answer time")}` : t("Answer time")} />
+        </div>}
         {here && v.at === SPEED && [false, true].map((back) => <SpeedResult key={String(back)} back={back} list={speeds.filter((x) => x.back === back)} seconds={ran.count} name={ran.host} />)}
         {here && v.at === PORTS && lines.length > 0 && <><p className="note mono">{lines[0]}</p><table><tbody>{ports.filter((p) => few || p.state !== "closed").map((p) => <tr key={p.port}><td className="mono">{p.port}</td><td>{p.name}</td><td className={p.state}>{states[p.state]}</td><td>{p.state === "open" ? `${p.ms} ms` : ""}</td></tr>)}</tbody></table>{!few && <p className="note">{t("{n} ports are closed.", { n: closed.length })}</p>}</>}
         {here && v.at === DNS && records && <table><tbody>{records.map((r, i) => <tr key={i}><td>{r.type}</td>{r.error ? <td className="blocked">{terr(r.error)}</td> : <td className="mono">{r.value}</td>}</tr>)}</tbody></table>}
@@ -266,7 +272,7 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
           {unknown && <div className="acts"><button disabled={fetching} onClick={() => void fetchMakers()}>{fetching ? t("Loading…") : makers ? t("Fetch the list again") : t("Fetch the list of makers")}</button></div>}
         </>}
         {live && here && !(watching ? steps.length : v.at === SPEED ? speeds.length : lines.length) && !records && <p className="note" role="status">{t("Loading…")}</p>}
-        {v.at !== NET && !live && !(here && (lines.length || records || owner || speeds.length)) && !err && <p className="note">{v.at === PLOT ? t("Asks a device again and again and draws how long the answers take, so that you can see when the connection is slow or gone. It goes on until you stop it or close this tab, for at most a day.") : v.at === MTR ? t("Asks every step on the way to a device again and again, and shows where packets are lost or slow. It works from this computer. Use it on networks you may examine.") : v.at === SPEED ? speedHelp : v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") + " " + t("A name is first sent to DNS, to find its address.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>}
+        {v.at !== NET && (!live || other) && !(here && (lines.length || records || owner || speeds.length)) && !err && <div className={wide ? "idle" : undefined}>{wide && <><span className="tile"><Icon name={MEASURES.find((x) => x.at === v.at)?.icon ?? "graph"} /></span><h3>{MEASURES.find((x) => x.at === v.at)?.about()}</h3></>}<p className="note">{v.at === PLOT ? t("Asks a device again and again and draws how long the answers take, so that you can see when the connection is slow or gone. It goes on until you stop it or close this tab, for at most a day.") : v.at === MTR ? t("Asks every step on the way to a device again and again, and shows where packets are lost or slow. It works from this computer. Use it on networks you may examine.") : v.at === SPEED ? speedHelp : v.at === WHO ? t("Shows who has a public address or AS number. It is sent to the internet registry that has it. Private addresses and MAC addresses are looked up on this computer only.") + " " + t("A name is first sent to DNS, to find its address.") : far && (v.at === PING || v.at === TRACE) ? t("The program is run on the server, with the rights of your login there. Use it on networks you may examine.") : far ? t("The server connects, and finds the names. DNS is asked over TCP. Use it on networks you may examine.") : t("The tools work from this computer, not through the jump hosts or proxies of a session. Use them on networks you may examine.")}</p>{wide && !live && !begin && !v.host && known.length > 0 && <div className="actions">{known.slice(0, 6).map((i) => <button key={i.id} title={i.host} onClick={() => { set({ host: i.host }); document.querySelector<HTMLElement>("#measure [data-area]")?.focus(); }}><Icon name="server" />{i.name}</button>)}</div>}</div>}
       </div>}
     </aside>
   );

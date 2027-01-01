@@ -590,7 +590,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       const m = box(whole.current!), side = whole.current!.querySelector(".side:not([hidden]):not(.over)"), edge = side ? side.getBoundingClientRect().right : m.x, left = x < (edge + m.x + m.w) / 2;
       return { key: `dock:${left}`, text: left ? t("The panel on the left") : t("The panel on the right"), rect: { ...m, x: left ? edge : m.x + m.w - dockWidth, w: dockWidth }, land: () => moveDock(left) };
     }
-    if (under.some((el) => el.closest(".side, .dock, .toolbar, .status"))) return null;
+    if (under.some((el) => el.closest(".side, .dock, .toolbar, .rail, .status"))) return null;
     const bar = under.find((el) => el.closest(".tabbar"))?.closest(".tabbar");
     if (bar) {
       const list = [...bar.querySelectorAll(".tab")], on = list.findIndex((el) => el.contains(under[0])), i = on < 0 ? list.length - 1 : on, r = box(list[i]), after = x > r.x + r.w / 2, at = i + Number(after), id = l.tabs[i]?.id;
@@ -738,7 +738,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   busyRef.current = busy;
   const focusTerm = () => { const { pane } = active(); if (!busyRef.current && !document.querySelector(".menu")) pane?.term.focus(); };
   useEffect(() => { if (!find) focusTerm(); }, [current, tab?.focus, find, measuring]);
-  useEffect(() => { document.querySelector(".tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [current, measuring, tabs, room, dock, sideShown, dockWidth]);
+  useEffect(() => { document.querySelector(".tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [current, measuring, meter?.name, tabs, room, dock, sideShown, dockWidth]);
   // When what had the focus is gone, the terminal gets it.
   useEffect(() => { const el = document.activeElement; if (busyRef.current || !(el === document.body || el?.closest(".side[hidden]"))) return; if (tabs.length) focusTerm(); else document.querySelector<HTMLElement>(".empty .primary")?.focus({ preventScroll: true }); }, [tabs.length, !!meter, sideShown, tab && panes[tab.focus]?.state]);
   // Dialogs give the focus back themselves, unless its owner is gone.
@@ -797,7 +797,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   };
   const fullMeter = (full: boolean) => setMeter((m) => m && { ...m, full });
   // It covers the rest of the window, which the keyboard may not get into then. Before the effects that give a terminal the focus.
-  useLayoutEffect(() => { for (const el of document.querySelectorAll<HTMLElement>(".toolbar, main > .side, main > .grip, main > .dock, .tabrow, .status")) el.inert = wide; for (const el of document.querySelectorAll<HTMLElement>(".work > .panes, .work > .cmdbar")) el.inert = measuring; });
+  useLayoutEffect(() => { for (const el of document.querySelectorAll<HTMLElement>(".toolbar, .rail, main > .side, main > .grip, main > .dock, .tabrow, .status")) el.inert = wide; for (const el of document.querySelectorAll<HTMLElement>(".work > .panes, .work > .cmdbar")) el.inert = measuring; });
   useEffect(() => {
     if (!wide) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !(e.target instanceof HTMLSelectElement) && !document.querySelector("dialog[open]")) fullMeter(false); };
@@ -1104,23 +1104,14 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     <div className="app">
       <header className="toolbar">
         <button title={withKey(t("Toggle session list"), "sidebar")} aria-label={t("Toggle session list")} aria-pressed={sideShown} onClick={() => run("sidebar")}><Icon name="sidebar" /></button>
-        <button title={withKey(t("New session"), "new-session")} onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
-        <button title={t("New folder")} aria-label={t("New folder")} onClick={() => run("new-folder")}><Icon name="folder" /></button>
+        <button className="soft" title={withKey(t("New session"), "new-session")} onClick={() => run("new-session")}><Icon name="plus" />{t("New session")}</button>
         <button title={withKey(t("Quick connect"), "quick")} onClick={() => run("quick")}><Icon name="bolt" />{t("Quick connect")}</button>
         <button title={withKey(t("Local terminal"), "local")} onClick={openLocal}><Icon name="terminal" />{t("Local terminal")}</button>
-        {has("network") && MEASURES.map((x) => <button key={x.at} title={x.name()} aria-current={(measuring && meter!.at === x.at) || undefined} onClick={() => openMeter({ at: x.at })}><Icon name={x.icon} />{x.name()}</button>)}
+        {has("network") && <><i className="bar" />{MEASURES.map((x) => <button key={x.at} title={`${x.name()}: ${x.about()}`} aria-current={(measuring && meter!.at === x.at) || undefined} onClick={() => openMeter({ at: x.at })}><Icon name={x.icon} />{x.name()}</button>)}</>}
         <span className="grow" />
-        <button className="anything" title={withKey(t("Command palette"), "palette")} onClick={() => run("palette")}><Icon name="search" />{t("Find anything")}</button>
-        <span className="grow" />
-        {has("files") && <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : withKey(t("Files"), "files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" />{t("Files")}</button>}
-        {has("scratchpad") && <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" />{t("Scratchpad")}</button>}
-        {has("scripts") && <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" />{t("Scripts")}</button>}
-        {has("configs") && <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" />{t("Configs")}</button>}
-        {has("network") && <button title={t("Network tools")} aria-pressed={network} onClick={() => run("network")}><Icon name="net" />{t("Network")}</button>}
-        <button disabled={!pane || measuring} title={withKey(t("Split right"), "split-right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button>
-        <button disabled={!pane || measuring} title={withKey(t("Split down"), "split-down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>
-        <button title={withKey(t("Settings"), "settings")} aria-label={t("Settings")} onClick={() => run("settings")}><Icon name="gear" /></button>
+        <button className="anything" data-keys={shortcut("palette") || undefined} title={withKey(t("Command palette"), "palette")} onClick={() => run("palette")}><Icon name="search" /><span>{t("Find anything")}</span></button>
       </header>
+      <div className="desk">
       <main ref={whole}>
         <div className={`side${tight ? " over" : ""}`} hidden={!sideShown} style={{ width: side.width }} onKeyDown={(e) => { if (tight && e.key === "Escape" && !e.defaultPrevented && !(e.target as HTMLInputElement).value) setPeek(false); }}
           onBlur={(e) => { if (tight && (e.relatedTarget as Element | null)?.closest(".work, .dock")) setPeek(false); }}><Sidebar lang={language()} tree={tree} version={version} act={act} on={openIds} searchRef={search} place={inFolder} /></div>{sideShown && !tight && <Splitter className="grip" label={t("Width of the session list")} across value={side.width} min={180} max={sideMax} step={20} unit={t("pixels")} onPointerDown={resizeSide} set={(width) => setSide((s) => ({ ...s, width }))} />}
@@ -1154,15 +1145,15 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
                 else return;
                 e.preventDefault();
               }}>{meter.live ? <i className="dot connected" role="img" aria-label={t("Measuring")} /> : <Icon name={MEASURES.find((x) => x.at === meter.at)?.icon ?? "graph"} />}<span>{meter.name}</span></div>
-              <button tabIndex={-1} title={t("Close tab")} aria-label={`${t("Close tab")}: ${meter.name}`} onClick={closeMeter}><Icon name="close" /></button></div>}</div><button className="add" title={t("New connection")} aria-label={t("New connection")} aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget)}><Icon name="plus" /></button>{Object.keys(panes).length > 1 && <button className="all" title={t("Open terminals")} onClick={() => run("open-list")}><Icon name="list" />{t("{n} open", { n: Object.keys(panes).length })}{waitsNow > 0 && <b> · {t("{n} waiting", { n: waitsNow })}</b>}</button>}</div>}
+              <button tabIndex={-1} title={t("Close tab")} aria-label={`${t("Close tab")}: ${meter.name}`} onClick={closeMeter}><Icon name="close" /></button></div>}</div><button className="add" title={t("New connection")} aria-label={t("New connection")} aria-haspopup="menu" onClick={(e) => newMenu(e.currentTarget)}><Icon name="plus" /></button><button className="all cut" disabled={!pane || measuring} title={withKey(t("Split right"), "split-right")} aria-label={t("Split right")} onClick={() => run("split-right")}><Icon name="right" /></button><button className="all cut" disabled={!pane || measuring} title={withKey(t("Split down"), "split-down")} aria-label={t("Split down")} onClick={() => run("split-down")}><Icon name="down" /></button>{Object.keys(panes).length > 1 && <button className="all" title={withKey(t("Open terminals"), "open-list")} onClick={() => run("open-list")}><Icon name="list" />{t("{n} open", { n: Object.keys(panes).length })}{waitsNow > 0 && <b> · {t("{n} waiting", { n: waitsNow })}</b>}</button>}</div>}
           <div className={`panes${find > 0 ? " finding" : ""}`} id="panes" role="tabpanel" aria-label={pane?.title ?? "GeekTerm"} ref={work}>
             {/* In the order they were made, so that moving a tab moves no terminal in the page. */}
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, own]) => ({ l, id, own }))).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map(({ l, id, own }) => {
-              const p = panes[id], count = Object.keys(l.rects).length, many = count > 1, on = !measuring && l.id === current && (!l.max || l.max === id), all = l.max === id, r = all ? { x: 0, y: 0, w: 1, h: 1 } : own, others = many && all ? Object.keys(l.rects).filter((x) => x !== id && waits(x)) : [];
+              const p = panes[id], count = Object.keys(l.rects).length, many = count > 1, on = !measuring && l.id === current && (!l.max || l.max === id), all = l.max === id, r = all ? { x: 0, y: 0, w: 1, h: 1 } : own, twins = Object.keys(l.rects).filter((x) => panes[x]?.title === p?.title), others = many && all ? Object.keys(l.rects).filter((x) => x !== id && waits(x)) : [];
               return p && <div key={id} role="group" aria-label={many ? t("{name}, {i} of {n}", { name: p.title, i: Object.keys(l.rects).indexOf(id) + 1, n: count }) : p.title} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}${p.state === "closed" && !p.again ? " ending" : ""}${p.state === "connecting" ? " joining" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
                 style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h), ...(p.scheme && { "--term": themeOf(prefs, isDark, p.scheme).background }) } as React.CSSProperties}><Host term={p.term} visible={on} />
                 {many && <div className="strip" onMouseDown={(e) => { if (e.button === 0 && !(e.target as Element).closest("button")) { e.preventDefault(); p.term.focus(); } }} onPointerDown={(e) => carry(e, { k: "pane", id }, p.title)} onDoubleClick={(e) => { if (!(e.target as Element).closest("button")) enlarge(id); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); placeMenu(e, p); }}>
-                  <i className={`dot ${status(p)}`} role="img" aria-label={stateText[status(p)]} title={stateText[status(p)]} /><span>{p.title}</span>{all && <small>{t("{n} hidden", { n: count - 1 })}</small>}{others.length > 0 && <button tabIndex={-1} className="primary" onClick={() => show(others[0])}>{t("{name} is waiting for you", { name: panes[others[0]].title })}</button>}
+                  <i className={`dot ${status(p)}`} role="img" aria-label={stateText[status(p)]} title={stateText[status(p)]} /><span>{p.title}{twins.length > 1 && ` (${twins.indexOf(id) + 1})`}{p.detail && p.detail !== p.title && <small className="mono">{p.detail}</small>}</span>{all && <small>{t("{n} hidden", { n: count - 1 })}</small>}{others.length > 0 && <button tabIndex={-1} className="primary" onClick={() => show(others[0])}>{t("{name} is waiting for you", { name: panes[others[0]].title })}</button>}
                   <button tabIndex={-1} title={t("Move and arrange…")} aria-label={`${t("Move and arrange…")} ${p.title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); placeMenu({ clientX: r.left, clientY: r.bottom }, p); }}><Icon name="list" /></button>
                   <button tabIndex={-1} title={all ? t("Show all") : t("Show alone")} aria-label={`${all ? t("Show all") : t("Show alone")}: ${p.title}`} onClick={() => enlarge(id)}><Icon name={all ? "less" : "more"} /></button>
                   <button tabIndex={-1} title={t("Close terminal")} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(id)}><Icon name="close" /></button></div>}
@@ -1172,11 +1163,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
                 {p.state === "closed" && !p.again && <div className="ended"><button className="primary" onClick={() => { p.term.focus(); p.term.reconnect(); }}>{t("Connect")}</button>{!("local" in p.term.spec) && <button onClick={() => editPane(p)}>{editText(p)}</button>}<button onClick={() => drop(p.id)}>{t("Close")}</button></div>}</div>;
             })}
             {!measuring && layouts.find((l) => l.id === current && !l.max)?.dividers.map((d) => <Splitter key={d.path || "root"} className={`divider ${d.dir}`} label={t("Dividing line between terminals")} across={d.dir === "row"} value={((d.dir === "row" ? d.x : d.y) - d.start) / d.span * 100} min={10} max={90} step={5} unit="%" set={(v) => { forget(); setTabs((all) => all.map((x) => (x.id === current ? { ...x, layout: setRatio(x.layout, d.path, v / 100) } : x))); }} style={{ left: pct(d.x), top: pct(d.y), width: d.w ? pct(d.w) : undefined, height: d.h ? pct(d.h) : undefined }} onPointerDown={(e) => dragDivider(e, d.path, d.dir, d.start, d.span)} />)}
-            {!tabs.length && !measuring && <Start fresh={dialog?.k === "layouts"} tree={tree} run={run} open={openItems} layout={(x) => openLayout(x, true)} />}
+            {!tabs.length && !measuring && <Start fresh={dialog?.k === "layouts"} tree={tree} run={run} open={openItems} connect={openQuick} layout={(x) => openLayout(x, true)} />}
             {find > 0 && pane && !measuring && <FindBar key={pane.id} term={pane.term} again={find} onClose={() => setFind(0)} />}
           </div>
           {prefs.commandBar && <CommandBar commands={offered} count={receivers} send={(text, ask, scope, sent) => sendCommand(text, true, ask, scope, undefined, sent)} saved={sendSaved} edit={has("commands") ? () => run("commands") : undefined} back={focusTerm} onClose={() => run("command-bar")} />}
-          {meter && <div id="measure" role="tabpanel" aria-label={meter.name} className={`measure${meter.full ? " full" : ""}`} hidden={!measuring}><NetPanel {...net} onClose={closeMeter} wide={{ ask: meter.ask, full: meter.full, fill: fullMeter, tell: (at, name, on) => setMeter((m) => (m && (m.at !== at || m.name !== name || m.live !== on) ? { ...m, at, name, live: on } : m)) }} /></div>}
+          {meter && <div id="measure" role="tabpanel" aria-label={meter.name} className={`measure${meter.full ? " full" : ""}`} hidden={!measuring}><NetPanel {...net} known={[...tree.favorites, ...tree.recent.filter((i) => !tree.favorites.some((f) => f.id === i.id))].filter((i) => i.host && i.protocol !== "serial" && i.protocol !== "local")} onClose={closeMeter} wide={{ ask: meter.ask, full: meter.full, fill: fullMeter, tell: (at, name, on) => setMeter((m) => (m && (m.at !== at || m.name !== name || m.live !== on) ? { ...m, at, name, live: on } : m)) }} /></div>}
         </section>
         {dock && <><Splitter className={`grip${dockLeft ? " left" : ""}`} label={t("Width of the panel")} across flip={!dockLeft} value={dockWidth} min={260} max={800} step={20} unit={t("pixels")} onPointerDown={resizeDock} set={setDockWidth} /><div className={`dock${dockLeft ? " left" : ""}`} style={{ width: dockWidth }} onPointerDown={(e) => { const h = (e.target as Element).closest(".dock > * > header"); if (h) carry(e, { k: "dock" }, h.querySelector("strong")?.textContent ?? ""); }}>
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
@@ -1187,6 +1178,17 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         {network && <NetPanel {...net} onClose={() => run("network")} />}
         </div></>}
       </main>
+      {/* Beside the rest and not in it, so that what is measured of the window there stays as it was. */}
+      <div className="rail" role="group" aria-label={t("Other tools")}>
+        {has("files") && <button title={noFiles ? (pane?.state === "connected" ? t("Files can only be moved over SSH") : t("Connect to a server first")) : withKey(t("Files"), "files")} aria-disabled={noFiles || undefined} aria-pressed={files} onClick={() => run("files")}><Icon name="file" /><span>{t("Files")}</span></button>}
+        {has("scratchpad") && <button title={t("Scratchpad")} aria-pressed={pad} onClick={() => run("scratchpad")}><Icon name="note" /><span>{t("Scratchpad")}</span></button>}
+        {has("scripts") && <button title={t("Scripts")} aria-pressed={scripts} onClick={() => run("scripts")}><Icon name="play" /><span>{t("Scripts")}</span></button>}
+        {has("configs") && <button title={t("Configurations")} aria-pressed={configs} onClick={() => run("configs")}><Icon name="diff" /><span>{t("Configs")}</span></button>}
+        {has("network") && <button title={t("Network tools")} aria-pressed={network} onClick={() => run("network")}><Icon name="net" /><span>{t("Network")}</span></button>}
+        <span className="grow" />
+        <button title={withKey(t("Settings"), "settings")} onClick={() => run("settings")}><Icon name="gear" /><span>{t("Settings")}</span></button>
+      </div>
+      </div>
       <footer className="status"><span>{measuring ? meter!.name : pane ? <><i className={`dot ${status(pane)}`} />{stateText[status(pane)]}</> : "GeekTerm"}</span>{pane && !measuring && <span>{pane.title}{pane.detail && pane.detail !== pane.title ? ` · ${pane.detail}` : ""}</span>}{pane?.plain && !measuring && <span className="error">{t("Not encrypted")}</span>}{pane && !measuring && pane.log !== "off" && <span className={pane.log === "on" ? "rec" : ""}>{pane.log === "on" ? `● ${t("Logging")}` : t("Log paused")}</span>}<span className="grow" />{renewal && ["available", "fetching", "ready"].includes(renewal.state) && <button className="sign" onClick={() => run("update")}>{renewal.state === "ready" ? t("Restart to update") : renewal.state === "fetching" ? t("Fetching {percent} %", { percent: renewal.percent }) : t("Version {version} is out", { version: renewal.version })}</button>}{renewal?.state === "idle" && renewal.error && <button className="sign" onClick={() => run("update")}>{t("The update failed")}</button>}{prefs.updates === "ask" && renewal?.state === "idle" && !renewal.error && <button className="sign" onClick={() => run("update")}>{t("Updates?")}</button>}{tftpOn && <TftpSign open={() => run("tftp")} />}{pane && !measuring && <span>{charsetName(pane?.charset)} · xterm</span>}</footer>
       <div className="hear" role="status">{spoken}</div>
       <Toasts list={toasts} busy={busy || !here} close={unsay} gone={focusTerm} />

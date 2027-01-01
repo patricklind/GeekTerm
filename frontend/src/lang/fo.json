@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "Ein ambætari ella ein switch, sum tú fært samband við aftur.",
   "Automatic: the keys on this computer": "Sjálvvirkandi: lyklarnir á hesi telduni",
   "Automatic, also when the folder has a key": "Sjálvvirkandi, eisini tá mappan hevur ein lykil",
-  "Create a session to save an address, or connect to one right away.": "Ger eina setu fyri at goyma eina adressu, ella fá samband við eina beinanvegin.",
+  "A command line on this computer.": "Ein boðlinja á hesi telduni.",
   "SSH key and jump host": "SSH-lykil og jump-vertur",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "Ein onnur goymd seta, sum GeekTerm fær samband við fyrst, tá útgerðin ikki kann røkkast beinleiðis.",
   "You are asked for the password when you connect, unless you save it below.": "Tú verður spurd/ur um loyniorðið, tá tú fært samband, uttan so at tú goymir tað niðanfyri.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Fyll alt vindeygað",
   "Measuring": "Mátar",
   "Stop measuring?": "Steðga mátingini?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} koyrir enn. Tað, sum er mátað, er burtur, tá ið flipin verður latin aftur."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} koyrir enn. Tað, sum er mátað, er burtur, tá ið flipin verður latin aftur.",
+  "What do you want to connect to?": "Hvat vilt tú knýta teg í?",
+  "Write the name of a saved session, or an address such as {example}.": "Skriva navnið á einari goymdari setu ella eina adressu, t.d. {example}.",
+  "How steady is the connection?": "Hvussu støðugt er sambandið?",
+  "Where on the way is it slow?": "Hvar á leiðini gongur tað seint?",
+  "How fast is the connection?": "Hvussu skjótt er sambandið?",
+  "Connect to {host} with SSH": "Knýt í {host} við SSH"
 }

@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "Um servidor ou um switch ao qual você volta a se conectar.",
   "Automatic: the keys on this computer": "Automático: as chaves deste computador",
   "Automatic, also when the folder has a key": "Automático, mesmo quando a pasta tem uma chave",
-  "Create a session to save an address, or connect to one right away.": "Crie uma sessão para salvar um endereço ou conecte-se a um agora mesmo.",
+  "A command line on this computer.": "Uma linha de comando neste computador.",
   "SSH key and jump host": "Chave SSH e jump host",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "Outra sessão salva à qual o GeekTerm se conecta primeiro, quando não é possível alcançar o equipamento diretamente.",
   "You are asked for the password when you connect, unless you save it below.": "A senha é pedida quando você se conecta, a menos que você a salve abaixo.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Preencher a janela inteira",
   "Measuring": "Medindo",
   "Stop measuring?": "Parar a medição?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} ainda está em execução. O que foi medido se perde quando a aba é fechada."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} ainda está em execução. O que foi medido se perde quando a aba é fechada.",
+  "What do you want to connect to?": "A que se quer ligar?",
+  "Write the name of a saved session, or an address such as {example}.": "Escreva o nome de uma sessão guardada ou um endereço como {example}.",
+  "How steady is the connection?": "A ligação é estável?",
+  "Where on the way is it slow?": "Em que ponto do caminho está lento?",
+  "How fast is the connection?": "Qual é a velocidade da ligação?",
+  "Connect to {host} with SSH": "Ligar a {host} por SSH"
 }

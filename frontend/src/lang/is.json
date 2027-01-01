@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "Þjónn eða skiptir sem þú tengist aftur.",
   "Automatic: the keys on this computer": "Sjálfvirkt: lyklarnir á þessari tölvu",
   "Automatic, also when the folder has a key": "Sjálfvirkt, líka þegar mappan er með lykil",
-  "Create a session to save an address, or connect to one right away.": "Búðu til lotu til að vista vistfang eða tengstu strax.",
+  "A command line on this computer.": "Skipanalína á þessari tölvu.",
   "SSH key and jump host": "SSH-lykill og jump-hýsill",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "Önnur vistuð lota sem GeekTerm tengist fyrst þegar ekki næst beint í búnaðinn.",
   "You are asked for the password when you connect, unless you save it below.": "Beðið er um lykilorðið þegar þú tengist nema þú vistir það hér fyrir neðan.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Fylla allan gluggann",
   "Measuring": "Mælir",
   "Stop measuring?": "Stöðva mælinguna?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} er enn í gangi. Mælingarnar hverfa þegar flipanum er lokað."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} er enn í gangi. Mælingarnar hverfa þegar flipanum er lokað.",
+  "What do you want to connect to?": "Hverju viltu tengjast?",
+  "Write the name of a saved session, or an address such as {example}.": "Skrifaðu heiti vistaðrar setu eða vistfang, t.d. {example}.",
+  "How steady is the connection?": "Hversu stöðug er tengingin?",
+  "Where on the way is it slow?": "Hvar á leiðinni er hægt?",
+  "How fast is the connection?": "Hversu hröð er tengingin?",
+  "Connect to {host} with SSH": "Tengjast {host} með SSH"
 }

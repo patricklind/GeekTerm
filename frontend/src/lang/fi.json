@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "Palvelin tai kytkin, johon yhdistät toistekin.",
   "Automatic: the keys on this computer": "Automaattinen: tämän tietokoneen avaimet",
   "Automatic, also when the folder has a key": "Automaattinen, vaikka kansiolla olisi avain",
-  "Create a session to save an address, or connect to one right away.": "Tallenna osoite luomalla istunto tai yhdistä heti.",
+  "A command line on this computer.": "Komentorivi tällä tietokoneella.",
   "SSH key and jump host": "SSH-avain ja hyppypalvelin",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "Toinen tallennettu istunto, johon GeekTerm yhdistää ensin, kun laitteeseen ei pääse suoraan.",
   "You are asked for the password when you connect, unless you save it below.": "Salasana kysytään, kun yhdistät, ellet tallenna sitä alla.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Täytä koko ikkuna",
   "Measuring": "Mittaa",
   "Stop measuring?": "Lopetetaanko mittaus?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} on yhä käynnissä. Mittaustulokset katoavat, kun välilehti suljetaan."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} on yhä käynnissä. Mittaustulokset katoavat, kun välilehti suljetaan.",
+  "What do you want to connect to?": "Mihin haluat yhdistää?",
+  "Write the name of a saved session, or an address such as {example}.": "Kirjoita tallennetun istunnon nimi tai osoite, esim. {example}.",
+  "How steady is the connection?": "Kuinka vakaa yhteys on?",
+  "Where on the way is it slow?": "Missä kohdassa reittiä on hidasta?",
+  "How fast is the connection?": "Kuinka nopea yhteys on?",
+  "Connect to {host} with SSH": "Yhdistä: {host} (SSH)"
 }

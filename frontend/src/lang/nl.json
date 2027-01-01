@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "Een server of switch waarmee je vaker verbinding maakt.",
   "Automatic: the keys on this computer": "Automatisch: de sleutels op deze computer",
   "Automatic, also when the folder has a key": "Automatisch, ook als de map een sleutel heeft",
-  "Create a session to save an address, or connect to one right away.": "Maak een sessie om een adres te bewaren, of maak meteen verbinding.",
+  "A command line on this computer.": "Een opdrachtregel op deze computer.",
   "SSH key and jump host": "SSH-sleutel en jumphost",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "Een andere opgeslagen sessie waarmee GeekTerm eerst verbinding maakt als het apparaat niet rechtstreeks bereikbaar is.",
   "You are asked for the password when you connect, unless you save it below.": "Bij het verbinden wordt om het wachtwoord gevraagd, tenzij je het hieronder opslaat.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Het hele venster vullen",
   "Measuring": "Meet",
   "Stop measuring?": "Meting stoppen?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} loopt nog. De metingen zijn weg als het tabblad wordt gesloten."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} loopt nog. De metingen zijn weg als het tabblad wordt gesloten.",
+  "What do you want to connect to?": "Waarmee wilt u verbinden?",
+  "Write the name of a saved session, or an address such as {example}.": "Typ de naam van een opgeslagen sessie of een adres zoals {example}.",
+  "How steady is the connection?": "Hoe stabiel is de verbinding?",
+  "Where on the way is it slow?": "Waar onderweg is het traag?",
+  "How fast is the connection?": "Hoe snel is de verbinding?",
+  "Connect to {host} with SSH": "Verbinden met {host} via SSH"
 }

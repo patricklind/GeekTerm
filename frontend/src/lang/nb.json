@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "En server eller switch du kobler til flere ganger.",
   "Automatic: the keys on this computer": "Automatisk: nøklene på denne maskinen",
   "Automatic, also when the folder has a key": "Automatisk, også når mappen har en nøkkel",
-  "Create a session to save an address, or connect to one right away.": "Opprett en økt for å lagre en adresse, eller koble til en med én gang.",
+  "A command line on this computer.": "En kommandolinje på denne maskinen.",
   "SSH key and jump host": "SSH-nøkkel og jumphost",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "En annen lagret økt som GeekTerm kobler til først, når utstyret ikke kan nås direkte.",
   "You are asked for the password when you connect, unless you save it below.": "Du blir spurt om passordet når du kobler til, med mindre du lagrer det nedenfor.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Fyll hele vinduet",
   "Measuring": "Måler",
   "Stop measuring?": "Stoppe målingen?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} kjører fortsatt. Det som er målt, er borte når fanen lukkes."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} kjører fortsatt. Det som er målt, er borte når fanen lukkes.",
+  "What do you want to connect to?": "Hva vil du koble til?",
+  "Write the name of a saved session, or an address such as {example}.": "Skriv navnet på en lagret økt eller en adresse, f.eks. {example}.",
+  "How steady is the connection?": "Hvor stabil er forbindelsen?",
+  "Where on the way is it slow?": "Hvor på veien går det sakte?",
+  "How fast is the connection?": "Hvor rask er forbindelsen?",
+  "Connect to {host} with SSH": "Koble til {host} med SSH"
 }

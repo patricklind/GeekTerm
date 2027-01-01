@@ -173,12 +173,12 @@ export function FilesPanel({ term, title, onClose }: { term: string; title: stri
         <button disabled={!names.length} onClick={() => get(names)}>{t("Download…")}</button>
         <button disabled={!dir} onClick={() => setAsk({ k: "mkdir", dir })}>{t("New folder")}</button>
         <button disabled={!names.length} aria-haspopup="menu" title={t("Rename, permissions and delete, for what is selected")} onClick={(e) => moreMenu(e.currentTarget)}>{t("More…")}</button>
-        <button title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
-        <label><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
       </div>
       <div className="where">
         <input type="search" value={find} disabled={!dir} aria-label={t("Find a name in the folder")} placeholder={t("Find a name in the folder")} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && find) { e.preventDefault(); e.stopPropagation(); look(""); } }} />
         <select style={{ width: "auto" }} aria-label={t("Order")} value={sort} onChange={(e) => arrange(e.target.value)}><option value="name">{t("By name")}</option><option value="new">{t("Newest first")}</option><option value="large">{t("Largest first")}</option></select>
+        <label className="check"><input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); setAt(0); setPicked(new Set()); }} />{t("Hidden")}</label>
+        <button type="button" className="link" title={t("Files by their names, for equipment without SFTP")} onClick={() => setAsk({ k: "scp" })}>SCP…</button>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
       {err && !dir && <p className="note scp">{t("If the equipment only has SCP, files can be moved by their names.")}</p>}

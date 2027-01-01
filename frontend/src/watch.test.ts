@@ -69,7 +69,9 @@ test("a day is drawn with few columns, and a loss in it is still seen", () => {
   expect(list.reduce((n, c) => n + c.lost, 0)).toBe(1);
   expect(Math.max(...list.map((c) => c.high))).toBe(900);
   expect(list.every((c, i) => c.x > 0 && c.x < 1 && (!i || c.x > list[i - 1].x))).toBe(true);
-  expect(columns([{ at: 5, ms: null }], 0, 10, 2)).toEqual([{ x: 0.75, mid: null, low: 0, high: 0, lost: 1, at: 5 }]);
+  expect(columns([{ at: 5, ms: null }], 0, 10, 2)).toEqual([{ x: 0.75, mid: null, low: 0, high: 0, sent: 1, lost: 1, at: 5 }]);
+  // A little that is lost over a long time is not drawn as if all of it was.
+  expect(columns([{ at: 1, ms: 5 }, { at: 2, ms: null }, { at: 3, ms: 5 }, { at: 4, ms: 5 }], 0, 10, 1)[0]).toMatchObject({ sent: 4, lost: 1 });
   expect(columns([], 0, 0, 10)).toEqual([]);
   expect(columns(points, 1000, 3000, 10).reduce((n, c) => n + (c.mid === null ? 0 : 1), 0)).toBe(3);
 });

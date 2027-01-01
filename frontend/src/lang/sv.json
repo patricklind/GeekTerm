@@ -1642,7 +1642,7 @@
   "A server or a switch that you connect to again.": "En server eller en switch som du ansluter till igen.",
   "Automatic: the keys on this computer": "Automatiskt: nycklarna på den här datorn",
   "Automatic, also when the folder has a key": "Automatiskt, även när mappen har en nyckel",
-  "Create a session to save an address, or connect to one right away.": "Skapa en session för att spara en adress, eller anslut till en direkt.",
+  "A command line on this computer.": "En kommandorad på den här datorn.",
   "SSH key and jump host": "SSH-nyckel och hoppserver",
   "Another saved session that GeekTerm connects to first, when the equipment cannot be reached directly.": "En annan sparad session som GeekTerm ansluter till först, när utrustningen inte kan nås direkt.",
   "You are asked for the password when you connect, unless you save it below.": "Du får frågan om lösenordet när du ansluter, om du inte sparar det nedan.",
@@ -2703,5 +2703,11 @@
   "Fill the whole window": "Fyll hela fönstret",
   "Measuring": "Mäter",
   "Stop measuring?": "Stoppa mätningen?",
-  "{name} is still running. What was measured is gone when the tab is closed.": "{name} körs fortfarande. Det som har mätts försvinner när fliken stängs."
+  "{name} is still running. What was measured is gone when the tab is closed.": "{name} körs fortfarande. Det som har mätts försvinner när fliken stängs.",
+  "What do you want to connect to?": "Vad vill du ansluta till?",
+  "Write the name of a saved session, or an address such as {example}.": "Skriv namnet på en sparad session eller en adress, t.ex. {example}.",
+  "How steady is the connection?": "Hur stabil är anslutningen?",
+  "Where on the way is it slow?": "Var på vägen går det långsamt?",
+  "How fast is the connection?": "Hur snabb är anslutningen?",
+  "Connect to {host} with SSH": "Anslut till {host} med SSH"
 }

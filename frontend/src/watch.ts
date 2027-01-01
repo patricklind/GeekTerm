@@ -69,7 +69,7 @@ export const millis = (n: number | null) => (n === null || !Number.isFinite(n) ?
 export const percent = (n: number) => `${n > 0 && n < 1 ? "<1" : digits(n, 0)} %`;
 export const bits = (n: number) => (n >= 1e9 ? `${digits(n / 1e9, 2)} Gbit/s` : n >= 1e6 ? `${digits(n / 1e6, n < 1e8 ? 1 : 0)} Mbit/s` : `${digits(n / 1e3, 0)} kbit/s`);
 
-export interface Column { x: number; mid: number | null; low: number; high: number; lost: number; at: number }
+export interface Column { x: number; mid: number | null; low: number; high: number; sent: number; lost: number; at: number }
 
 /** One column for each piece of the time, so that a day is drawn as fast as a minute. */
 export function columns(points: Point[], from: number, to: number, n: number): Column[] {
@@ -85,7 +85,7 @@ export function columns(points: Point[], from: number, to: number, n: number): C
       else { sum += ms; some++; low = Math.min(low, ms); high = Math.max(high, ms); }
       i++;
     } while (i < points.length && points[i].at <= to && (points[i].at < end || k === n - 1));
-    out.push({ x: (k + 0.5) / n, mid: some ? sum / some : null, low: some ? low : 0, high, lost, at });
+    out.push({ x: (k + 0.5) / n, mid: some ? sum / some : null, low: some ? low : 0, high, sent: some + lost, lost, at });
   }
   return out;
 }

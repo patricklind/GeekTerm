@@ -1,6 +1,7 @@
 # Known issues
 
 - The menu bar shows GeekTerm's own shortcuts, not the keys you have chosen yourself under Keys.
+- The new look has been tried in Chrome on macOS with the core in Docker, not with a screen reader, and not in the real app on Windows and Linux. The pictures in README.md show the look from before.
 - The number of matches in Find in terminal is from the last search; output that arrives later is counted at the next one. At most 1000 are counted, and a match after those is shown without its number. A pattern that takes too long is stopped.
 - Messages during a dialog, the reason a connection was lost, and explanations below fields have not been tried with a screen reader.
 - Each open tab uses about 13 MB on macOS, so 100 tabs use about 1.5 GB. Most of it is in the web view of the system.
