@@ -90,6 +90,7 @@ func (t *term) typed(b []byte) {
 			t.half = false
 		default:
 			t.half = true
+			t.device.typed = t.out.lines + 1
 		}
 	}
 }

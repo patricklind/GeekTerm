@@ -27,6 +27,7 @@ func (t *Template) clean() error {
 	s := &t.Session
 	s.ID, s.FolderID, s.Name, s.Favorite = "", "", "", false
 	s.Settings.LegacyAlgorithms, s.Settings.AllowPlaintext = false, false
+	s.Settings.PromptNames = nil
 	delete(s.Meta, sessions.InventoryField)
 	if s.Protocol != sessions.ProtocolSerial && s.Protocol != sessions.ProtocolLocal {
 		s.Host = ""

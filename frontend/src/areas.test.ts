@@ -13,6 +13,11 @@ test("the buttons under a terminal are one step from it", () => {
   expect(nextArea(find, bar)).toBe(list);
   expect(nextArea(find, null)).toBe(list);
 });
+test("a warning in a terminal is one step from it, before what is under it", () => {
+  const warned = el("warned", ".warned", ".panes"), find = page([".xterm-helper-textarea", term], [".warned button", warned], [".moving button", strip], [".toolbar", bar]);
+  expect(nextArea(find, term)).toBe(warned);
+  expect(nextArea(find, warned)).toBe(strip);
+});
 test("the tools at the edge of the window are one step from the toolbar", () => {
   const rail = el("rail", ".rail"), find = page([".tree", list], [".xterm-helper-textarea", term], [".rail button", rail], [".toolbar", bar]);
   expect(nextArea(find, term)).toBe(rail);

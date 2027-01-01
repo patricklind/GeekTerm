@@ -17,12 +17,12 @@ setLanguage("en");
 const global = { fontSize: 13, reconnect: false } as Preferences;
 const outer = (o: Partial<Effective> = {}, origin = {}) => ({ ...o, origin }) as Effective;
 
-type Inside = Pick<InstanceType<typeof Term>, "applySession" | "follow" | "preferences"> & { dress(l: object): void };
+type Inside = Pick<InstanceType<typeof Term>, "applySession" | "follow" | "preferences" | "settle"> & { dress(l: object): void };
 const make = (prefs = global) => {
-  const stop = vi.fn();
+  const stop = vi.fn(), guarded = vi.fn(), device = vi.fn();
   const x = Object.assign(Object.create(Term.prototype), { prefs, globalPrefs: prefs, sessionSettings: null, inherited: null, turn: 0, gone: false, own: "", columns: 0, asked: 0, told: {},
-    xterm: { options: {} }, marks: { kind: "", refresh() {} }, hooks: { look() {} }, fit() {}, look: () => ({}), stopRetry: stop }) as Inside;
-  return { x, stop };
+    xterm: { options: {} }, marks: { kind: "", refresh() {} }, hooks: { look() {}, guarded, device }, fit() {}, look: () => ({}), stopRetry: stop }) as Inside;
+  return { x, stop, guarded, device };
 };
 
 test("reconnecting follows the session and not only the global choice", () => {
@@ -118,4 +118,21 @@ test("the text to check is what is marked, or the newest lines in one piece each
   expect(read([["sw1#show log  "], ["Interface Gi1/0/1 "], ["is down   ", true], ["sw1#    "], ["     "]])).toEqual({ text: "sw1#show log\nInterface Gi1/0/1 is down\nsw1#", marked: false });
   expect(read([["a"]], "only this")).toEqual({ text: "only this", marked: true });
   expect(read([["old"], ["new"]], " ", 4)).toEqual({ text: "new", marked: false });
+});
+
+test("a session is production by itself or by its folder", () => {
+  const { x, guarded } = make();
+  for (const [own, folder, on] of [[undefined, true, true], [undefined, false, false], [false, true, false], [true, false, true]] as const) {
+    x.applySession({ production: own, promptNames: ["cr1"] }, outer({ production: folder }));
+    expect(guarded).toHaveBeenLastCalledWith(on, ["cr1"]);
+  }
+});
+
+test("what is known about the name in the prompt is added to, and kept for a move", () => {
+  const { x, device } = make(), told = () => (x as unknown as { told: { device: object } }).told.device;
+  x.settle({ now: "cr1", home: "", hushed: "" });
+  x.settle({ home: "cr1" });
+  x.settle({ now: "cr2" });
+  expect(device).toHaveBeenLastCalledWith({ now: "cr2", home: "cr1", hushed: "" });
+  expect(told()).toEqual({ now: "cr2", home: "cr1", hushed: "" });
 });

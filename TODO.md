@@ -69,6 +69,8 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 
 ## 5. Windows, tabs and appearance
 
+- [x] 💻 Mark equipment as production, with a frame and a warning when the prompt shows another name
+- [ ] 👤 Try the mark for production in the packaged app, with real equipment and a screen reader
 - [ ] 💻 Tab groups
 - [ ] 👤 Drag a terminal out of the window with a real mouse, on macOS, Windows and several screens. The drag itself was only simulated
 - [ ] 👤 Drag and snap on a real Windows computer, on macOS 13 and with a screen reader

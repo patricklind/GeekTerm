@@ -21,12 +21,13 @@ export function useMoves(ended: (m: Move) => void): Record<string, Move> {
 }
 
 /** Buttons under a terminal, which one key reaches from it. back gives the keyboard to the terminal again. */
-function Strip({ back, children }: { back: () => void; children: ReactNode }) {
+export function Strip({ back, children, kind = "moving", label = t("File through the terminal") }: { back: () => void; children: ReactNode; kind?: string; label?: string }) {
   const key = (e: React.KeyboardEvent) => { const all = [...e.currentTarget.querySelectorAll("button")]; stripKey(e, all, all.indexOf(e.target as HTMLButtonElement), back); };
-  return <div className="moving" role="group" aria-label={t("File through the terminal")} title={reach()} onKeyDown={key}>{children}</div>;
+  return <div className={kind} role="group" aria-label={label} title={kind === "moving" ? reach() : reachAbove()} onKeyDown={key}>{children}</div>;
 }
 /** How the keyboard gets to those buttons. */
 export const reach = () => t("{key} goes to the buttons under the terminal", { key: shortcut("next-area") });
+export const reachAbove = () => t("{key} goes to the buttons above the terminal", { key: shortcut("next-area") });
 
 /** What is shown under a terminal that has given its connection to a file. */
 export function MoveStrip({ m, back, onError }: { m: Move; back: () => void; onError: (e: unknown) => void }) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- **Production equipment**: mark a session, or a folder of sessions, as production. Its terminals get a red frame and a bar that says Production, also side by side, and a shield on the tab.
+- GeekTerm warns when the prompt of production equipment shows another name than that of the session, at the start and when you go on to another device. You can say that it is the right one, and then it is remembered. The warning never stops you from typing.
+- Pasting several lines and sending a command to several terminals name the production equipment in the question. When the name in the prompt is wrong, pasting and sending always ask.
+
+### Known limitations
+- The name is read from common kinds of prompts. With others no warning comes. With `[sw1]` on Huawei and H3C it comes at the second prompt, when `<sw1>` has not been shown first.
+- If you synchronise with a computer that has GeekTerm 0.16.0 or older, changing a serial or local session there removes its mark.
+
 ## 0.16.0
 
 ### New features

@@ -21,7 +21,7 @@ import { DataDialog, SyncDialog } from "./data";
 import { BackupDone, RestoreDialog, RestoredDialog } from "./restore";
 import { Welcome } from "./welcome";
 import { FilesPanel } from "./files";
-import { offerText, reach, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
+import { offerText, reach, reachAbove, MoveDialog, MoveStrip, OfferStrip, TftpDialog, TftpSign, useMoves, useTftp } from "./moves";
 import { nextArea } from "./areas";
 import { announce } from "./spoken";
 import { findAndShow } from "./find";
@@ -39,15 +39,16 @@ import { useChanges } from "./send";
 import { isRiskyScript } from "./steps";
 import { forgetDiagnosis } from "./diagnose";
 import { ScriptsPanel, useRuns } from "./scripts";
-import { Term, type LogState, type Mark, type Retry, type Spec, type State } from "./term";
+import { Term, type Device, type LogState, type Mark, type Retry, type Spec, type State } from "./term";
 import { ExportDialog, ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
-import { RetryStrip, Toasts, useEnded, type Said } from "./notice";
+import { RetryStrip, Toasts, useEnded, WrongStrip, wrongText, type Said } from "./notice";
+import { meet, named, type Met, sameDevice } from "./guard";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
 import { chosen, setChosen, shortcut, withKey, lacksTerminal } from "./shortcuts";
 import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, type MenuAt } from "./ui";
 
-interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string }
+interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string; /** Marked as production. */ guarded: boolean; known: string[]; device: Device }
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
 /** The page with the ping graph, MTR and iperf3. ask: what it was opened for, the last time. */
 interface Meter { on: boolean; at: number; full: boolean; name: string; live: boolean; ask: Asked }
@@ -77,6 +78,18 @@ function Host({ term, visible }: { term: Term; visible: boolean }) {
   useLayoutEffect(() => { ref.current!.append(term.el); term.mount(); }, [term]);
   useEffect(() => term.visible(visible), [term, visible]);
   return <div className="xthost" ref={ref} />;
+}
+
+/** Whether a terminal on production equipment is where it should be; "" for all others. */
+const seenAs = (p: Pane): Met => (p.state === "connected" ? meet({ title: p.title, known: p.known, home: p.device.home, now: p.device.now, raw: p.device.raw }) : "");
+const metOf = (p: Pane): Met => (p.guarded ? seenAs(p) : "");
+const wrong = (p: Pane) => { const m = metOf(p); return m === "other" || m === "moved" ? m : ""; };
+const usualName = (p: Pane) => p.device.home || p.known.at(-1) || p.title;
+
+/** Names the production equipment that something is about to be sent to. */
+function Where({ to }: { to: Pane[] }) {
+  const all = to.filter((p) => p.guarded);
+  return all.length > 0 && <div className="onprod"><Icon name="guard" /><ul aria-label={t("Production")}>{all.map((p) => { const bad = wrong(p); return <li key={p.id}>{bad && <b className="off"><Icon name="alert" />{wrongText(bad, p.device.now, usualName(p))}</b>}<span className={bad ? "" : "only"}>{t("Production")}: {p.title}</span></li>; })}</ul></div>;
 }
 
 /** What a session chooses itself, and what it gets from its folders. */
@@ -249,10 +262,11 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       mark: (mark) => patch({ mark }),
       lost: () => away(`${id} lost`),
       confirmPaste: (text, required) => new Promise((ok) => {
-        if (!required && !isRisky(text)) return ok(true);
+        const p = live.current.panes[id];
+        if (!required && !isRisky(text) && !(p && wrong(p))) return ok(true);
         const n = lineCount(text);
         setConfirm({ title: t("Paste {n} lines?", { n }), submit: t("Paste"), run: () => { ok(true); }, cancel: () => ok(false),
-          body: <><p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text.slice(0, 20_000))}</pre>{text.length > 20_000 && <p className="note">{t("Only the first part is shown here.")}</p>}</> });
+          body: <>{p && <Where to={[p]} />}<p>{t("Each line runs as soon as it is pasted.")}</p><pre>{showHidden(text.slice(0, 20_000))}</pre>{text.length > 20_000 && <p className="note">{t("Only the first part is shown here.")}</p>}</> });
       }),
       moving: () => !!going.current[live.current.panes[id]?.run ?? ""],
       unpasted: (why) => say(why === "offline" ? t("Nothing was pasted, because the terminal is not connected.") : t("Nothing was pasted, because a file is on its way in the terminal."), true),
@@ -273,6 +287,8 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       stayed: () => say(t("{name} stayed here, as the other window did not take it", { name: title }), true),
       offer: (offer) => { patch({ offer }); if (offer) hear(`${title}: ${offerText(offer)} ${reach()}`); },
       look: (scheme, kind, own, charset) => { mine = own; patch({ scheme, kind, keys: own, charset }); },
+      guarded: (guarded, known) => patch({ guarded, known }),
+      device: (device) => patch({ device }),
       waiting: (again, next) => { patch({ again, next }); if (next) hear(`${title}: ${t("Connects again by itself")}`); },
       key: (e) => {
         const name = keys.current.length || mine.length ? keyOf(e) : "", k = name && (mine.find((x) => x.key === name) ?? keys.current.find((x) => x.key === name));
@@ -286,13 +302,30 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       focus: () => setTabs((all) => all.map((x) => (x.focus !== id && leaves(x.layout).includes(id) ? turnTo(x, id) : x))),
     }, idle, ticket);
     if ("sessionId" in spec) void term.follow(() => ownSettings(spec.sessionId));
-    return { id, title, detail, state: idle && !ticket ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "" };
+    return { id, title, detail, state: idle && !ticket ? "closed" : "connecting", term, plain, log: "off", files: "", run: "", again: false, mark: "", offer: "", scheme: "", kind: "", keys: [], charset: "", guarded: false, known: [], device: { now: "", home: "", hushed: "" } };
   };
   const addTab = (p: Pane, front = true) => {
     setPanes((all) => ({ ...all, [p.id]: p }));
     setTabs((all) => [...all, { id: p.id, layout: { pane: p.id }, focus: p.id }]);
     if (front) goTo(p.id); else setCurrent((c) => c || p.id);
   };
+  // The name that is right is kept for the rest of the connection, and a new one for the next.
+  const warnedOf = useRef<Record<string, string>>({}), learnt = useRef<Record<string, string>>({});
+  useEffect(() => {
+    for (const p of Object.values(panes)) {
+      // Followed also without the mark, as it may come while the terminal is open.
+      const met = seenAs(p), { now, home } = p.device, bad = wrong(p);
+      if ((met === "same" || met === "first") && home !== now) p.term.settle({ home: now, hushed: "" });
+      // Once for each connection, so that one that is forgotten is not back at once.
+      if (!home) delete learnt.current[p.id];
+      else if (p.guarded && !learnt.current[p.id] && "sessionId" in p.term.spec) {
+        learnt.current[p.id] = home;
+        if (meet({ title: p.title, known: p.known, home: "", now: home }) === "first") api.knowPrompt(p.term.spec.sessionId, home).catch(fail);
+      }
+      if (bad && warnedOf.current[p.id] !== now) hear(`${p.title}: ${wrongText(bad, now, usualName(p))} ${reachAbove()}`);
+      if (bad) warnedOf.current[p.id] = now; else delete warnedOf.current[p.id];
+    }
+  }, [panes, fail]);
   // The tabs of the last run come back, but nothing that was typed in them.
   const [restored, setRestored] = useState(false);
   const revive = (json: string, connect: (spec: Spec) => boolean) => {
@@ -669,9 +702,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     };
     const risky = up.some((p) => isRisky(text(p)));
     const kinds = new Set(up.map(text)), shown = kinds.size === 1 ? text(up[0]) : up.map((p) => `${p.title}:\n${text(p)}`).join("\n\n");
-    if (!many && !ask && !risky) run();
+    if (!many && !ask && !risky && !wrong(up[0])) run();
     else setConfirm({ title: up.length === 1 ? t("Send to {name}?", { name: up[0].title }) : t("Send to {n} terminals?", { n: up.length }), submit: t("Send"), danger: risky, run,
-      body: <>{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{shown && <pre>{showHidden(shown)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p>{up.length < all.length && <p className="note">{left(all.filter((p) => !up.includes(p)))}</p>}</> });
+      body: <><Where to={up} />{risky && <p className="error">{t("The command may restart equipment or delete something.")}</p>}{shown && <pre>{showHidden(shown)}</pre>}<p className="note">{enter ? t("Enter is pressed afterwards.") : t("Enter is not pressed afterwards.")}{many && <><br />{up.map((p) => p.title).join(", ")}</>}</p>{up.length < all.length && <p className="note">{left(all.filter((p) => !up.includes(p)))}</p>}</> });
   };
   const sendSaved = (c: Command, scope: Scope) => { if (variables(c.text).length) setDialog({ k: "fill", v: c, scope }); else sendCommand(c.text, c.enter, c.confirm, scope, {}); };
   /** Started with a key, so there may be no panel to show how it goes. */
@@ -694,7 +727,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         } catch (e) { undo(); throw e; }
       };
       if (!isRiskyScript(x.source)) return await go();
-      setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: true, body: <p>{t("The command may restart equipment or delete something.")}</p>, run: () => go().catch(fail) });
+      setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: true, body: <><Where to={[p]} /><p>{t("The command may restart equipment or delete something.")}</p></>, run: () => go().catch(fail) });
     } catch (e) { fail(e); }
   };
   const byKey = useRef(new Set<string>()), told = useRef(new Set<string>()), scriptRef = useRef(runScript);
@@ -999,7 +1032,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     beside: (i: Item, side: "right" | "bottom") => { setPeek(false); openAtRef.current([i], { at: live.current.tabs.find((x) => x.id === live.current.current)?.focus ?? "", side }); },
     say: (text: string) => say(text),
     editSession: (id: string | null, folderId: string) => { if (id) api.session(id).then((v) => setDialog({ k: "session", v }), fail); else setDialog({ k: "session", v: newSession(folderId) }); },
-    duplicate: (id: string) => void api.session(id).then((v) => setDialog({ k: "session", v: { ...v, id: "", favorite: false, name: t("{name} (copy)", { name: v.name }) } }), fail),
+    duplicate: (id: string) => void api.session(id).then((v) => setDialog({ k: "session", v: { ...v, settings: { ...v.settings, promptNames: undefined }, id: "", favorite: false, name: t("{name} (copy)", { name: v.name }) } }), fail),
     moveTo: (what: { items: Item[]; folder?: Folder }, land: (folder: string) => Promise<void>) => setDialog({ k: "move-to", name: what.folder?.name ?? (what.items.length === 1 ? what.items[0].name : t("{n} sessions", { n: what.items.length })), not: what.folder?.id, land }),
     saveTemplate: (id: string) => void api.session(id).then((v) => setDialog({ k: "template", v }), fail),
     editFolder: (f: Folder | null, parentId: string) => setDialog({ k: "folder", v: f ?? { id: "", parentId, name: "", settings: {}, sessionCount: 0 } }),
@@ -1133,7 +1166,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
               onAnimationEnd={(e) => { if (e.target === e.currentTarget) e.currentTarget.style.animation = "none"; } /* or it plays again when the tab is moved */}
               onPointerDown={(e) => carry(e, { k: "tab", id: x.id }, all.length > 1 ? `${p.title} +${all.length - 1}` : p.title)} onContextMenu={(e) => { e.preventDefault(); tabMenu(e, x); }} onAuxClick={(e) => e.button === 1 && closeTab(x)}>
               <div role="tab" tabIndex={on ? 0 : -1} aria-selected={on} aria-controls="panes" className="name" onClick={pick} onKeyDown={key}>
-                <i key={how} onAnimationEnd={(e) => { e.currentTarget.style.animation = "none"; }} className={`dot ${how}`} role="img" aria-label={stateText[how]} /><span>{p.title}</span>{news && <em key={news} className={`mark ${news}`} role="img" aria-label={markText[news]} title={markText[news]}>{markSign[news]}</em>}{all.length > 1 && <small role="img" aria-label={t("{n} terminals", { n: all.length })}>{all.length}</small>}</div>
+                <i key={how} onAnimationEnd={(e) => { e.currentTarget.style.animation = "none"; }} className={`dot ${how}`} role="img" aria-label={stateText[how]} />{all.some((id) => panes[id]?.guarded) && <em className="guard" role="img" aria-label={t("Production")} title={t("Production")}><Icon name="guard" /></em>}<span>{p.title}</span>{news && <em key={news} className={`mark ${news}`} role="img" aria-label={markText[news]} title={markText[news]}>{markSign[news]}</em>}{all.length > 1 && <small role="img" aria-label={t("{n} terminals", { n: all.length })}>{all.length}</small>}</div>
               <button tabIndex={-1} title={all.length > 1 ? t("Close tab") : t("Close terminal")} aria-label={`${all.length > 1 ? t("Close tab") : t("Close terminal")}: ${p.title}`} onClick={() => closeTab(x)}><Icon name="close" /></button></div>;
           })}{meter && <div role="none" className={`tab${measuring ? " on" : ""}`} title={meter.name} onAuxClick={(e) => e.button === 1 && closeMeter()}>
               <div role="tab" tabIndex={measuring ? 0 : -1} aria-selected={measuring} aria-controls="measure" className="name" onClick={() => openMeter()} onKeyDown={(e) => {
@@ -1150,13 +1183,15 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
             {/* In the order they were made, so that moving a tab moves no terminal in the page. */}
             {layouts.flatMap((l) => Object.entries(l.rects).map(([id, own]) => ({ l, id, own }))).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map(({ l, id, own }) => {
               const p = panes[id], count = Object.keys(l.rects).length, many = count > 1, on = !measuring && l.id === current && (!l.max || l.max === id), all = l.max === id, r = all ? { x: 0, y: 0, w: 1, h: 1 } : own, twins = Object.keys(l.rects).filter((x) => panes[x]?.title === p?.title), others = many && all ? Object.keys(l.rects).filter((x) => x !== id && waits(x)) : [];
-              return p && <div key={id} role="group" aria-label={many ? t("{name}, {i} of {n}", { name: p.title, i: Object.keys(l.rects).indexOf(id) + 1, n: count }) : p.title} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}${p.state === "closed" && !p.again ? " ending" : ""}${p.state === "connecting" ? " joining" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
-                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h), ...(p.scheme && { "--term": themeOf(prefs, isDark, p.scheme).background }) } as React.CSSProperties}><Host term={p.term} visible={on} />
-                {many && <div className="strip" onMouseDown={(e) => { if (e.button === 0 && !(e.target as Element).closest("button")) { e.preventDefault(); p.term.focus(); } }} onPointerDown={(e) => carry(e, { k: "pane", id }, p.title)} onDoubleClick={(e) => { if (!(e.target as Element).closest("button")) enlarge(id); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); placeMenu(e, p); }}>
-                  <i className={`dot ${status(p)}`} role="img" aria-label={stateText[status(p)]} title={stateText[status(p)]} /><span>{p.title}{twins.length > 1 && ` (${twins.indexOf(id) + 1})`}{p.detail && p.detail !== p.title && <small className="mono">{p.detail}</small>}</span>{all && <small>{t("{n} hidden", { n: count - 1 })}</small>}{others.length > 0 && <button tabIndex={-1} className="primary" onClick={() => show(others[0])}>{t("{name} is waiting for you", { name: panes[others[0]].title })}</button>}
-                  <button tabIndex={-1} title={t("Move and arrange…")} aria-label={`${t("Move and arrange…")} ${p.title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); placeMenu({ clientX: r.left, clientY: r.bottom }, p); }}><Icon name="list" /></button>
+              const bad = p && wrong(p), name = p && (many ? t("{name}, {i} of {n}", { name: p.title, i: Object.keys(l.rects).indexOf(id) + 1, n: count }) : p.title);
+              return p && <div key={id} role="group" aria-label={p.guarded ? `${t("Production")}: ${name}${bad ? `. ${wrongText(bad, p.device.now, usualName(p))}` : ""}` : name} className={`pane${many && tab?.focus === id ? " focus" : ""}${many ? " many" : ""}${p.guarded ? " prod" : ""}${p.state === "closed" && !p.again ? " ending" : ""}${p.state === "connecting" ? " joining" : ""}`} hidden={!on} onContextMenu={(e) => paneMenu(e, p)} onMouseDown={(e) => middle(e, p)} onAuxClick={(e) => middle(e, p)}
+                style={{ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h), ...(p.scheme && { "--term": themeOf(prefs, isDark, p.scheme).background }) } as React.CSSProperties}>{bad && p.device.hushed !== p.device.now && <WrongStrip met={bad} now={p.device.now} usual={usualName(p)} back={() => p.term.focus()} hide={() => { p.term.focus(); p.term.settle({ hushed: p.device.now }); }} leave={() => { p.term.focus(); p.term.disconnect(); }}
+                  right={() => { p.term.focus(); p.term.settle({ home: p.device.now }); if ("sessionId" in p.term.spec) api.knowPrompt(p.term.spec.sessionId, p.device.now).catch(fail); }} />}<Host term={p.term} visible={on} />
+                {(many || p.guarded) && <div className="strip" onMouseDown={(e) => { if (e.button === 0 && !(e.target as Element).closest("button")) { e.preventDefault(); p.term.focus(); } }} onPointerDown={(e) => { if (many) carry(e, { k: "pane", id }, p.title); }} onDoubleClick={(e) => { if (many && !(e.target as Element).closest("button")) enlarge(id); }} onContextMenu={(e) => { if (!many) return; e.preventDefault(); e.stopPropagation(); placeMenu(e, p); }}>
+                  <i className={`dot ${status(p)}`} role="img" aria-label={stateText[status(p)]} title={stateText[status(p)]} />{p.guarded && <b className="badge"><Icon name="guard" /><span>{t("Production")}</span></b>}<span>{p.title}{twins.length > 1 && ` (${twins.indexOf(id) + 1})`}{p.detail && p.detail !== p.title && <small className="mono">{p.detail}</small>}</span>{p.guarded && p.state === "connected" && p.device.now && (bad ? p.device.hushed === p.device.now : !named(p.title, p.device.now) && !sameDevice(p.detail, p.device.now)) && <small className={`says${bad ? " off" : ""}`} title={t("The prompt says {name}", { name: p.device.now })}>{bad && <Icon name="alert" />}<span>{t("The prompt says {name}", { name: p.device.now })}</span>{bad && <span aria-hidden="true">{p.device.now}</span>}</small>}{all && <small>{t("{n} hidden", { n: count - 1 })}</small>}{others.length > 0 && <button tabIndex={-1} className="primary" onClick={() => show(others[0])}>{t("{name} is waiting for you", { name: panes[others[0]].title })}</button>}
+                  {many && <><button tabIndex={-1} title={t("Move and arrange…")} aria-label={`${t("Move and arrange…")} ${p.title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); placeMenu({ clientX: r.left, clientY: r.bottom }, p); }}><Icon name="list" /></button>
                   <button tabIndex={-1} title={all ? t("Show all") : t("Show alone")} aria-label={`${all ? t("Show all") : t("Show alone")}: ${p.title}`} onClick={() => enlarge(id)}><Icon name={all ? "less" : "more"} /></button>
-                  <button tabIndex={-1} title={t("Close terminal")} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(id)}><Icon name="close" /></button></div>}
+                  <button tabIndex={-1} title={t("Close terminal")} aria-label={`${t("Close terminal")}: ${p.title}`} onClick={() => close(id)}><Icon name="close" /></button></>}</div>}
                 {waits(id) && tab?.focus !== id && <button className="primary waiting" onClick={() => p.term.focus()}>{t("Waiting for you")}</button>}
                 {p.run && moves[p.run] ? <MoveStrip m={moves[p.run]} back={() => p.term.focus()} onError={fail} /> : p.offer && p.state === "connected" && <OfferStrip dir={p.offer} back={() => p.term.focus()} yes={() => answerOffer(p, true)} no={() => answerOffer(p, false)} />}
                 {p.state === "closed" && p.again && <RetryStrip next={p.next} now={() => { p.term.focus(); p.term.connect(); }} stop={() => { p.term.focus(); p.term.disconnect(); }} />}

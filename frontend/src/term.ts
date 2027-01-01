@@ -53,6 +53,10 @@ export interface Hooks {
   offer(dir: "send" | "receive"): void;
   /** Colours, kind of equipment and keys of the session itself. */
   look(scheme: string, kind: string, keys: KeyMap[], charset: string): void;
+  /** Whether the session is marked as production, and what its equipment is known to call itself. */
+  guarded(on: boolean, known: string[]): void;
+  /** What the equipment calls itself now. */
+  device(d: Device): void;
   /** Names the terminal for moving files; empty when it cannot. */
   files(id: string): void;
   /** Another window has it now, with its connection. */
@@ -62,10 +66,13 @@ export interface Hooks {
 }
 export type Mark = "" | "output" | "bell" | "lost";
 const MARKS: Mark[] = ["", "output", "bell", "lost"]; // the later ones say more
+/** now: the name in the prompt. raw: what it was cut from, when that is a guess. home: the one that was right in this connection. hushed: one the user has seen the warning about. */
+export interface Device { now: string; raw?: string; home: string; hushed: string }
+const NOWHERE: Device = { now: "", home: "", hushed: "" };
 interface Look { scheme: string; kind: string; keys: KeyMap[]; charset: string; columns?: number }
 /** What a terminal takes along to another window, beside its screen. */
 const BAR = 14; // the room xterm.js keeps for its scroll bar
-interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; cols: number; rows: number; /** See Term.user. */ user?: string; userAt?: string; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
+interface Baggage { look?: Look; term: string; files: string; log: LogState; offer: string; device?: Device; cols: number; rows: number; /** See Term.user. */ user?: string; userAt?: string; /** It has a connection. */ up: boolean; /** The equipment has chosen this many columns. */ asked?: number }
 export interface Retry { at: number; n: number; of: number }
 export type LogState = "off" | "on" | "paused";
 
@@ -143,7 +150,7 @@ export class Term {
   user = "";
   /** Where that name was typed, in the words of the core, which uses it nowhere else. */
   private userAt = "";
-  private told: { look?: Look; term: string; files: string; log: LogState; offer: string } = { term: "", files: "", log: "off", offer: "" };
+  private told: { look?: Look; term: string; files: string; log: LogState; offer: string; device: Device } = { term: "", files: "", log: "off", offer: "", device: NOWHERE };
 
   constructor(readonly spec: Spec, prefs: Preferences, private dark: boolean, private hooks: Hooks, private idle = false, private ticket = "") {
     this.globalPrefs = prefs;
@@ -233,8 +240,12 @@ export class Term {
   applySession(settings: Settings, inherited: Effective) {
     this.sessionSettings = settings;
     this.inherited = inherited;
+    this.hooks.guarded(settings.production ?? inherited.production, settings.promptNames ?? []);
     this.apply(this.globalPrefs, this.dark);
   }
+
+  /** Notes what the user, or a comparison, has settled about the name in the prompt. */
+  settle(d: Partial<Device>) { this.hooks.device((this.told.device = { ...this.told.device, ...d })); }
 
   get preferences(): Preferences { return this.prefs; }
 
@@ -354,12 +365,13 @@ export class Term {
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
       else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "", columns: m.columns ?? 0 });
+      else if (m.type === "device") this.settle({ now: m.text, raw: m.raw });
       else if (m.type === "log") this.hooks.log((this.told.log = m.state), true);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
         else {
           if (m.user) { this.user = m.user; this.userAt = m.userAt ?? ""; }
-          if (m.state === "connected") { this.up = performance.now(); this.told.offer = ""; this.hooks.term((this.told.term = m.term ?? "")); this.hooks.files((this.told.files = m.files ? m.term : "")); }
+          if (m.state === "connected") { this.up = performance.now(); this.told.offer = ""; this.settle(NOWHERE); this.hooks.term((this.told.term = m.term ?? "")); this.hooks.files((this.told.files = m.files ? m.term : "")); }
           this.set(m.state);
         }
       }
@@ -436,12 +448,13 @@ export class Term {
       if (d.look) this.dress(d.look);
       this.asked = d.asked ?? 0;
       this.user = d.user ?? ""; this.userAt = d.userAt ?? "";
-      this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer };
+      this.told = { look: d.look, term: d.term, files: d.files, log: d.log, offer: d.offer, device: d.device ?? NOWHERE };
       if (!d.up) return;
       this.up = performance.now();
       this.hooks.term(d.term);
       this.hooks.files(d.files);
       this.hooks.log(d.log);
+      this.hooks.device(this.told.device);
       if (d.offer) this.hooks.offer(d.offer as "send" | "receive");
       this.set("connected");
     } else if (m.type === "move-settled") this.xterm.write("", () => {

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import type { Retry } from "./term";
+import { Strip } from "./moves";
 import { Icon } from "./ui";
 
 export interface Said { id: number; text: string; error: boolean; n: number; act?: { label: string; run: () => void } }
@@ -50,4 +51,13 @@ export function RetryStrip({ next, now, stop }: { next?: Retry; now: () => void;
   return <div className="retry" role="group" aria-label={t("Connects again by itself")}><i className="dot again" />
     <span>{next ? <>{t("Connects again in {n} s", { n: left })}<small>{t("Attempt {n} of {of}", { n: next.n, of: next.of })}</small></> : t("Connects again by itself")}</span>
     <button className="primary" onClick={now}>{t("Connect now")}</button><button onClick={stop}>{t("Stop")}</button></div>;
+}
+
+/** What is wrong with the name in the prompt, for the eye and for the ear. */
+export const wrongText = (met: "other" | "moved", now: string, usual: string) => (met === "moved" ? t("You are now on {name}, not on {usual}.", { name: now, usual }) : t("This is {name}, not {usual}.", { name: now, usual }));
+/** Production equipment that has another name than expected. It stays until it is dealt with, and keeps nobody from typing. */
+export function WrongStrip({ met, now, usual, right, hide, leave, back }: { met: "other" | "moved"; now: string; usual: string; right: () => void; hide: () => void; leave: () => void; back: () => void }) {
+  return <Strip kind="warned" label={t("Another device than expected")} back={back}><Icon name="alert" />
+    <span><b>{wrongText(met, now, usual)}</b><small>{met === "moved" ? t("What you type goes to {name}.", { name: now }) : t("If it is the right one, the name is remembered.")}</small></span>
+    <span className="does">{met === "moved" ? <button onClick={hide}>{t("Understood")}</button> : <><button onClick={right}>{t("It is the right one")}</button><button className="primary" onClick={leave}>{t("Disconnect")}</button></>}</span></Strip>;
 }

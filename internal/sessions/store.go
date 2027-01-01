@@ -174,7 +174,7 @@ func (f *Folder) check() error {
 	}
 	f.Settings.LegacyAlgorithms, f.Settings.AllowPlaintext, f.Settings.Forwards = false, false, nil
 	f.Settings.ProxyCommand, f.Settings.RemoteCommand, f.Settings.Serial = "", "", nil
-	f.Settings.LoginSteps = nil
+	f.Settings.LoginSteps, f.Settings.PromptNames = nil, nil
 	return f.Settings.validate()
 }
 
@@ -327,6 +327,54 @@ func (st *Store) SetKey(ctx context.Context, id, key string) error {
 	return tx.Commit()
 }
 
+// KnowPrompt remembers a name that the equipment of a session has in its prompt,
+// so that it is not taken for another one. The oldest goes when there are many.
+// It reports whether the name was new.
+func (st *Store) KnowPrompt(ctx context.Context, id, name string) (bool, error) {
+	if !promptName.MatchString(name) {
+		return false, errors.New("invalid name in the prompt")
+	}
+	st.writeMu.Lock()
+	defer st.writeMu.Unlock()
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	// Only this is written, as it happens by itself beside what the user does.
+	var raw string
+	if err := tx.QueryRowContext(ctx, "SELECT settings FROM sessions WHERE id=?", id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	var settings map[string]json.RawMessage
+	var names []string
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return false, err
+	}
+	if old := settings["promptNames"]; old != nil {
+		if err := json.Unmarshal(old, &names); err != nil {
+			return false, err
+		}
+	}
+	if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+		return false, nil
+	}
+	names = append(names, name)
+	if settings == nil {
+		settings = map[string]json.RawMessage{}
+	}
+	if settings["promptNames"], err = json.Marshal(names[max(0, len(names)-maxPromptNames):]); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET settings=? WHERE id=?", js(settings), id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
 const insertFolder = "INSERT INTO folders(id,parent_id,name,settings,created_at,updated_at) VALUES(?,?,?,?,?,?)"
 
 // insert writes checked folders and sessions in one transaction.
@@ -426,7 +474,7 @@ type Into struct {
 }
 
 // notInherited are the settings that only count for the session itself.
-var notInherited = map[string]bool{"legacyAlgorithms": true, "allowPlaintext": true, "forwards": true, "proxyCommand": true, "remoteCommand": true, "loginSteps": true, "serial": true}
+var notInherited = map[string]bool{"legacyAlgorithms": true, "allowPlaintext": true, "forwards": true, "proxyCommand": true, "remoteCommand": true, "loginSteps": true, "serial": true, "promptNames": true}
 
 // under gives s what it would have inherited from up, whose folder is not made.
 func (into *Into) under(s *Settings, up Settings) {
@@ -768,7 +816,7 @@ type Change struct {
 // together lists the settings that Change may touch: those a folder can have.
 // What weakens security is decided for one session at a time.
 var together = strings.Fields(`username port credentialId key jumpHostId keepaliveSec connectTimeoutSec termType logEnabled proxy
-	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand noPager scheme charset columns`)
+	logName logAppend logDaily logLine logHeader logFooter charDelayMs lineDelayMs pastePrompt antiIdleSec antiIdleText deviceKind configCommand noPager scheme charset columns production`)
 
 // Edit changes several sessions, or none if one of them does not allow it.
 func (st *Store) Edit(ctx context.Context, c Change) error {

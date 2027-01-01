@@ -36,6 +36,10 @@ export interface Settings {
   charset?: string;
   /** The width of the terminal; 0 follows the window. */
   columns?: number;
+  /** Equipment where a mistake is felt by others. */
+  production?: boolean;
+  /** What the equipment of this session calls itself, where that is not the name of the session. */
+  promptNames?: string[];
   fontFamily?: string; fontSize?: number; scrollback?: number; screenReader?: boolean; lineHeight?: number; letterSpacing?: number;
   cursorStyle?: "block" | "bar" | "underline"; cursorBlink?: boolean; boldBright?: boolean; contrast?: number;
   bell?: "off" | "mark" | "sound"; activity?: boolean; scrollSpeed?: number; fastScroll?: number; typeScrolls?: boolean; keepErased?: boolean;
@@ -64,7 +68,7 @@ export interface Serial { baud?: number; dataBits?: number; parity?: string; sto
 export interface Folder { id: string; parentId: string; name: string; settings: Settings; sessionCount: number }
 export interface Item { id: string; folderId: string; name: string; host: string; protocol: string; favorite: boolean }
 export interface Session extends Item { description: string; tags: string[]; meta: Record<string, string>; settings: Settings }
-export interface Effective extends Required<Omit<Settings, "forwards" | "serial">> { origin: Record<string, string> }
+export interface Effective extends Required<Omit<Settings, "forwards" | "serial" | "promptNames">> { origin: Record<string, string> }
 export interface Tree { folders: Folder[]; rootCount: number; favorites: Item[]; recent: Item[] }
 export interface Profile {
   id: string; name: string; username: string; usernameRef: string; passwordRef: string; otpRef: string;
@@ -212,6 +216,7 @@ export const api = {
   children: (folder: string, offset: number, limit: number) => s<Item[]>("Children", folder, offset, limit),
   search: (q: string) => s<Item[]>("Search", q),
   session: (id: string) => s<Session>("Get", id),
+  knowPrompt: (id: string, name: string) => s<void>("KnowPrompt", id, name),
   inherited: (folder: string) => s<Effective>("Inherited", folder),
   saveSession: (x: Session) => s<Session>("Save", x),
   deleteSessions: (ids: string[]) => s<void>("Delete", ids),
