@@ -148,7 +148,7 @@ export interface DataState { dir: string; standard: string; fixed: boolean; clou
 export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"; name: string }[]; count: number }
 /** A backup that was chosen. password: it must be typed. */
 export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
-export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string; /** Something would have opened or run by itself, and does not any more. */ quiet?: boolean; /** Sessions and folders that start a program on this computer to connect. */ programs?: number }
+export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string; /** Something would have opened or run by itself, and does not any more. */ quiet?: boolean; /** Sessions and folders that start a program on this computer to connect. */ programs?: number; /** Sessions that were allowed old encryption, and are not any more. */ legacy?: number }
 export interface Place { kind: string; name: string; path: string }
 export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
 

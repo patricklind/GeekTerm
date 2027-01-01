@@ -92,6 +92,26 @@ describe("offline terminal diagnostics", () => {
     expect(performance.now() - from).toBeLessThan(1000);
   });
 
+  test("rows of digits and letters do not hold up the window", () => {
+    // Each line took the square of its length: most of a second for these.
+    for (const unit of ["1", "a1", "1."]) {
+      const text = `${unit.repeat(4095).slice(0, 4095)}\n`.repeat(63), from = performance.now();
+      diagnose(text);
+      expect(performance.now() - from, unit).toBeLessThan(250);
+    }
+    // The name was looked for once for each counter in a line: some seconds.
+    const name = `${"1".repeat(1000)}2${"1".repeat(1000)}`, line = (i: number) => `${"1".repeat(3000)}${i} ${"1 CRC ".repeat(200)}`.slice(0, 4095);
+    const text = [`${name} is up`, ...Array.from({ length: 61 }, (_, i) => line(i))].join("\n"), from = performance.now();
+    expect(diagnose(text)).toHaveLength(61);
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
+  test("a name of an interface has a digit, or is one of those without", () => {
+    const of = (name: string) => diagnose(`${name} is up\n7 input errors`)[0].evidence;
+    for (const name of ["Gi1/0/1", "1", "lo", "LO", "mgmt", "mgmt_x", "ge-0/0/1.0"]) expect(of(name), name).toBe(`${name}: 7 input errors`);
+    for (const name of ["this", "lox", "xlo", "amgmt"]) expect(of(name), name).toBe("7 input errors");
+  });
+
   test("says so when a long line was left out", () => {
     const left = "Lines of more than 4096 characters were left out", long = "Gi1/0/9 is down, line protocol is down ".padEnd(4097, "x");
     expect(diagnose(`${long}\nGi1/0/1 is down, line protocol is down`).map((f) => f.title)).toEqual(["Interface is down", left]);

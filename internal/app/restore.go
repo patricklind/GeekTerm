@@ -17,6 +17,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/vault"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -48,6 +49,7 @@ type plan struct {
 	SyncKey  string `json:"syncKey,omitempty"`
 	Quiet    bool   `json:"quiet,omitempty"`    // something would have run by itself, and does not any more
 	Programs int    `json:"programs,omitempty"` // sessions and folders that start a program to connect
+	Legacy   int    `json:"legacy,omitempty"`   // sessions that were allowed old encryption, and are not any more
 }
 
 // Restored tells what happened when the files changed places.
@@ -60,6 +62,7 @@ type Restored struct {
 	// See plan.
 	Quiet    bool `json:"quiet"`
 	Programs int  `json:"programs"`
+	Legacy   int  `json:"legacy"`
 }
 
 var rename = os.Rename // fails in tests
@@ -117,7 +120,7 @@ func swap(dir string) error {
 	}
 	// The key in dir is the one of the backup already.
 	keyMoved := func() bool { return p.Key && !exists(at(ready, vault.FileName)) }
-	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync, Quiet: p.Quiet, Programs: p.Programs}
+	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync, Quiet: p.Quiet, Programs: p.Programs, Legacy: p.Legacy}
 	if !over() {
 		err := func() error {
 			if err := os.MkdirAll(kept, 0o700); err != nil {
@@ -504,19 +507,15 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 		}
 	}
 	// The program for local terminals can be any, also one on the network.
-	prefs := map[string]json.RawMessage{}
 	v, err := db.Setting(ctx, "preferences")
 	if err != nil {
 		return err
 	}
-	if v != "" && json.Unmarshal([]byte(v), &prefs) == nil {
-		for k, x := range prefs { // a name is found in any case
-			if strings.EqualFold(k, "shell") {
-				p.Quiet = p.Quiet || string(x) != `""`
-				delete(prefs, k)
-			}
+	if text, gone, err := without(v, "shell"); err == nil && len(gone) > 0 {
+		for _, x := range gone {
+			p.Quiet = p.Quiet || string(x) != `""`
 		}
-		if err := db.SetSetting(ctx, "preferences", string(pack(prefs))); err != nil {
+		if err := db.SetSetting(ctx, "preferences", text); err != nil {
 			return err
 		}
 	}
@@ -540,8 +539,107 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 	if err := db.SetSetting(ctx, schedulesKey, v); err != nil {
 		return err
 	}
-	return db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')
-		+ (SELECT COUNT(*) FROM folders WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')`).Scan(&p.Programs)
+	return forbid(ctx, db, p)
+}
+
+// forbid takes back the permission to use old encryption. It was given on the
+// computer that made the backup, for the servers it had then. Programs that
+// connect are only counted, as a session is of no use without its own.
+func forbid(ctx context.Context, db *database.DB, p *plan) error {
+	changed := map[int64]string{} // by the row, as the ID is what the file says
+	look := func(table string, each func(row int64, text string) (string, error)) error {
+		rows, err := db.QueryContext(ctx, "SELECT rowid, settings FROM "+table)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var row int64
+			var text string
+			if err := rows.Scan(&row, &text); err != nil {
+				return err
+			}
+			text, err := each(row, text)
+			if err != nil {
+				return err
+			}
+			// As it is read later, also when a name is there twice. What cannot
+			// be read then must not take the place of data that can.
+			set := sessions.Settings{}
+			if err := json.Unmarshal([]byte(text), &set); err != nil {
+				return fmt.Errorf("the backup is damaged: %w", err)
+			}
+			if set.ProxyCommand != "" {
+				p.Programs++
+			}
+		}
+		return rows.Err()
+	}
+	if err := look("folders", func(_ int64, text string) (string, error) { return text, nil }); err != nil { // they cannot allow it
+		return err
+	}
+	if err := look("sessions", func(row int64, text string) (string, error) {
+		now, gone, err := without(text, "legacyAlgorithms")
+		if err != nil {
+			return "", fmt.Errorf("the backup is damaged: %w", err)
+		}
+		if len(gone) == 0 {
+			return text, nil
+		}
+		was := sessions.Settings{}
+		if json.Unmarshal([]byte(text), &was) == nil && was.LegacyAlgorithms {
+			p.Legacy++
+		}
+		changed[row] = now
+		return now, nil
+	}); err != nil {
+		return err
+	}
+	for row, text := range changed {
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET settings=? WHERE rowid=?", text, row); err != nil {
+			return err
+		}
+	}
+	// The same as at the start, where it would be too late to say no.
+	if _, err := sessions.NewStore(ctx, db); err != nil {
+		return fmt.Errorf("the backup is damaged: %w", err)
+	}
+	return nil
+}
+
+// without takes a name, in any case, out of a JSON object, and gives what it
+// held. The others keep their order, as the last one counts when a name is
+// there twice.
+func without(text, name string) (string, []json.RawMessage, error) {
+	all := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(text), &all); err != nil || len(all) == 0 {
+		return text, nil, err
+	}
+	var gone []json.RawMessage
+	out := []byte("{")
+	d := json.NewDecoder(strings.NewReader(text))
+	if _, err := d.Token(); err != nil { // the bracket
+		return text, nil, err
+	}
+	for d.More() {
+		k, err := d.Token()
+		if err != nil {
+			return text, nil, err
+		}
+		var v json.RawMessage
+		if err := d.Decode(&v); err != nil {
+			return text, nil, err
+		}
+		if strings.EqualFold(k.(string), name) {
+			gone = append(gone, v)
+			continue
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, pack(k)...), ':'), v...)
+	}
+	return string(append(out, '}')), gone, nil
 }
 
 func former(x syncConfig) syncConfig {

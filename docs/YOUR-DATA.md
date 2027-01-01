@@ -26,7 +26,7 @@ The standard folder is `~/Library/Application Support/GeekTerm` on macOS and `%A
 | The password for the lock: after this, the one from the backup counts | The list of host keys, logs and saved output |
 | Saved configurations, but they can only be opened with the keychain of the computer that read them | |
 
-Nothing in a backup starts by itself. The schedules in it are turned off, no sessions open when GeekTerm starts, and local terminals use the standard shell, until you choose otherwise. If sessions or folders in it start a program on this computer to connect, GeekTerm says how many: look at **Proxy command** in them first if the backup is not your own. While a backup waits to be put back, the encryption and the synchronisation cannot be changed.
+Nothing in a backup starts by itself. The schedules in it are turned off, no sessions open when GeekTerm starts, and local terminals use the standard shell, until you choose otherwise. If sessions or folders in it start a program on this computer to connect, GeekTerm says how many: look at **Proxy command** in them first if the backup is not your own. Permission to use old encryption does not come along either: GeekTerm says how many sessions had it, and you allow it again in those whose equipment cannot be upgraded. That also counts when you go back to what you had before. While a backup waits to be put back, the encryption and the synchronisation cannot be changed.
 
 The synchronisation is off after a backup has been put back. Turn it on again when you have looked at the data. The backup then counts as a new computer: nothing is deleted on the others, what they have changed since is kept, and what was deleted since the backup comes back on all of them.
 
