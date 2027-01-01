@@ -6,6 +6,7 @@
 - Permission to use old encryption no longer comes along when a backup is put back. GeekTerm says how many sessions had it, and you allow it again in those whose equipment cannot be upgraded.
 
 ### Fixes
+- A backup with sessions that cannot be read is refused before it takes the place of your data.
 - Checking unusual terminal text, such as long rows of digits, no longer stops the window for a moment or some seconds.
 - What is new in a version is shown without signs such as ### and ** in the window for updates.
 - The numbers of the steps from 10 in MTR are on one line.

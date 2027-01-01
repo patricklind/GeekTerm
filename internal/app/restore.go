@@ -507,19 +507,15 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 		}
 	}
 	// The program for local terminals can be any, also one on the network.
-	prefs := map[string]json.RawMessage{}
 	v, err := db.Setting(ctx, "preferences")
 	if err != nil {
 		return err
 	}
-	if v != "" && json.Unmarshal([]byte(v), &prefs) == nil {
-		for k, x := range prefs { // a name is found in any case
-			if strings.EqualFold(k, "shell") {
-				p.Quiet = p.Quiet || string(x) != `""`
-				delete(prefs, k)
-			}
+	if text, gone, err := without(v, "shell"); err == nil && len(gone) > 0 {
+		for _, x := range gone {
+			p.Quiet = p.Quiet || string(x) != `""`
 		}
-		if err := db.SetSetting(ctx, "preferences", string(pack(prefs))); err != nil {
+		if err := db.SetSetting(ctx, "preferences", text); err != nil {
 			return err
 		}
 	}
@@ -551,7 +547,7 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 // connect are only counted, as a session is of no use without its own.
 func forbid(ctx context.Context, db *database.DB, p *plan) error {
 	changed := map[int64]string{} // by the row, as the ID is what the file says
-	look := func(table string, each func(row int64, text string) string) error {
+	look := func(table string, each func(row int64, text string) (string, error)) error {
 		rows, err := db.QueryContext(ctx, "SELECT rowid, settings FROM "+table)
 		if err != nil {
 			return err
@@ -563,37 +559,39 @@ func forbid(ctx context.Context, db *database.DB, p *plan) error {
 			if err := rows.Scan(&row, &text); err != nil {
 				return err
 			}
-			// As it is read later, also when a name is there twice.
+			text, err := each(row, text)
+			if err != nil {
+				return err
+			}
+			// As it is read later, also when a name is there twice. What cannot
+			// be read then must not take the place of data that can.
 			set := sessions.Settings{}
-			if json.Unmarshal([]byte(each(row, text)), &set) == nil && set.ProxyCommand != "" {
+			if err := json.Unmarshal([]byte(text), &set); err != nil {
+				return fmt.Errorf("the backup is damaged: %w", err)
+			}
+			if set.ProxyCommand != "" {
 				p.Programs++
 			}
 		}
 		return rows.Err()
 	}
-	if err := look("folders", func(_ int64, text string) string { return text }); err != nil { // they cannot allow it
+	if err := look("folders", func(_ int64, text string) (string, error) { return text, nil }); err != nil { // they cannot allow it
 		return err
 	}
-	if err := look("sessions", func(row int64, text string) string {
-		set, was := map[string]json.RawMessage{}, sessions.Settings{}
-		if json.Unmarshal([]byte(text), &set) != nil {
-			return text // it cannot be used either
+	if err := look("sessions", func(row int64, text string) (string, error) {
+		now, gone, err := without(text, "legacyAlgorithms")
+		if err != nil {
+			return "", fmt.Errorf("the backup is damaged: %w", err)
 		}
-		found := false
-		for k := range set { // a name is found in any case
-			if strings.EqualFold(k, "legacyAlgorithms") {
-				found = true
-				delete(set, k)
-			}
+		if len(gone) == 0 {
+			return text, nil
 		}
-		if !found {
-			return text
-		}
+		was := sessions.Settings{}
 		if json.Unmarshal([]byte(text), &was) == nil && was.LegacyAlgorithms {
 			p.Legacy++
 		}
-		changed[row] = string(pack(set))
-		return changed[row]
+		changed[row] = now
+		return now, nil
 	}); err != nil {
 		return err
 	}
@@ -602,7 +600,46 @@ func forbid(ctx context.Context, db *database.DB, p *plan) error {
 			return err
 		}
 	}
+	// The same as at the start, where it would be too late to say no.
+	if _, err := sessions.NewStore(ctx, db); err != nil {
+		return fmt.Errorf("the backup is damaged: %w", err)
+	}
 	return nil
+}
+
+// without takes a name, in any case, out of a JSON object, and gives what it
+// held. The others keep their order, as the last one counts when a name is
+// there twice.
+func without(text, name string) (string, []json.RawMessage, error) {
+	all := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(text), &all); err != nil || len(all) == 0 {
+		return text, nil, err
+	}
+	var gone []json.RawMessage
+	out := []byte("{")
+	d := json.NewDecoder(strings.NewReader(text))
+	if _, err := d.Token(); err != nil { // the bracket
+		return text, nil, err
+	}
+	for d.More() {
+		k, err := d.Token()
+		if err != nil {
+			return text, nil, err
+		}
+		var v json.RawMessage
+		if err := d.Decode(&v); err != nil {
+			return text, nil, err
+		}
+		if strings.EqualFold(k.(string), name) {
+			gone = append(gone, v)
+			continue
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, pack(k)...), ':'), v...)
+	}
+	return string(append(out, '}')), gone, nil
 }
 
 func former(x syncConfig) syncConfig {

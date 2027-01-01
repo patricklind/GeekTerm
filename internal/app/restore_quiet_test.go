@@ -120,6 +120,53 @@ func TestOldEncryptionIsNotAllowedByABackup(t *testing.T) {
 	}
 }
 
+// Taking a name out must not change which of the others counts.
+func TestTheLastOfTwoNamesStillCounts(t *testing.T) {
+	ctx := context.Background()
+	home, bak := withBackup(t, false)
+	db := must(sql.Open("sqlite", bak))
+	must(db.Exec("UPDATE sessions SET settings=?", `{"proxyCommand":"touch /tmp/never","ProxyCOMMAND":"","legacyAlgorithms":true}`))
+	must(0, db.Close())
+	must(0, stage(ctx, home, bak, "", nil))
+	must(0, swap(home))
+	if r := readRestored(home); r == nil || r.Legacy == 0 || r.Programs != 0 {
+		t.Error("counted wrong", r)
+	}
+	_, now := boot(t, home)
+	defer (*now).Close()
+	tx := must((*now).DB.BeginTx(ctx, nil))
+	_, list, err := sessions.AllIn(ctx, tx)
+	tx.Rollback()
+	if err != nil || len(list) == 0 {
+		t.Fatal(list, err)
+	}
+	for _, x := range list {
+		if x.Settings.ProxyCommand != "" || x.Settings.LegacyAlgorithms {
+			t.Error("a program that was switched off runs", x.Settings)
+		}
+	}
+}
+
+// It could not be opened after it had taken the place of the data.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	for _, q := range []string{
+		`UPDATE sessions SET settings='{"port":22'`,
+		`UPDATE sessions SET settings='{"port":"x"}'`,
+		`UPDATE sessions SET settings='{"legacyAlgorithms":true} x'`,
+		`UPDATE sessions SET tags='['`,
+		`INSERT INTO folders(id,name,settings,created_at,updated_at) VALUES('f','f','{',0,0)`,
+	} {
+		home, bak := withBackup(t, false)
+		db := must(sql.Open("sqlite", bak))
+		must(db.Exec(q))
+		must(0, db.Close())
+		if err := stage(ctx, home, bak, "", nil); err == nil || waiting(home) != nil {
+			t.Error("taken", q, err)
+		}
+	}
+}
+
 func TestBackupWithATrigger(t *testing.T) {
 	ctx := context.Background()
 	home, bak := withBackup(t, false)
