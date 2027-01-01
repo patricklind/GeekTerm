@@ -119,6 +119,8 @@ jobs:
       - name: Libraries for the window
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./cmd/... ./internal/... ./packaging/...
+      - name: Let programs send ping, as most desktops do
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: go test -race ./internal/... ./packaging/...
 
   # Against the real programs of others, in containers on the runner.

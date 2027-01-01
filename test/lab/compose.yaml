@@ -4,7 +4,7 @@ services:
   server:
     build: {context: ., target: server}
     environment: [LAB_PASSWORD]
-    ports: ["127.0.0.1:22022:22", "127.0.0.1:22023:2022"]
+    ports: ["127.0.0.1:22022:22", "127.0.0.1:22023:2022", "127.0.0.1:22027:5201", "127.0.0.1:22027:5201/udp"]
     networks: [outside, inside]
     init: true
   small:
@@ -17,6 +17,15 @@ services:
     build: {context: ., target: server}
     environment: [LAB_PASSWORD]
     networks: [inside]
+    init: true
+  way: # four computers in a row, for mtr. It has no network but its own
+    build: {context: ., target: server}
+    command: [sh, /way.sh]
+    network_mode: none
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    devices: [/dev/net/tun] # for a router with MPLS that the test plays
+    security_opt: ["systempaths=unconfined", "apparmor=unconfined"] # so that it can turn on routing for itself, also on Ubuntu
+    healthcheck: {test: [CMD, test, -e, /tmp/ready], interval: 1s, retries: 30}
     init: true
 networks:
   outside:

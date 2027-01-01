@@ -13,10 +13,23 @@ test("the buttons under a terminal are one step from it", () => {
   expect(nextArea(find, bar)).toBe(list);
   expect(nextArea(find, null)).toBe(list);
 });
+test("the tools at the edge of the window are one step from the toolbar", () => {
+  const rail = el("rail", ".rail"), find = page([".tree", list], [".xterm-helper-textarea", term], [".rail button", rail], [".toolbar", bar]);
+  expect(nextArea(find, term)).toBe(rail);
+  expect(nextArea(find, rail)).toBe(bar);
+  expect(nextArea(find, bar)).toBe(list);
+});
 test("without them the order is as it was", () => {
   const find = page([".tree", list], [".xterm-helper-textarea", term], [".toolbar", bar]);
   expect(nextArea(find, term)).toBe(bar);
   expect(nextArea(() => null, term)).toBeUndefined();
+});
+
+test("the measurements are an area of their own, and what they cover is left out", () => {
+  const meter = el("meter", "#measure"), covered = el("covered", ".cmdbar", "[inert]");
+  const find = page([".tree", list], ["#measure", meter], [".cmdbar", covered], [".toolbar", bar]);
+  expect(nextArea(find, list)).toBe(meter);
+  expect(nextArea(find, meter)).toBe(bar);
 });
 
 test("the arrow keys move between the buttons and Escape goes back", () => {

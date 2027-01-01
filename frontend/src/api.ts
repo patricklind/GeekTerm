@@ -97,10 +97,16 @@ export interface Script { id: string; name: string; source: string }
 export interface ScriptEvent { run: string; term: string; name: string; state: "running" | "done" | "failed" | "stopped"; line: string; error: string }
 /** Files through the terminal itself. */
 export interface Move { id: string; term: string; protocol: string; up: boolean; name: string; done: number; size: number; state: "running" | "done" | "failed" | "stopped"; error: string; saved: string[] | null; folder: string }
-export interface NetAsk { tool: "ping" | "trace" | "ports"; host: string; family: string; count: number; size: number; whole: boolean; ports: string; through: string }
+export interface NetAsk { tool: "ping" | "trace" | "ports" | "plot" | "mtr" | "speed"; host: string; family: string; count: number; size: number; whole: boolean; ports: string; through: string; /** seconds between, for plot and mtr */ every: number; names: boolean; /** whose networks, the most steps and how many times, for the same; 0 is as usual and until it is stopped */ as: boolean; hops: number; times: number; /** and the rest for speed */ port: number; way: "up" | "down" | "both"; seconds: number; streams: number; udp: boolean; mbits: number; begin: boolean }
+/** What came of one packet. hop is 0 when only the host is asked; last is the step that is the host, or 0. */
+export interface NetEcho { at: number; round: number; hop: number; last: number; from: string; ms: number; state: "answer" | "step" | "refused" | "lost"; /** what the packet had on it in an MPLS network */ mpls?: NetLabel[] | null }
+export interface NetLabel { label: number; class: number; ttl: number }
+/** What was looked up about an address: its name, or whose network it is in. */
+export interface NetFound { address: string; name: string; as: number; owner: string }
+export interface NetSpeed { back: boolean; second: number; bits: number; done: boolean; bytes: number; resent: number; lost: number; packets: number; jitter: number }
 export interface UpdateState { state: "off" | "idle" | "checking" | "latest" | "available" | "fetching" | "ready" | "restarting"; version: string; notes: string; page: string; percent: number; error: string; cannot: string; admin: boolean }
 export interface NetPort { port: number; name: string; state: "open" | "closed" | "silent" | "blocked" | "unreachable" | "failed"; ms: number }
-export interface NetEvent { id: string; line: string; port: NetPort | null; end: boolean; error: string }
+export interface NetEvent { id: string; line: string; port: NetPort | null; echo: NetEcho | null; name: NetFound | null; speed: NetSpeed | null; end: boolean; error: string }
 export interface CLIAnalysisFinding { id: string; vendor: string; platform: string; subsystem: string; messageId: string; eventClass: string; faultType: string; meaning: string; evidence: string; safeNextCheck: string; possibleCauses: string; confidence: string; sourceTitle: string; sourceUrl: string; line?: number }
 export interface CLIAnalysisEvent { term: string; finding: CLIAnalysisFinding }
 export interface DnsRecord { type: string; value: string; error: string }

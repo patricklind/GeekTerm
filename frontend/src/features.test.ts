@@ -17,6 +17,8 @@ test("a function that needs another goes with it, and comes back as it was", () 
   setOff(["configs"]);
   expect([has("configs"), has("schedules"), has("scripts")]).toEqual([false, false, true]);
   expect([offFor("configs"), offFor("scripts"), offFor("show-scripts"), offFor("copy")]).toEqual(["configs", null, null, null]);
+  setOff(["network"]);
+  expect([offFor("measure"), offFor("network")]).toEqual(["network", "network"]);
   setOff([]);
   expect(has("schedules")).toBe(true);
   expect(isOff(["from-a-newer-version"], "files")).toBe(false);

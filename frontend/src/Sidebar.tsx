@@ -7,7 +7,7 @@ import { shortcut } from "./shortcuts";
 import { carry, useAim, useOverKey } from "./snap";
 import { Icon, keep, kept, statusText, type MenuAt } from "./ui";
 
-const H = 26, PAGE = 500;
+const H = 30, PAGE = 500;
 const mac = shortcut("copy") === "⌘C", ENTER = mac ? "↩" : "Enter", DEL = mac ? "⌫" : "Delete";
 interface Page { items?: Item[]; wait: Promise<Item[]> }
 
@@ -77,9 +77,12 @@ export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, sea
     return () => { live = false; };
   }, [query, version]);
 
+  // A favorite that is shown is not shown once more.
+  const favorites = open.has("$fav");
+  const recent = useMemo(() => tree.recent.filter((i) => !favorites || !tree.favorites.some((f) => f.id === i.id)), [tree, favorites]);
   const rows: Row[] = useMemo(() => hits
     ? hits.map((h, index) => ({ kind: "session", key: `$hits:${h.id}`, list: "$hits", index, depth: 0 }))
-    : flatten(tree, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, open, hits, lang]);
+    : flatten({ ...tree, recent }, open, { fav: t("Favorites"), recent: t("Recent"), all: t("Sessions") }), [tree, recent, open, hits, lang]);
 
   const counts = useMemo(() => countAll(tree.folders), [tree]);
   const paths = useMemo(() => new Map(folderPaths(tree.folders).map((f) => [f.id, f.path])), [tree]);
@@ -89,9 +92,9 @@ export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, sea
     if (r.kind !== "session") return;
     if (r.list === "$hits") return hits?.[r.index];
     if (r.list === "$fav") return tree.favorites[r.index];
-    if (r.list === "$recent") return tree.recent[r.index];
+    if (r.list === "$recent") return recent[r.index];
     return page(r).items?.[r.index % PAGE];
-  }, [hits, tree]);
+  }, [hits, tree, recent]);
   const pageKey = (r: Row & { kind: "session" }) => `${r.list}/${Math.floor(r.index / PAGE)}`;
   const page = (r: Row & { kind: "session" }): Page => {
     const store = pages.current, key = pageKey(r), got = store.get(key);
@@ -186,6 +189,7 @@ export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, sea
   // For those who do not know the right-click, and for the keyboard. The list has the focus again when the menu closes.
   const dots = (e: React.MouseEvent, r: Row, i: number) => { e.stopPropagation(); const at = e.currentTarget.getBoundingClientRect(); box.current!.focus(); menu({ clientX: at.left, clientY: at.bottom }, r, i); };
   const key = (e: React.KeyboardEvent) => {
+    if ((e.target as Element).closest(".new")) return;
     if ((e.target as Element).closest(".dots") && (e.key === "Enter" || e.key === " ")) return; // the button's own
     const r = rows[cursor];
     const inSearch = e.target === searchRef.current;
@@ -253,6 +257,7 @@ export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, sea
       <div className="search"><Icon name="search" />
         <input ref={searchRef} type="search" value={query} placeholder={t("Search sessions")} aria-label={t("Search sessions")} spellCheck={false}
           aria-controls="tree" aria-activedescendant={hits && rows[cursor] ? `row${cursor}` : undefined} onChange={(e) => setQuery(e.target.value)} />
+        <button title={t("New folder")} aria-label={t("New folder")} className="new" onClick={() => act.editFolder(null, place.current)}><Icon name="newfolder" /></button>
         <span className="hear" role="status">{!hits ? "" : hits.length === 1 ? t("1 result") : t("{n} results", { n: hits.length })}</span>
       </div>
       <div className="tree" id="tree" role="tree" tabIndex={0} aria-multiselectable="true" aria-activedescendant={rows[cursor] ? `row${cursor}` : undefined} ref={box} data-scroll="y" onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) go(cursor); }} onScroll={(e) => { const top = e.currentTarget.scrollTop; setView((v) => ({ ...v, top })); }}>

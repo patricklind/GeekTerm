@@ -11,8 +11,10 @@ const paths: Record<string, string> = {
   undo: "M3 6.5h6.5a3.5 3.5 0 010 7H6M5.5 4L3 6.5 5.5 9", look: "M8 2a6 6 0 100 12c1.2 0 1.4-.9 1-1.6-.5-.9 0-1.9 1.1-1.9H12a2 2 0 002-2C14 4.5 11.3 2 8 2zM5 7.5h.01M7 4.8h.01M10.3 5.3h.01", keyboard: "M1.5 4h13v8h-13zM4 6.5h.01M6.7 6.5h.01M9.3 6.5h.01M12 6.5h.01M5 9.5h6", info: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 7.5V11M8 5h.01",
   cloud: "M4.5 12.5a3 3 0 01-.3-6 4 4 0 017.7.6 2.7 2.7 0 01-.4 5.4z", lock: "M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2", unlock: "M3.5 7h9v6.5h-9zM5.5 7V4.5a2.5 2.5 0 014.8-1", alert: "M8 2.5l6 11H2zM8 6.5v3.5M8 12h.01",
   plus: "M8 3v10M3 8h10", folder: "M2 4.5h4l1.5 1.5H14v6.5H2z", terminal: "M3 4l4 4-4 4M8.5 12H13", bolt: "M9 2L4 9h4l-1 5 5-7H8z",
+  newfolder: "M8 12.5H2v-8h4l1.5 1.5H14V8M12 9.5v5M9.5 12h5",
   sidebar: "M2 3h12v10H2zM6 3v10", star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11l-3.4 1.9.7-3.8L2.5 6.5l3.8-.5z", right: "M2 3h12v10H2zM8 3v10", down: "M2 3h12v10H2zM2 8h12", net: "M8 5.5V8M3.5 10.5V8h9v2.5M6 2h4v3.5H6zM1.5 10.5h4V14h-4zM10.5 10.5h4V14h-4z",
   dots: "M3.5 8h.01M8 8h.01M12.5 8h.01", more: "M3 3h10v10H3zM3 5.5h10", less: "M5.5 5.5V3H13v7.5h-2.5M3 5.5h7.5V13H3z",
+  graph: "M2 2.5v11h12M4.5 10l2.5-4 2.5 2.5L13 4", hops: "M3 11.5a1.5 1.5 0 100 .01M8 7.5a1.5 1.5 0 100 .01M13 3.5a1.5 1.5 0 100 .01M4.2 10.4l2.1-1.8M9.3 6.5L11.6 4.6", gauge: "M2.5 12a6 6 0 1111 0M8 10l2.5-3.5",
   up: "M8 13V3M4 7l4-4 4 4", refresh: "M13 8a5 5 0 11-1.5-3.6M13 2.5V5h-2.5", file: "M4 2h5l3 3v9H4zM9 2v3h3",
   diff: "M3 2h10v12H3zM8 4v4M6 6h4M6 11h4", play: "M5 3l8 5-8 5z", note: "M3 2h10v12H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
   close: "M4 4l8 8M12 4l-8 8", gear: "M8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4", list: "M2.5 4h11M2.5 8h11M2.5 12h11", chevron: "M6 4l4 4-4 4", server: "M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01", search: "M7 2.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM10.3 10.3L14 14",
@@ -258,9 +260,9 @@ export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }
 }
 
 export const Logo = () => (
-  <svg className="logo" viewBox="0 0 340 90" role="img" aria-label="GeekTerm">
-    <rect x="10" y="13" width="64" height="64" rx="15" fill="#141b25" stroke="var(--line)" />
+  <svg className="logo" viewBox="10 12 262 66" role="img" aria-label="GeekTerm">
+    <rect x="10" y="13" width="64" height="64" rx="17" fill="#10161f" stroke="var(--edge)" strokeOpacity=".5" />
     <path d="M25 32 L38 45 L25 58 M43 58 H58" stroke="#38d9a9" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    <text x="88" y="58" fontSize="39" fontWeight="700" fontFamily="Arial" fill="currentColor">Geek<tspan className="logo-term">term</tspan></text>
+    <text x="88" y="58" fontSize="39" fontWeight="700" fontFamily="inherit" letterSpacing="-.6" fill="currentColor">Geek<tspan className="logo-term">Term</tspan></text>
   </svg>
 );

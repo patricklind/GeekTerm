@@ -105,6 +105,7 @@ func main() {
 	d.tftp = app.NewTftpService(core, moves)
 	d.app.RegisterService(application.NewService(d.tftp))
 	d.net = app.NewNetService(core)
+	d.net.Live = d.count
 	d.app.RegisterService(application.NewService(d.net))
 	d.update = app.NewUpdateService(core, d.app.Updater, d.renew)
 	d.app.RegisterService(application.NewService(d.update))
@@ -330,7 +331,7 @@ func (d *desktop) shouldQuit() bool {
 
 func (d *desktop) confirm(title, action string, do func()) {
 	q := d.app.Dialog.Question().SetTitle(title).
-		SetMessage(d.tr("Der er aktive forbindelser. De bliver afbrudt.", "There are live connections. They will be disconnected."))
+		SetMessage(d.tr("Forbindelser og målinger, der er i gang, bliver afbrudt.", "Connections and measurements that are going on will be stopped."))
 	// Windows shows its own Yes and No, and reports the choice by these names.
 	yes, no := action, d.tr("Annuller", "Cancel")
 	if runtime.GOOS == "windows" {

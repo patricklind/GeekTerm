@@ -21,7 +21,7 @@ export const setOff = (list: readonly string[]) => { off = list; };
 export const has = (f: Fn): boolean => !isOff(off, f);
 
 /** The function a menu choice belongs to, if it is one that is off. Choices are named after their function. */
-export const offFor = (action: string): Fn | null => { const f = action === "show-scripts" ? "scripts" : FUNCTIONS.find((x) => x === action); return f && !has(f) ? f : null; };
+export const offFor = (action: string): Fn | null => { const f = action === "show-scripts" ? "scripts" : action === "measure" ? "network" : FUNCTIONS.find((x) => x === action); return f && !has(f) ? f : null; };
 
 /** The list as it is now, with what was changed here since it was first seen. */
 export const mergeOff = (now: readonly string[], was: readonly string[], mine: readonly string[]): string[] =>

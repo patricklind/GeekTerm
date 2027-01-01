@@ -79,6 +79,9 @@
 - [x] Network tools: ping, traceroute, port check, DNS lookup, subnet calculator and variable-length subnet planning
 - [x] Port check and DNS lookup through the SSH connection of a terminal
 - [x] Ping and traceroute on the server of a terminal
+- [x] MTR and a ping graph, and a speed test with iperf3, also through SSH, in a tab that can fill the window
+- [x] MPLS labels (not on Windows), ASN, packet size, number of packets and most steps in MTR
+- [ ] MTR with UDP and TCP, where the system allows it without an administrator
 - [x] Who an IP address, an AS number or a MAC address belongs to
 - [x] Consoles from GNS3, tried against 2.2.54 and 3.0.5
 - [x] Consoles from EVE-NG and Cisco Modeling Labs, with imitated servers
@@ -88,7 +91,7 @@
 - [x] The icon shows that something happened while another program is used
 - [ ] Try the icon on Windows and Linux
 - [x] Character sets other than UTF-8
-- [ ] Try the network tools by hand on Windows
+- [ ] Try the network tools by hand on Windows, also MTR, the ping graph and iperf3
 - [x] Updates: choice, signed description, exchange and restart
 - [x] Make the key that signs updates
 - [x] `.pkg` and `.msi` for managed computers, and a release text that says what to download

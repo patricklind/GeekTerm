@@ -15,16 +15,21 @@ import (
 )
 
 const (
-	netRuns = 8         // at the same time
-	netTime = time.Hour // that a forgotten ping goes on
+	netRuns   = 8              // at the same time
+	netTime   = time.Hour      // that a forgotten ping goes on
+	watchTime = 24 * time.Hour // the same for what is looked at over a long time
 )
 
 // NetService runs the network tools. They work from this computer, unless the
 // user has chosen the SSH connection of a terminal. That carries only TCP, so
-// ping and traceroute are programs that are run on the server.
+// ping and traceroute are programs that are run on the server, and watching a
+// host or the way to it is only done from here.
 type NetService struct {
 	c    *Core
 	emit func(NetEvent)
+	// Live is told when a window has begun (1) or ended (-1) something that can
+	// go on for a day, which one is asked about before the window closes.
+	Live func(window uint, by int) bool
 
 	asks   *nettools.Registries
 	making sync.Mutex // the list of makers is fetched once at a time
@@ -43,7 +48,7 @@ type netRun struct {
 
 // NetAsk is what the window asks for.
 type NetAsk struct {
-	Tool   string `json:"tool"` // ping, trace or ports
+	Tool   string `json:"tool"` // ping, trace, ports, plot, mtr or speed
 	Host   string `json:"host"`
 	Family string `json:"family"` // 4, 6 or ""
 	Count  int    `json:"count"`
@@ -52,15 +57,34 @@ type NetAsk struct {
 	Ports  string `json:"ports"`
 	// Through is the terminal whose server does it, or "".
 	Through string `json:"through"`
+
+	// For plot, which asks the host, and mtr, which asks every step to it.
+	Every int  `json:"every"` // seconds
+	Names bool `json:"names"`
+	AS    bool `json:"as"`    // whose networks the steps are in, which another service is asked about
+	Hops  int  `json:"hops"`  // the most steps; 0: as usual
+	Times int  `json:"times"` // 0: until it is stopped
+
+	// For speed, a test against an iperf3 server.
+	Port    int    `json:"port"`
+	Way     string `json:"way"` // up, down or both
+	Seconds int    `json:"seconds"`
+	Streams int    `json:"streams"`
+	UDP     bool   `json:"udp"`
+	Mbits   int    `json:"mbits"`
+	Begin   bool   `json:"begin"` // iperf3 is started on the server that it goes through
 }
 
 // NetEvent is one thing that a tool has found.
 type NetEvent struct {
-	ID    string         `json:"id"`
-	Line  string         `json:"line"`
-	Port  *nettools.Port `json:"port"`
-	End   bool           `json:"end"`
-	Error string         `json:"error"`
+	ID    string          `json:"id"`
+	Line  string          `json:"line"`
+	Port  *nettools.Port  `json:"port"`
+	Echo  *nettools.Echo  `json:"echo"`
+	Name  *nettools.Found `json:"name"`
+	Speed *nettools.Speed `json:"speed"`
+	End   bool            `json:"end"`
+	Error string          `json:"error"`
 }
 
 // CLIAnalysisFinding contains only a redacted excerpt and bundled guidance.
@@ -213,7 +237,11 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	var ports []int
 	var err error
 	switch ask.Tool {
-	case "ping", "trace":
+	case "ping", "trace", "speed":
+	case "plot", "mtr":
+		if ask.Through != "" {
+			return errors.New("this can only be done from this computer")
+		}
 	case "ports":
 		if ports, err = nettools.ParsePorts(ask.Ports); err != nil {
 			return err
@@ -229,7 +257,11 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	if w, ok := ctx.Value(application.WindowKey).(application.Window); ok {
 		window = w.ID()
 	}
-	run, cancel := context.WithTimeout(context.Background(), netTime)
+	most := netTime
+	if ask.Tool == "plot" || ask.Tool == "mtr" {
+		most = watchTime
+	}
+	run, cancel := context.WithTimeout(context.Background(), most)
 	s.mu.Lock()
 	if s.closed || s.live[id].stop != nil || len(s.live) >= netRuns {
 		s.mu.Unlock()
@@ -243,7 +275,11 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	}
 	s.live[id] = netRun{cancel, window}
 	s.mu.Unlock()
+	told := most == watchTime && s.Live != nil && s.Live(window, 1)
 	go func() {
+		if told {
+			defer s.Live(window, -1)
+		}
 		err := s.run(run, id, ask, ports, far)
 		cancel()
 		s.mu.Lock()
@@ -288,6 +324,9 @@ func answers(cl *ssh.Client) func(context.Context) bool {
 func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int, far *ssh.Client) error {
 	port := func(p nettools.Port) { s.emit(NetEvent{ID: id, Port: &p}) }
 	line := func(l string) { s.emit(NetEvent{ID: id, Line: l}) }
+	if ask.Tool == "speed" {
+		return s.speed(ctx, ask, far, line, func(x nettools.Speed) { s.emit(NetEvent{ID: id, Speed: &x}) })
+	}
 	if far != nil && ask.Tool != "ports" {
 		return nettools.Far(ctx, far, ask.Tool, ask.Host, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)
 	}
@@ -314,9 +353,62 @@ func (s *NetService) run(ctx context.Context, id string, ask NetAsk, ports []int
 		return nettools.Ping(ctx, a, nettools.Probe{Count: ask.Count, Size: ask.Size, Whole: ask.Whole}, line)
 	case "trace":
 		return nettools.Trace(ctx, a, line)
+	case "plot", "mtr":
+		line(a.String())
+		w := nettools.Watching{Every: time.Duration(ask.Every) * time.Second, Route: ask.Tool == "mtr", Names: ask.Names, AS: ask.AS, Size: ask.Size, Hops: ask.Hops, Times: ask.Times}
+		return nettools.Watch(ctx, a, w, func(e nettools.Echo) { s.emit(NetEvent{ID: id, Echo: &e}) },
+			func(x nettools.Found) { s.emit(NetEvent{ID: id, Name: &x}) })
 	}
 	s.emit(NetEvent{ID: id, Line: a.String()})
 	return nettools.CheckPorts(ctx, a, ports, port)
+}
+
+// speed tests one way or both, one after the other.
+func (s *NetService) speed(ctx context.Context, ask NetAsk, far *ssh.Client, line func(string), tell func(nettools.Speed)) error {
+	x := nettools.SpeedTest{Host: ask.Host, Port: ask.Port, Seconds: ask.Seconds, Streams: ask.Streams, UDP: ask.UDP, Mbits: ask.Mbits}
+	var dial nettools.Dial
+	if far != nil {
+		if ask.UDP {
+			return nettools.ErrNoUDP
+		}
+		dial = far.DialContext
+	} else {
+		if ask.Begin {
+			return errors.New("unknown request")
+		}
+		a, err := nettools.Resolve(ctx, ask.Host, ask.Family)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		x.Host = a.String()
+	}
+	if ask.Begin {
+		port, stop, err := nettools.FarIperf(ctx, far, line)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		x.Host, x.Port = "127.0.0.1", port
+	}
+	for _, back := range []bool{false, true} {
+		if ask.Way == "up" && back || ask.Way == "down" && !back {
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if s.c.Locked() { // while the name was looked up, or the first was measured
+			return errLocked
+		}
+		x.Back = back
+		if err := nettools.MeasureSpeed(ctx, dial, x, tell); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Stop ends one. That it has ended comes as an event.

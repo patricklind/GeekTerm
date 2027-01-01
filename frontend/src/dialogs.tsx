@@ -380,10 +380,10 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
       <Pages tabs={tabs} at={tab} set={setTab} />
       <div data-page={0} role="tabpanel" aria-label={named(0)} hidden={tab !== 0}>
         {!x.id && templates.length > 0 && <Row label={t("Template")}><select value={template} onChange={(e) => begin(e.target.value)}><option value="">{t("(none)")}</option>{templates.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}</select></Row>}
+        {net && <Row label={t("Address")}><div className="split"><input data-first="" required value={x.host} placeholder={t("Name or IP address, such as 10.0.0.5")} onChange={(e) => up({ host: e.target.value })} onBlur={() => setX(apart)} spellCheck={false} autoCapitalize="off" />
+          <label className="port"><span>{t("Port")}</span><input type="number" min={1} max={65535} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={tls ? "992" : plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></label></div></Row>}
         <Row label={t("Protocol")} hint={ssh ? t("SSH is the usual choice, and is encrypted.") : undefined}><select value={x.protocol} onChange={(e) => setProtocol(e.target.value)}><option value="ssh">SSH</option><option value="telnet">Telnet</option><option value="telnets">Telnet over TLS</option><option value="tcp">{t("Raw TCP")}</option><option value="serial">{t("Serial console")}</option><option value="local">{t("Local terminal")}</option></select></Row>
         {plain && <Row label={t("Allow without encryption")} hint={t("Everything, passwords included, can be read and changed by others on the network. Use SSH if the equipment has it.")}><input type="checkbox" required checked={!!x.settings.allowPlaintext} onChange={(e) => set({ allowPlaintext: e.target.checked })} /></Row>}
-        {net && <Row label={t("Address")}><div className="split"><input data-first="" required value={x.host} placeholder={t("Name or IP address, such as 10.0.0.5")} onChange={(e) => up({ host: e.target.value })} onBlur={() => setX(apart)} spellCheck={false} autoCapitalize="off" />
-          <input type="number" min={1} max={65535} aria-label={t("Port")} value={x.settings.port ?? ""} required={x.protocol === "tcp"} placeholder={tls ? "992" : plain ? (x.protocol === "telnet" ? "23" : "") : String(inh?.port ?? 22)} onChange={(e) => set({ port: num(e.target.value) })} /></div></Row>}
         {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
@@ -673,9 +673,9 @@ export function CredentialsDialog({ onClose }: { onClose: () => void }) {
 }
 
 // ---- the rest ----
-/** The address is typed; what is saved already is offered while typing. */
-export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item[]; onClose: () => void; onConnect: (q: Quick) => void; open: (i: Item) => void }) {
-  const [v, setV] = useState(""), [at, setAt] = useState<number | null>(null), [found, setFound] = useState<{ want: string; list: Item[] }>({ want: "", list: [] });
+/** The address is typed; what is saved already is offered while typing. idle: what is offered before that. */
+function useQuick(idle: Item[], connect: (q: Quick) => void, open: (i: Item) => void) {
+  const [v, setV] = useState(""), [at, setAt] = useState<string | null>(null), [found, setFound] = useState<{ want: string; list: Item[] }>({ want: "", list: [] });
   const id = useId(), ul = useRef<HTMLUListElement>(null), q = parseQuick(v), want = q?.host ?? (holdsPassword(v) ? "" : v.trim());
   useEffect(() => {
     if (!want) return;
@@ -684,34 +684,62 @@ export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item
     const wait = setTimeout(() => api.search(want).then((list) => { if (on) setFound({ want, list }); }, () => {}), 120);
     return () => { on = false; clearTimeout(wait); };
   }, [want]);
-  const ready = found.want === want, { list, at: named } = quickHits(want ? (ready ? found.list : []) : recent, v), now = Math.min(at ?? named, list.length - 1);
+  // Until the search has answered, those of the last one that still fit are shown, so that the list does not blink.
+  const ready = found.want === want, fits = (i: Item) => `${i.name}\n${i.host}`.toLowerCase().includes(want.toLowerCase());
+  const { list, at: hit } = quickHits(want ? (ready ? found.list : found.list.filter(fits)) : idle, v), named = want && !ready ? -1 : hit, now = at === null ? named : list.findIndex((i) => i.id === at);
   const secret = holdsPassword(v), odd = !q && !secret && !!want && ready && !list.length;
   const go = async () => {
-    if (now >= 0) return pick(list[now]);
+    if (now >= 0) return open(list[now]);
     // Enter may come before the search has answered, and a session with that name comes first.
     if (at === null && want && !ready) {
       const all = await api.search(want).catch(() => []), hit = quickHits(all, v);
-      if (hit.at >= 0) return pick(hit.list[0]);
+      if (hit.at >= 0) return open(hit.list[0]);
       if (hit.several || !q) return setFound({ want, list: all });
     }
-    if (q) { onClose(); onConnect(q); }
+    if (q) connect(q);
   };
-  useEffect(() => { ul.current?.children[now]?.scrollIntoView({ block: "nearest" }); }, [now]);
+  useEffect(() => { ul.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [now]);
   const key = (e: React.KeyboardEvent) => {
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step || !list.length || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    // Above the first one is what was typed.
-    setAt((now + 1 + step + list.length + 1) % (list.length + 1) - 1);
+    // Above the first one is what was typed. The session is kept, not its place, as the list can change under the mark.
+    setAt(list[(now + 1 + step + list.length + 1) % (list.length + 1) - 1]?.id ?? "");
   };
-  const pick = (i: Item) => { onClose(); open(i); };
+  const write = (x: string) => { setV(x); setAt(null); };
+  const help = !q && secret ? t("Leave the password out of the address. You are asked for it when you connect.") : odd ? t("Quick connect uses SSH. Write an address such as 10.0.0.5 or admin@10.0.0.5:22. For Telnet or a serial cable, make a new session.") : !want && now < 0 && t("Connects with SSH.");
+  const field = { role: "combobox", "aria-expanded": !!q || list.length > 0, "aria-controls": id, "aria-autocomplete": "list" as const, "aria-activedescendant": now >= 0 ? `${id}-${now}` : q ? `${id}-typed` : undefined, autoComplete: "off", value: v, "aria-label": t("Address, or the name of a session"), onKeyDown: key, onChange: (e: React.ChangeEvent<HTMLInputElement>) => write(e.target.value), spellCheck: false, autoCapitalize: "off" };
+  const hits = <ul ref={ul} id={id} role="listbox" aria-label={t("Saved sessions")} className="palette quick" hidden={!q && !list.length}>
+    {/* What Enter does is always the marked row. */}
+    {q && <li id={`${id}-typed`} role="option" aria-selected={now < 0} className="typed" onClick={() => connect(q)}><span>{t("Connect to {host} with SSH", { host: `${q.user && `${q.user}@`}${!q.port || q.port === 22 ? q.host : `${q.host.includes(":") ? `[${q.host}]` : q.host}:${q.port}`}` })}</span></li>}
+    {list.map((x, i) => <li key={x.id} id={`${id}-${i}`} role="option" aria-selected={i === now} onClick={() => open(x)}><span>{x.name}</span>{x.host !== x.name && <small className="clip">{x.host}</small>}</li>)}</ul>;
+  return { v, write, want, list, go, help, field, hits, ready: !!q || now >= 0 };
+}
+
+export function QuickDialog({ recent, onClose, onConnect, open }: { recent: Item[]; onClose: () => void; onConnect: (q: Quick) => void; open: (i: Item) => void }) {
+  const x = useQuick(recent, (q) => { onClose(); onConnect(q); }, (i) => { onClose(); open(i); });
   return (
-    <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!q && now < 0} onClose={onClose} onSubmit={go}>
-      <input data-first="" className="big" role="combobox" aria-expanded={list.length > 0} aria-controls={id} aria-autocomplete="list" aria-activedescendant={now >= 0 ? `${id}-${now}` : undefined} autoComplete="off" value={v} aria-label={t("Address, or the name of a session")} placeholder={t("10.0.0.5 or admin@10.0.0.5")} onKeyDown={key} onChange={(e) => { setV(e.target.value); setAt(null); }} spellCheck={false} autoCapitalize="off" />
-      <p className="note" role="status">{!q && secret ? t("Leave the password out of the address. You are asked for it when you connect.") : odd ? t("Quick connect uses SSH. Write an address such as 10.0.0.5 or admin@10.0.0.5:22. For Telnet or a serial cable, make a new session.") : now < 0 && t("Connects with SSH.")}</p>
-      {list.length > 0 && <p className="note">{want ? t("Saved sessions. Use the arrow keys to choose one.") : t("Used last. Use the arrow keys to choose one.")}</p>}
-      <ul ref={ul} id={id} role="listbox" aria-label={t("Saved sessions")} className="palette quick" hidden={!list.length}>{list.map((x, i) => <li key={x.id} id={`${id}-${i}`} role="option" aria-selected={i === now} onClick={() => pick(x)}><span>{x.name}</span><small className="clip">{x.host}</small></li>)}</ul>
+    <Modal title={t("Quick connect")} submit={t("Connect")} disabled={!x.ready} onClose={onClose} onSubmit={x.go}>
+      <input data-first="" className="big" {...x.field} placeholder={t("10.0.0.5 or admin@10.0.0.5")} />
+      <p className="note" role="status">{x.help}</p>
+      {x.list.length > 0 && <p className="note">{x.want ? t("Saved sessions. Use the arrow keys to choose one.") : t("Used last. Use the arrow keys to choose one.")}</p>}
+      {x.hits}
     </Modal>
+  );
+}
+
+const NONE: Item[] = [];
+/** The same on the start page: one line to write in, as in a terminal. */
+export function Prompt({ onConnect, open }: { onConnect: (q: Quick) => void; open: (i: Item) => void }) {
+  const x = useQuick(NONE, onConnect, open), box = useRef<HTMLInputElement>(null), [used, setUsed] = useState(false), shown = used && !!x.want;
+  // Ready to write in, but never taken from something else that is used.
+  useEffect(() => { if (!document.activeElement || document.activeElement === document.body) box.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <form className="prompt" onFocus={() => setUsed(true)} onBlur={(e) => setUsed(e.currentTarget.contains(e.relatedTarget))} onSubmit={(e) => { e.preventDefault(); void x.go(); }}>
+      <div className="line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M13 18h7" /></svg><input ref={box} data-area="" {...x.field} aria-expanded={shown && x.field["aria-expanded"]} placeholder={t("Name or address")} onKeyDown={(e) => { if (e.key === "Escape" && x.v) { e.stopPropagation(); x.write(""); } else x.field.onKeyDown(e); }} /><button type="submit" className="primary" disabled={!x.ready}>{t("Connect")}</button></div>
+      {shown && <div onMouseDown={(e) => e.preventDefault()}>{x.hits}</div>}
+      <p className="note" role="status">{x.v.trim() ? x.help : t("Write the name of a saved session, or an address such as {example}.", { example: "admin@10.0.0.5" })}</p>
+    </form>
   );
 }
 

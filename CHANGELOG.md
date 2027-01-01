@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- **Ping graph**, **MTR** and **iperf3** have buttons beside Local terminal. They open in a tab of their own, which can fill the whole window while it goes on measuring.
+- **MTR** asks every step on the way to a device again and again, and says in plain words where packets are lost. Each step has its own graph, and the table can be copied to a spreadsheet or a mail. It shows the MPLS labels that routers tell of (not on Windows), and can show whose network each step is in (ASN), which asks Team Cymru through DNS and is off until you choose it. Under More options are the size of the packets, how many to send, the most steps, and more numbers.
+- **Ping graph** draws how long a device takes to answer, for up to a day, so that you can see when a connection is slow or gone.
+- **iperf3** measures the speed to and from an iperf3 server, with TCP or UDP. Nothing has to be installed on this computer. It can also go through the SSH connection of a terminal, with TCP, and GeekTerm can start iperf3 on the server for the test and stop it again.
+
+### Improvements
+- The whole window has a new look, dark and light: more air, larger buttons and rows, rounded terminals and panels, and clearer tabs.
+- Files, Scratchpad, Scripts, Configs, Network and Settings are at the right edge, each with its name under the picture. The buttons for splitting are beside the tabs, and the one for a new folder is beside the search of the session list.
+- An empty window has one large field: write the name of a saved session or an address, and press Enter. The marked row shows what Enter does, also in Quick connect. Your favorites and recent sessions are below it as tiles.
+- Ping graph, MTR and iperf3 have everything you use on one line, and the result in large type. What you seldom change is under More options. Your favorites can be chosen with one click.
+- Lost replies are marked through the whole graph, and the page says No answer at once when a device stops answering.
+- New session begins with the address, and Port has its name beside it.
+- Terminals side by side from the same session are numbered, and show their address when it is not the name.
+- In a small window a panel lies over the terminal instead of squeezing it.
+- What is on or off in Settings is shown as a switch, and the window of settings is larger.
+- A favorite is not shown once more under Recent in the session list.
+- “theme”, “dark” and “language” in the command palette find Settings.
+- Closing a window or quitting also asks when MTR or a ping graph is running, as what was measured is gone then.
+
+### Fixes
+- Ping and traceroute on a server with Dropbear, as on many small devices, no longer end before they have begun.
+
 ## 0.15.0
 
 ### New features

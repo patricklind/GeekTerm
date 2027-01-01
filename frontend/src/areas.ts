@@ -1,13 +1,13 @@
 // The parts of the window that one key goes through.
 
 /** What gets the focus in each, in order. The strip under a terminal comes right after it, as it is about that terminal. */
-export const AREAS = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".pane:not([hidden]):not(.many) .moving button, .pane:not([hidden]).focus .moving button", ".cmdbar input", ".dock [data-area]", ".toasts button", ".toolbar button"];
-const BOXES = ".sidebar, .moving, .panes, .cmdbar, .dock, .toasts, .toolbar";
+export const AREAS = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".pane:not([hidden]):not(.many) .moving button, .pane:not([hidden]).focus .moving button", "#measure:not([hidden]) [data-area]", ".cmdbar input", ".dock [data-area]", ".toasts button", ".rail button", ".toolbar button"];
+const BOXES = ".sidebar, .moving, .panes, #measure, .cmdbar, .dock, .toasts, .rail, .toolbar";
 
 type Place = Pick<HTMLElement, "closest" | "offsetParent">;
 /** The one after the one in use, of those that are shown. */
 export function nextArea<E extends Place>(find: (selector: string) => E | null, now: Pick<Element, "closest"> | null): E | undefined {
-  const all = AREAS.map(find).filter((el): el is E => !!el?.offsetParent), box = now?.closest(BOXES);
+  const all = AREAS.map(find).filter((el): el is E => !!el?.offsetParent && !el.closest("[inert]")), box = now?.closest(BOXES);
   return all[(all.findIndex((el) => el.closest(BOXES) === box) + 1) % all.length];
 }
 
