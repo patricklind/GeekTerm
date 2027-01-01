@@ -4,8 +4,9 @@ package nettools
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"sync"
@@ -35,7 +36,9 @@ type waiting struct {
 }
 
 func newEchoer(a netip.Addr, size int) (echoer, error) {
-	p := &pinger{v4: a.Is4(), size: size, id: uint16(rand.Uint32()), wait: map[uint16]waiting{}}
+	var id [2]byte
+	_, _ = rand.Read(id[:]) // never fails
+	p := &pinger{v4: a.Is4(), size: size, id: binary.BigEndian.Uint16(id[:]), wait: map[uint16]waiting{}}
 	family, proto := unix.AF_INET6, unix.IPPROTO_ICMPV6
 	if p.v4 {
 		family, proto = unix.AF_INET, unix.IPPROTO_ICMP

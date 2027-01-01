@@ -37,6 +37,12 @@ func fakeIperf(t *testing.T, say map[int][]byte) SpeedTest {
 		step := func(n int) bool {
 			if b, ok := say[n]; ok {
 				_, _ = ctl.Write(b)
+				// Closing with something unread can take back what was just
+				// said, so the rest is read until the other side is done.
+				_ = l.Close()
+				_ = ctl.(*net.TCPConn).CloseWrite()
+				_ = ctl.SetReadDeadline(time.Now().Add(10 * time.Second))
+				_, _ = io.Copy(io.Discard, ctl)
 				return false
 			}
 			_, _ = ctl.Write([]byte{byte(n)})

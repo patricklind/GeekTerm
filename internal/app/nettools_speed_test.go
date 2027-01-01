@@ -147,12 +147,15 @@ func TestLabSpeed(t *testing.T) {
 		{NetAsk{Host: "inner", Port: 5201, Through: at.term, UDP: true, Mbits: 1}, "only carries TCP"},
 		{NetAsk{Host: "inner", Port: 23, Through: at.term}, "cannot be reached"},
 		{NetAsk{Host: "inner", Port: 22, Through: at.term}, "not as iperf3 does"},
-		{NetAsk{Host: "inner", Port: 5201}, "nothing was found"}, // not from here
 	} {
 		c.ask.Tool, c.ask.Seconds, c.ask.Streams, c.ask.Way = "speed", 1, 1, "up"
 		if all, err := x.tool(c.ask); !strings.Contains(err, c.want) || len(results(all)) > 0 {
 			t.Errorf("%+v: %s", c.ask, err)
 		}
+	}
+	// The name is not known here. What that is called depends on the DNS server.
+	if all, err := x.tool(NetAsk{Tool: "speed", Host: "inner", Port: 5201, Way: "up", Seconds: 1, Streams: 1}); len(results(all)) > 0 || !strings.Contains(err, "nothing was found for inner") && !strings.Contains(err, "the DNS server could not answer") {
+		t.Error(err)
 	}
 	// A server without iperf3, and stopping in the middle.
 	small := x.open(x.session("small", "ssh", "127.0.0.1", 22024, nil))
