@@ -65,6 +65,58 @@ func TestNothingInABackupRunsByItself(t *testing.T) {
 	}
 }
 
+// Permission for old encryption was given on another computer, whatever the file
+// calls it. The rest of the session is as it was.
+func TestOldEncryptionIsNotAllowedByABackup(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	bak := filepath.Join(t.TempDir(), "x.db")
+	c := must(NewCore(ctx, t.TempDir()))
+	port := 2222
+	for _, x := range []sessions.Session{
+		{Name: "plain", Host: "plain", Settings: sessions.Settings{Port: &port}},
+		{Name: "old", Host: "old", Settings: sessions.Settings{Port: &port, LegacyAlgorithms: true}},
+		{Name: "other", Host: "other", Settings: sessions.Settings{Port: &port}},
+		{Name: "no", Host: "no", Settings: sessions.Settings{Port: &port}},
+		{Name: "run", Host: "run", Settings: sessions.Settings{Port: &port}},
+	} {
+		x.Protocol = "ssh"
+		must(NewSessionService(c).Save(ctx, x))
+	}
+	for host, text := range map[string]string{
+		"other": `{"port":2222,"LEGACYalgorithms":true,"later":{"n":12345678901234567890}}`,
+		"no":    `{"port":2222,"legacyAlgorithms":false}`,
+		"run":   `{"port":2222,"ProxyCOMMAND":"x","proxyCommand":null}`,
+	} {
+		must(c.DB.ExecContext(ctx, "UPDATE sessions SET settings=? WHERE host=?", text, host))
+	}
+	must(c.DB.ExecContext(ctx, "UPDATE sessions SET id=CAST(id AS BLOB) WHERE host='old'"))
+	must(0, c.DB.SetSetting(ctx, "templates", `[{"id":"t","name":"t","session":{"protocol":"ssh","settings":{"legacyAlgorithms":true,"allowPlaintext":true}}}]`))
+	must(0, c.backup(ctx, bak))
+	c.Close()
+
+	home := t.TempDir()
+	must(0, stage(ctx, home, bak, "", nil))
+	must(0, swap(home))
+	if r := readRestored(home); r == nil || r.Failed != "" || r.Legacy != 2 || r.Programs != 1 {
+		t.Error("the user is not told", r)
+	}
+	_, now := boot(t, home)
+	defer (*now).Close()
+	_, list, err := sessions.AllIn(ctx, must((*now).DB.BeginTx(ctx, nil)))
+	if err != nil || len(list) != 5 {
+		t.Fatal(list, err)
+	}
+	for _, x := range list {
+		if x.Settings.LegacyAlgorithms || x.Settings.Port == nil || *x.Settings.Port != port {
+			t.Error("still allowed, or other settings are gone", x.Name, x.Settings)
+		}
+	}
+	if l := must(NewSystemService(*now).Templates(ctx)); len(l) != 1 || l[0].Session.Settings.LegacyAlgorithms || l[0].Session.Settings.AllowPlaintext {
+		t.Error("a template allows it", l)
+	}
+}
+
 func TestBackupWithATrigger(t *testing.T) {
 	ctx := context.Background()
 	home, bak := withBackup(t, false)

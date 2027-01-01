@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Permission to use old encryption no longer comes along when a backup is put back. GeekTerm says how many sessions had it, and you allow it again in those whose equipment cannot be upgraded.
+
+### Fixes
+- Checking unusual terminal text, such as long rows of digits, no longer stops the window for a moment or some seconds.
+
 ## 0.16.0
 
 ### New features

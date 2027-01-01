@@ -17,6 +17,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/database"
+	"github.com/geekterm/geekterm/internal/sessions"
 	"github.com/geekterm/geekterm/internal/vault"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -48,6 +49,7 @@ type plan struct {
 	SyncKey  string `json:"syncKey,omitempty"`
 	Quiet    bool   `json:"quiet,omitempty"`    // something would have run by itself, and does not any more
 	Programs int    `json:"programs,omitempty"` // sessions and folders that start a program to connect
+	Legacy   int    `json:"legacy,omitempty"`   // sessions that were allowed old encryption, and are not any more
 }
 
 // Restored tells what happened when the files changed places.
@@ -60,6 +62,7 @@ type Restored struct {
 	// See plan.
 	Quiet    bool `json:"quiet"`
 	Programs int  `json:"programs"`
+	Legacy   int  `json:"legacy"`
 }
 
 var rename = os.Rename // fails in tests
@@ -117,7 +120,7 @@ func swap(dir string) error {
 	}
 	// The key in dir is the one of the backup already.
 	keyMoved := func() bool { return p.Key && !exists(at(ready, vault.FileName)) }
-	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync, Quiet: p.Quiet, Programs: p.Programs}
+	res := Restored{At: p.At, Empty: p.Empty, Sync: p.Sync, Quiet: p.Quiet, Programs: p.Programs, Legacy: p.Legacy}
 	if !over() {
 		err := func() error {
 			if err := os.MkdirAll(kept, 0o700); err != nil {
@@ -540,8 +543,66 @@ func quiet(ctx context.Context, db *database.DB, p *plan) error {
 	if err := db.SetSetting(ctx, schedulesKey, v); err != nil {
 		return err
 	}
-	return db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sessions WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')
-		+ (SELECT COUNT(*) FROM folders WHERE COALESCE(json_extract(settings, '$.proxyCommand'), '') <> '')`).Scan(&p.Programs)
+	return forbid(ctx, db, p)
+}
+
+// forbid takes back the permission to use old encryption. It was given on the
+// computer that made the backup, for the servers it had then. Programs that
+// connect are only counted, as a session is of no use without its own.
+func forbid(ctx context.Context, db *database.DB, p *plan) error {
+	changed := map[int64]string{} // by the row, as the ID is what the file says
+	look := func(table string, each func(row int64, text string) string) error {
+		rows, err := db.QueryContext(ctx, "SELECT rowid, settings FROM "+table)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var row int64
+			var text string
+			if err := rows.Scan(&row, &text); err != nil {
+				return err
+			}
+			// As it is read later, also when a name is there twice.
+			set := sessions.Settings{}
+			if json.Unmarshal([]byte(each(row, text)), &set) == nil && set.ProxyCommand != "" {
+				p.Programs++
+			}
+		}
+		return rows.Err()
+	}
+	if err := look("folders", func(_ int64, text string) string { return text }); err != nil { // they cannot allow it
+		return err
+	}
+	if err := look("sessions", func(row int64, text string) string {
+		set, was := map[string]json.RawMessage{}, sessions.Settings{}
+		if json.Unmarshal([]byte(text), &set) != nil {
+			return text // it cannot be used either
+		}
+		found := false
+		for k := range set { // a name is found in any case
+			if strings.EqualFold(k, "legacyAlgorithms") {
+				found = true
+				delete(set, k)
+			}
+		}
+		if !found {
+			return text
+		}
+		if json.Unmarshal([]byte(text), &was) == nil && was.LegacyAlgorithms {
+			p.Legacy++
+		}
+		changed[row] = string(pack(set))
+		return changed[row]
+	}); err != nil {
+		return err
+	}
+	for row, text := range changed {
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET settings=? WHERE rowid=?", text, row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func former(x syncConfig) syncConfig {

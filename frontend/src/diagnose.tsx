@@ -59,12 +59,12 @@ export function DiagnosePanel({ term, title, deviceKind, read }: { term: string;
   const check = async (from: string, text: string) => {
     const mine = ++turn.current, found = diagnose(text), seen = new Set(found.map((x) => x.evidence));
     // What is recognised here is not told of once more by the signatures.
-    const rest = text.length > MAX_DIAGNOSTIC_CHARS ? "" : plain(text).split("\n").map((l) => l.trim()).filter((l) => l && !seen.has(l)).join("\n");
+    const lines = text.length > MAX_DIAGNOSTIC_CHARS ? [] : plain(text).split("\n").map((l) => l.trim()).filter((l) => l && !seen.has(l)), rest = lines.join("\n");
     setErr("");
     setBusy(true);
     let messages: CLIAnalysisFinding[] = [];
     // Its own evidence hides addresses, which are needed here to know what it is about.
-    const own = (m: CLIAnalysisFinding) => ({ ...m, evidence: rest.split("\n")[(m.line ?? 0) - 1] || m.evidence });
+    const own = (m: CLIAnalysisFinding) => ({ ...m, evidence: lines[(m.line ?? 0) - 1] || m.evidence });
     try { messages = rest ? (await api.checkCli(rest)).map(own).sort((a, b) => Number(isFault(b)) - Number(isFault(a))) : []; } catch (e) { if (turn.current === mine) setErr(message(e)); }
     if (turn.current !== mine) return;
     const nothing = "No supported fault was found in the captured output";

@@ -58,13 +58,19 @@ export function diagnose(text: string): Finding[] {
   };
 
   let name = "", columns: { way: string; names: string[] } | null = null;
-  // A line of counters does not say which interface it is about.
-  const of = (line: string) => (name && !line.includes(name) ? `${name}: ${line}` : line);
+  // A line of counters does not say which interface it is about. It is asked once
+  // for each counter in the line, so the answer is kept.
+  let asked = { name: "", line: "", of: "" };
+  const of = (line: string) => {
+    if (asked.name !== name || asked.line !== line) asked = { name, line, of: name && !line.includes(name) ? `${name}: ${line}` : line };
+    return asked.of;
+  };
   for (const line of lines) {
     if (/^[\w.@()/:~*<[-]{1,80}[#>]/.test(line)) name = ""; // a prompt: the next command has begun
     // Any heading ends the one before, also one with a state that is not known here.
-    const heading = line.match(/^([\w./:-]*\d[\w./:-]*|lo|mgmt\w*)\s+is\s+[a-z]/i);
-    if (heading) name = heading[1];
+    // The name is looked at afterwards, or a long row of digits takes for ever.
+    const heading = line.match(/^([\w./:-]+)\s+is\s+[a-z]/i);
+    if (heading && /\d|^(?:lo|mgmt\w*)$/i.test(heading[1])) name = heading[1];
     const state = line.match(/^([\w./:-]+)\s+is\s+(administratively down|err-disabled|down|up),\s*line protocol is\s+(up|down)\b/i);
     if (state) {
       name = state[1];

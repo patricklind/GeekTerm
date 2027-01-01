@@ -70,6 +70,7 @@ export function RestoredDialog({ v, onClose }: { v: Restored; onClose: () => voi
         <p className="note">{t("To go back to it, choose the file geekterm.db in it under File > Put Back a Backup. It can be deleted under Data on this computer.")}</p></>}
       {v.sync && <p>{t("The synchronisation is off. Turn it on again under File > Synchronise with Other Computers.")}</p>}
       {v.quiet && <p>{t("Nothing in a backup starts by itself. The schedules are turned off, no sessions open when GeekTerm starts, and local terminals use the standard shell. Turn on again what you want.")}</p>}
+      {!!v.legacy && <p>{t("Permission to use old encryption does not come along from a backup. Sessions that had it: {n}. Allow it again in those whose equipment cannot be upgraded.", { n: v.legacy })}</p>}
       {!!v.programs && <p className="error">{t("Sessions and folders that start a program on this computer to connect: {n}. If the backup is not your own, look at Proxy command in them before you connect.", { n: v.programs })}</p>}</>}
   </Modal>;
 }

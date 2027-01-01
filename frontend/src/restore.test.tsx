@@ -46,3 +46,9 @@ test("what was replaced is told, and where it is", () => {
   expect(html).toContain("The synchronisation is off");
   expect(renderToString(<RestoredDialog v={{ ...v, failed: "no room" }} onClose={nothing} />)).toContain("The data is as it was before");
 });
+
+test("what a backup may no longer do is told, and only when there is something", () => {
+  const told = (legacy: number) => renderToString(<RestoredDialog v={{ at: 1, kept: "", empty: false, sync: false, failed: "", legacy }} onClose={nothing} />);
+  expect(told(3)).toContain("Sessions that had it: 3.");
+  expect(told(0)).not.toContain("old encryption");
+});
