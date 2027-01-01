@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New features
+- **Ping graph**, **MTR** and **iperf3** have buttons beside Local terminal. They open in a tab of their own, which can fill the whole window while it goes on measuring.
+- **MTR** asks every step on the way to a device again and again, and says in plain words where packets are lost. Each step has its own graph, and the table can be copied to a spreadsheet or a mail. It shows the MPLS labels that routers tell of (not on Windows), and can show whose network each step is in (ASN), which asks Team Cymru through DNS and is off until you choose it. Under More options are the size of the packets, how many to send, the most steps, and more numbers.
+- **Ping graph** draws how long a device takes to answer, for up to a day, so that you can see when a connection is slow or gone.
+- **iperf3** measures the speed to and from an iperf3 server, with TCP or UDP. Nothing has to be installed on this computer. It can also go through the SSH connection of a terminal, with TCP, and GeekTerm can start iperf3 on the server for the test and stop it again.
+
+### Improvements
+- Closing a window or quitting also asks when MTR or a ping graph is running, as what was measured is gone then.
+
+### Fixes
+- Ping and traceroute on a server with Dropbear, as on many small devices, no longer end before they have begun.
+
 ## 0.15.0
 
 ### New features

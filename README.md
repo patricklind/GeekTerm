@@ -34,7 +34,7 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - Tabs that come back after a restart, and reconnection when the network was lost
 - SFTP beside the terminal and SCP for equipment without SFTP. Interrupted SFTP downloads can also resume after a restart on the same verified server.
 - Files through the terminal itself with Zmodem, Ymodem, Xmodem and Kermit, and a TFTP server that you turn on when equipment needs it
-- Ping, traceroute, port check and DNS lookup beside the terminal, from this computer or from the server you are logged in to. Also a subnet calculator, a lookup of who an address belongs to, and a local diagnosis of output from equipment
+- Ping, traceroute, port check and DNS lookup beside the terminal, from this computer or from the server you are logged in to. MTR, also with MPLS labels and ASN, and a ping graph that show where and when a connection loses packets, and a speed test with iperf3, directly or through SSH. These can fill the whole window. Also a subnet calculator, a lookup of who an address belongs to, and a local diagnosis of output from equipment
 - Automatic login for equipment that asks in the terminal
 - Opening sessions from the command line
 - Scripts that look like Python and run in one or all terminals, written or recorded ([guide](docs/SCRIPTING.md))

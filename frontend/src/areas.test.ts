@@ -19,6 +19,13 @@ test("without them the order is as it was", () => {
   expect(nextArea(() => null, term)).toBeUndefined();
 });
 
+test("the measurements are an area of their own, and what they cover is left out", () => {
+  const meter = el("meter", "#measure"), covered = el("covered", ".cmdbar", "[inert]");
+  const find = page([".tree", list], ["#measure", meter], [".cmdbar", covered], [".toolbar", bar]);
+  expect(nextArea(find, list)).toBe(meter);
+  expect(nextArea(find, meter)).toBe(bar);
+});
+
 test("the arrow keys move between the buttons and Escape goes back", () => {
   const buttons = [{ focus: vi.fn() }, { focus: vi.fn() }], back = vi.fn();
   const press = (key: string, at: number) => { const e = { key, preventDefault: vi.fn(), stopPropagation: vi.fn() }; stripKey(e, buttons, at, back); return e; };

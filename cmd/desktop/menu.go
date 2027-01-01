@@ -46,7 +46,7 @@ func (d *desktop) send(action string) {
 		return
 	}
 	switch action {
-	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "restore", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome", "update":
+	case "new-session", "new-folder", "quick", "local", "credentials", "keys", "hostkeys", "proxies", "inventory", "schedules", "startup", "backup", "restore", "settings", "search", "commands", "highlight", "key-map", "layouts", "scratchpad", "scripts", "configs", "tftp", "network", "measure", "lock-setup", "schemes", "palette", "import", "import-openssh", "import-putty", "templates", "export", "report", "data", "sync", "welcome", "update":
 		d.newWindow(action)
 	}
 }
@@ -119,6 +119,7 @@ var functions = map[string]string{
 	"Send or Receive a File Through the Terminal…": "modem",
 	"TFTP Server…":                                 "tftp",
 	"Network Tools…":                               "network",
+	"Ping Graph, MTR and iperf3":                   "network",
 	"Saved Commands…":                              "commands",
 	"Scripts":                                      "scripts",
 	"Configurations":                               "configs",
@@ -166,6 +167,7 @@ func (d *desktop) menu() *application.Menu {
 	item(f, "Ny mappe…", "New Folder…", "", send("new-folder"))
 	item(f, "Hurtig forbindelse…", "Quick Connect…", shortcut("Cmd+K", "Ctrl+Shift+K"), send("quick"))
 	item(f, "Ny lokal terminal", "New Local Terminal", shortcut("Cmd+T", "Ctrl+Shift+T"), send("local"))
+	item(f, "Ping-graf, MTR og iperf3", "Ping Graph, MTR and iperf3", "", send("measure"))
 	item(f, "Nyt vindue", "New Window", shortcut("Cmd+Shift+N", "Ctrl+Shift+Y"), func() { d.newWindow("") })
 	f.AddSeparator()
 	item(f, "Loginprofiler…", "Credential Profiles…", "", send("credentials"))

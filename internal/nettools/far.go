@@ -7,6 +7,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -106,7 +108,55 @@ func session(ctx context.Context, cl *ssh.Client) (*ssh.Session, error) {
 	}
 }
 
+// letGo is how long something that was stopped may take to end. After that it is
+// left alone, and ends with the connection at the latest.
+const letGo = 2 * time.Second
+
+// until gives a function that does nothing more once over has been called.
+func until[T any](f func(T)) (told func(T), over func()) {
+	var mu sync.Mutex
+	done := false
+	return func(x T) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !done {
+				f(x)
+			}
+		}, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			done = true
+		}
+}
+
+// farRun runs a command on the server until it ends, or soon after ctx ends,
+// also when the server has stopped answering.
 func farRun(ctx context.Context, cl *ssh.Client, cmd string, line func(string)) (int, error) {
+	type ended struct {
+		code int
+		err  error
+	}
+	line, over := until(line)
+	defer over()
+	c := make(chan ended, 1)
+	go func() {
+		code, err := farWait(ctx, cl, cmd, line)
+		c <- ended{code, err}
+	}()
+	select {
+	case e := <-c:
+		return e.code, e.err
+	case <-ctx.Done():
+	}
+	select {
+	case e := <-c:
+		return e.code, e.err
+	case <-time.After(letGo):
+		return 0, ctx.Err()
+	}
+}
+
+func farWait(ctx context.Context, cl *ssh.Client, cmd string, line func(string)) (int, error) {
 	s, err := session(ctx, cl)
 	if err != nil {
 		return 0, fmt.Errorf("the server does not allow one more session on this connection: %w", err)
@@ -116,6 +166,10 @@ func farRun(ctx context.Context, cl *ssh.Client, cmd string, line func(string)) 
 	// With a terminal the lines come at once, and the program ends with it.
 	if err := s.RequestPty("dumb", 40, 200, ssh.TerminalModes{ssh.ECHO: 0}); err != nil {
 		return 0, fmt.Errorf("the server refused to run it: %w", err)
+	}
+	// Without it the input ends at once, and Dropbear then hangs up.
+	if _, err := s.StdinPipe(); err != nil {
+		return 0, err
 	}
 	w := &lines{line: line, text: true}
 	s.Stdout, s.Stderr = w, w

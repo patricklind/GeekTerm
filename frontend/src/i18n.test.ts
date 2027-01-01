@@ -34,6 +34,8 @@ test("errors from the core are translated with their values", () => {
   expect(terr("line 3: undefined: nope")).toBe("Linje 3: nope findes ikke");
   expect(terr("the name sw1.lan was not found; check the spelling, the DNS server or the VPN")).toContain("Navnet sw1.lan blev ikke fundet");
   expect(terr("[fe80::1]:22 refused the connection; check the port, and that the service is turned on")).toContain("[fe80::1]:22 afviste forbindelsen");
+  expect(terr("the iperf3 server could not do the test (its error 124)")).toBe("iperf3-serveren kunne ikke udføre testen (dens fejl 124)");
+  expect(terr("iperf3 did not start on the server: iperf3: bind 49200")).toBe("iperf3 startede ikke på serveren: iperf3: bind 49200");
   expect(terr("something new")).toBe("something new");
   setLanguage("en");
   expect(terr("name is required")).toBe("name is required");
@@ -42,7 +44,7 @@ test("errors from the core are translated with their values", () => {
 test("every text in the interface has a Danish translation", () => {
   setLanguage("da");
   const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-  const same = new Set(["Log", "1 terminal", "Session", "Side", "Port", "Find", "Information", "Protocol", "Agent", "Proxy", "Send", "Send Break", "Status", "Tags", "Type", "Start", "Start log", "Stop log", "Login", "Script", "Scripts", "Stop", "Stop {tool}", "Menu", "Cyan", "Magenta", "Dansk", "English", "Normal", "Standard", "Standard ({name})", "Subnet", "Terminal", "Version"]);
+  const same = new Set(["Log", "1 terminal", "Session", "Side", "Port", "Find", "Information", "Interval", "Protocol", "Agent", "Proxy", "Send", "Send Break", "Status", "Tags", "Type", "Start", "Start log", "Stop log", "Login", "Script", "Scripts", "Stop", "Stop {tool}", "Menu", "Cyan", "Magenta", "Dansk", "English", "Normal", "Standard", "Standard ({name})", "Subnet", "Terminal", "Version"]);
   const missing = Object.entries(files).filter(([f]) => !f.includes(".test.") && !f.includes("i18n")).flatMap(([, s]) => [...s.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g), ...s.matchAll(/scheme\("[a-z-]*", "([^"]*)"/g), ...s.replace(/const CHARSETS[^]*?\n\];/, "").matchAll(/\["[a-z-]+", "([A-Z][^"]*)"\]/g), ...s.matchAll(/^  \["([^"]+)", \[\[/gm)].map((m) => m[1])).filter((k) => t(k) === k && !same.has(k));
   expect(new Set(missing)).toEqual(new Set());
   setLanguage("en");

@@ -122,6 +122,9 @@ lab:
 	CGO_ENABLED=0 GOOS=linux go test -c -o build/lab/tftp.test ./internal/tftp && \
 	$(LAB) cp build/lab/tftp.test server:/tmp/tftp.test && \
 	$(LAB) exec -T -e LAB_TFTP=1 -w /tmp server ./tftp.test -test.run 'Lab|AddressAsked' && \
+	CGO_ENABLED=0 GOOS=linux go test -c -o build/lab/nettools.test ./internal/nettools && \
+	$(LAB) cp build/lab/nettools.test way:/tmp/nettools.test && \
+	$(LAB) exec -T way sh /way.sh run /tmp/nettools.test -test.run LabWay && \
 	if [ "$$(uname)" = Linux ]; then export LAB_TELNET=$$(docker inspect -f '{{(index .NetworkSettings.Networks "geekterm-lab_outside").IPAddress}}' $$($(LAB) ps -q small)); fi && \
 	SSH_AUTH_SOCK= go test -count=1 -parallel 8 -run $${RUN:-Lab} ./internal/app
 

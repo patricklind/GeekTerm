@@ -1,8 +1,8 @@
 # Real programs of others to test against. Not a part of GeekTerm.
 FROM debian:trixie-slim AS server
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server lrzsz ckermit gkermit procps tftp-hpa atftp curl netbase iputils-ping traceroute && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server lrzsz ckermit gkermit procps tftp-hpa atftp curl netbase iputils-ping traceroute iperf3 iproute2 && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd
 COPY sshd_legacy /etc/ssh/sshd_legacy
-COPY start.sh /start.sh
+COPY start.sh way.sh /
 CMD ["sh", "/start.sh", "server"]
 
 FROM debian:trixie-slim AS small

@@ -17,5 +17,6 @@ fi
 useradd -m -s /bin/bash lab
 echo "lab:$LAB_PASSWORD" | chpasswd
 unset LAB_PASSWORD
+iperf3 -s -D
 /usr/sbin/sshd -f /etc/ssh/sshd_legacy
 exec /usr/sbin/sshd -D -e
