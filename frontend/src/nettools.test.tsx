@@ -26,6 +26,7 @@ const text = (n: ReactNode): string => (Array.isArray(n) ? n.map(text).join("") 
 const draw = () => { hooks.at = 0; return parts(NetPanel({ detail: "", term: "", ssh: "", title: "", deviceKind: "", read: () => null, onClose() {} })); };
 /** The large page, opened for one of its tools. */
 const wide = (at: number, more: Record<string, unknown> = {}, ssh = "") => { hooks.at = 0; return parts(NetPanel({ detail: "", term: ssh, ssh, title: ssh && "core", deviceKind: "", read: () => null, onClose() {}, wide: { ask: { at, n: 1 }, full: false, fill() {}, tell() {}, ...more } })); };
+globalThis.requestAnimationFrame ??= (f) => { queueMicrotask(() => f(0)); return 0; };
 const settle = () => new Promise((r) => setTimeout(r));
 const first = () => draw().filter((e) => e.props["data-area"] === "");
 const page = (n: number) => draw().find((e) => e.type === "pages")!.props.set(n);
@@ -121,6 +122,9 @@ test("iperf3 through SSH never goes from this computer instead, and is never UDP
   await settle();
   const [id, ask] = api.startNet.mock.calls[0];
   expect(ask).toMatchObject({ tool: "speed", host: "10.0.0.5", port: 5300, through: "", begin: false, udp: true, mbits: 100, way: "both", seconds: 10, streams: 1 });
+  for (const second of [1, 2]) events.net({ data: { id, speed: { back: false, second, bits: 1e8, done: false, bytes: 1, resent: 0, lost: 0, packets: 0, jitter: 0 } } });
+  submit(); // stops it, and the time axis of the graph stays
+  expect(draw().find((e) => e.props.back === false)!.props.seconds).toBe(10);
   events.net({ data: { id, end: true } });
 
   const ssh = () => wide(9, {}, "t1");

@@ -58,7 +58,8 @@ const (
 	maxData   = 1472 // in a packet, so that it is not divided on a common network
 	maxData6  = 1452 // the same with IPv6, which has a longer header
 	usualData = 56
-	beyond    = 5 // silent steps that are still asked, after the last that answers
+	beyond    = 5  // silent steps that are still asked, after the last that answers
+	wholeWay  = 10 // the rounds between those where all steps are asked again
 	echoWait  = 3 * time.Second
 	maxEvery  = time.Minute
 	firstPace = 25 * time.Millisecond // between the steps
@@ -225,7 +226,7 @@ func (r *route) most(round int) int {
 	if r.host > 0 {
 		return r.host
 	}
-	if round == 0 {
+	if round%wholeWay == 0 { // the host may be behind more silent steps, or have come back
 		return r.limit
 	}
 	return min(r.limit, r.far+beyond)

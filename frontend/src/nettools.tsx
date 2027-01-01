@@ -102,7 +102,7 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
     if (!wide) return;
     if (wide.ask.at !== undefined) { setErr(""); set({ at: wide.ask.at }); }
     // The keyboard follows, but not away from something in the page.
-    setTimeout(() => { const box = document.getElementById("measure"); if (box && !box.contains(document.activeElement)) { const to = box.querySelector<HTMLElement>("[data-area]"); to?.focus(); if (to instanceof HTMLInputElement) to.select(); } });
+    requestAnimationFrame(() => { const box = document.getElementById("measure"); if (box && !box.contains(document.activeElement)) { const to = box.querySelector<HTMLElement>("[data-area]"); to?.focus(); if (to instanceof HTMLInputElement) to.select(); } });
   }, [wide?.ask.n]);
   const names = (): Record<number, string> => ({ [PING]: "Ping", [TRACE]: t("Route"), [PORTS]: t("Ports"), [DNS]: "DNS", [WHO]: t("Owner"), [PLOT]: t("Ping graph"), [MTR]: "MTR", [SPEED]: "iperf3" });
   const shownAs = live && ran.host ? `${names()[of]}: ${ran.host}` : names()[v.at];
@@ -114,7 +114,7 @@ export function NetPanel({ detail, term, ssh, title, deviceKind, read, onClose, 
   const clear = () => { setErr(""); setAnswer(null); setLines([]); setPorts([]); setRecords(null); setOwner(null); way.current = nothing(); pick(0); setSpeeds([]); low.current = true; };
   const go = async () => {
     if (v.at === NET) { setAsked(true); return void calculate(() => true); }
-    if (live) { setRan((x) => ({ ...x, count: 0, early: Date.now() - began.current < 3000 })); return void api.stopNet(live); }
+    if (live) { setRan((x) => ({ ...x, count: of === SPEED ? x.count : 0, early: Date.now() - began.current < 3000 })); return void api.stopNet(live); }
     if (far && !ssh) return; // never from this computer instead
     clear();
     if (v.at === PING) setAnswer({ ms: "", at: Date.now() }); // so that silence from the start is seen too

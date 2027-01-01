@@ -58,9 +58,9 @@ export function deviation(h: Hop): number | null {
 export const netName = (n: { as: number; owner: string } | undefined) => (n ? `AS${n.as}${n.owner ? ` ${n.owner}` : ""}` : "");
 export const labelText = (l: NetLabel) => `${l.label} (TC ${l.class}, TTL ${l.ttl})`;
 
-/** The steps to show: up to the host, or to the last that has answered. */
+/** The steps to show: up to the host, or to the last that has answered. The first is there when none has. */
 export function shown(w: Watched): Hop[] {
-  const end = w.last || Math.max(0, ...w.hops.filter((h) => h.from.length).map((h) => h.hop));
+  const end = w.last || Math.max(1, ...w.hops.filter((h) => h.from.length).map((h) => h.hop));
   return w.hops.filter((h) => h.hop <= end);
 }
 
@@ -111,8 +111,9 @@ export function plotWords(h: Hop | undefined, host: string): string[] {
 export function wayWords(w: Watched, host: string): string[] {
   const list = shown(w), end = list.at(-1);
   if (!end || list[0].sent < ENOUGH) return [];
+  if (list.every((h) => h.sent === h.lost)) return [t("{0} does not answer; check the address, the network or the VPN", { 0: host })];
   const name = (h: Hop) => (h.from[0] ? `${h.hop} (${w.names[h.from[0]] || h.from[0]})` : String(h.hop));
-  if (!w.last || end.refused === end.sent || end.lost === end.sent) return [t("{host} does not answer. The last step that answers is {step}. The fault can be there or after it, or {host} ignores ping.", { host, step: name(list.filter((h) => h.sent > h.lost).at(-1) ?? list[0]) })];
+  if (!w.last || end.refused === end.sent || end.lost === end.sent) return [t("{host} does not answer. The last step that answers is {step}. The fault can be there or after it, or {host} ignores ping.", { host, step: name(list.filter((h) => h.sent > h.lost).at(-1)!) })];
   if (end.sent < ENOUGH) return [];
   const bad = (h: Hop) => loss(h) >= Math.max(1, loss(end) / 2);
   if (!end.lost) return [t("All packets reach {host}.", { host }), ...(list.some((h) => h.lost) ? [t("Some steps do not answer every time. That is common, and not a fault when the last step answers every time.")] : [])];

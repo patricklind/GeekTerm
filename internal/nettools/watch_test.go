@@ -148,7 +148,13 @@ func TestWatchStopsAskingWhereNobodyAnswers(t *testing.T) {
 	if n := r.most(1); n != 3+beyond {
 		t.Error(n)
 	}
+	if n := r.most(wholeWay); n != usualHops {
+		t.Error("the whole way is not asked again", n)
+	}
 	r.seen(1, 7, answer{state: stateAnswer}, nil)
+	if n := r.most(wholeWay); n != 7 {
+		t.Error("more is asked than the way to the host", n)
+	}
 	if last, show := r.seen(0, 8, answer{state: stateStep}, nil); last != 7 || show {
 		t.Error("an old answer counted", last, show)
 	}

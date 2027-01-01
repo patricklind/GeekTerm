@@ -34,6 +34,8 @@ test("steps after the last that answered are not shown until the host is found",
   expect(shown(made([0, 0, 20, 20], 0)).map((h) => h.hop)).toEqual([1, 2]);
   expect(shown(made([0, 20, 0], 3)).map((h) => h.hop)).toEqual([1, 2, 3]);
   expect(shown(nothing())).toEqual([]);
+  expect(shown(made([20, 20, 20], 0)).map((h) => h.hop)).toEqual([1]);
+  expect(wayWords(made([20, 20, 20], 0), "sw1")).toEqual(["sw1 does not answer; check the address, the network or the VPN"]);
 });
 
 test("the way is explained by where the loss begins", () => {
