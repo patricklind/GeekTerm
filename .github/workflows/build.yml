@@ -83,6 +83,9 @@ jobs:
         os: [macos-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # PowerShell, which Windows has by itself, goes on after a command that fails
+    # and only tells how the last one ended.
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
