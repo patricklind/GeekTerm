@@ -83,9 +83,6 @@ jobs:
         os: [macos-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # PowerShell, which Windows has by itself, goes on after a command that fails
-    # and only tells how the last one ended.
-    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -93,7 +90,11 @@ jobs:
         with: { go-version-file: go.mod }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      # PowerShell, which Windows has by itself, goes on after a command that fails
+      # and only tells how the last one ended. The Go tests stay in it: started from
+      # bash, they wait a minute or more for PowerShell on Windows for ARM.
       - name: Interface
+        shell: bash
         working-directory: frontend
         run: |
           npm ci --ignore-scripts
