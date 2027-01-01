@@ -24,7 +24,7 @@ services:
     network_mode: none
     cap_add: [NET_ADMIN, SYS_ADMIN]
     devices: [/dev/net/tun] # for a router with MPLS that the test plays
-    security_opt: ["systempaths=unconfined"] # so that it can turn on routing for itself
+    security_opt: ["systempaths=unconfined", "apparmor=unconfined"] # so that it can turn on routing for itself, also on Ubuntu
     healthcheck: {test: [CMD, test, -e, /tmp/ready], interval: 1s, retries: 30}
     init: true
 networks:

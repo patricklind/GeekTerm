@@ -217,7 +217,7 @@ func (c *plainConn) write(p []byte, secret bool) (int, error) {
 		raw := c.raw
 		binary, echo := c.us[optBinary], !c.them[optEcho] && !raw
 		c.mu.Unlock()
-		out := make([]byte, 0, len(part)+8)
+		out := make([]byte, 0, len(part))
 		for i, b := range part {
 			out = append(out, b)
 			next := start + i + 1
