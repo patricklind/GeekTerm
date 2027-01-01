@@ -7,6 +7,8 @@
 
 ### Fixes
 - Checking unusual terminal text, such as long rows of digits, no longer stops the window for a moment or some seconds.
+- What is new in a version is shown without signs such as ### and ** in the window for updates.
+- The numbers of the steps from 10 in MTR are on one line.
 
 ## 0.16.0
 
