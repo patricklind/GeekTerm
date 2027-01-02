@@ -39,6 +39,7 @@ export function Meet({ state, load, met, stage }: { state: SyncState; load: () =
   // Nothing goes on behind a window that is closed.
   useEffect(() => { alive.current = true; return () => { alive.current = false; call.current?.cancel?.(); }; }, []);
   useEffect(() => stage?.(busy && page === "type" ? "busy" : page ? "open" : ""), [stage, busy, page]);
+  useEffect(() => () => stage?.(""), [stage]); // another way was chosen
   const shown = state.offer?.code ?? "";
   useEffect(() => {
     if (page !== "" || was.current !== page) box.current?.querySelector<HTMLElement>("[data-next]")?.focus();
