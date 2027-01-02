@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { meet, sameDevice, type Names } from "./guard";
+import { atHome, meet, sameDevice, type Names } from "./guard";
 
 const at = (x: Partial<Names>) => meet({ title: "cr1", known: [], home: "", now: "cr1", ...x });
 
@@ -46,4 +46,12 @@ test("is careful with a name from a prompt such as [sw1-Vlanif10]", () => {
   expect(raw("10.0.0.1", "sw1", "sw1-Vlanif10", { known: ["sw1"] })).toBe("");
   expect(raw("sw1", "sw2", "sw2-Vlanif10")).toBe("other");
   expect(raw("sw1", "sw2", "sw2", { home: "sw1" })).toBe("moved");
+});
+
+test("a warning that was put away comes again the next time", () => {
+  const hushed = { now: "cr2", home: "cr1", hushed: "cr2" };
+  expect(atHome("moved", hushed)).toBeUndefined();
+  expect(atHome("same", { ...hushed, now: "cr1" })).toEqual({ home: "cr1", hushed: "" });
+  expect(atHome("same", { now: "cr1", home: "cr1", hushed: "" })).toBeUndefined();
+  expect(atHome("first", { now: "cr1", home: "", hushed: "" })).toEqual({ home: "cr1", hushed: "" });
 });

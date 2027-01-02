@@ -215,3 +215,15 @@ func TestPasteInAWholeScreenHidesNoLaterPrompt(t *testing.T) {
 		t.Errorf("lines up to %d are not read", x.device.typed)
 	}
 }
+
+func TestUnfinishedCommandInADatabaseIsNoDevice(t *testing.T) {
+	d := &called{name: "db1", user: true}
+	for i, line := range []string{"postgres=#", "postgres-#", "sales-#", "sales->", "sales(#", "sales'#"} {
+		if got := d.read(line, i); got != "" {
+			t.Errorf("%q is %q", line, got)
+		}
+	}
+	if got := d.read("sw-1#", 9); got != "sw-1" {
+		t.Error(got)
+	}
+}

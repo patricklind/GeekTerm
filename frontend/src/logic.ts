@@ -27,6 +27,15 @@ export function remove(l: Layout, pane: string): Layout | null {
   return a && b ? { ...l, a, b } : a ?? b;
 }
 export const panes = (l: Layout): string[] => ("pane" in l ? [l.pane] : [...panes(l.a), ...panes(l.b)]);
+/** The tabs without a terminal, and the one to show then. A tab goes with its last terminal. */
+export function withoutPane<T extends { id: string; layout: Layout; focus: string; max?: string }>(tabs: T[], current: string, id: string): { tabs: T[]; current: string } {
+  const i = tabs.findIndex((x) => panes(x.layout).includes(id));
+  if (i < 0) return { tabs, current };
+  const tab = tabs[i], layout = remove(tab.layout, id);
+  if (!layout) return { tabs: tabs.filter((x) => x !== tab), current: current === tab.id ? (tabs[i + 1] ?? tabs[i - 1])?.id ?? "" : current };
+  const rest = panes(layout);
+  return { tabs: tabs.map((x) => (x === tab ? { ...x, layout, focus: rest.includes(x.focus) ? x.focus : rest[0], max: x.max === id ? undefined : x.max } : x)), current };
+}
 export function setRatio(l: Layout, path: string, ratio: number): Layout {
   if ("pane" in l) return l;
   if (path === "") return { ...l, ratio: Math.min(0.9, Math.max(0.1, ratio)) };
@@ -507,3 +516,10 @@ export function divisions(bits: number, width: number): { bits: number; parts: b
 /** A question a terminal waits for an answer to. Its number is never used again. */
 export interface Ask { pane: string; id: number; q: Question }
 export const putAsk = (all: Ask[], a: Ask): Ask[] => (all.some((x) => x.pane === a.pane && x.id === a.id) ? all : [...all, a]);
+
+/** All that are selected, when this one is. While something is searched for, only those that are found, as the others cannot be seen. */
+export function chosenWith<T extends { id: string }>(one: T, picked: Map<string, T>, hits: T[] | null): T[] {
+  if (!picked.has(one.id)) return [one];
+  const found = hits && new Set(hits.map((x) => x.id)), all = [...picked.values()].filter((x) => !found || found.has(x.id));
+  return all.length > 1 ? all : [one];
+}

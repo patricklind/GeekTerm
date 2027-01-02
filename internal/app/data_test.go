@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,5 +265,65 @@ func TestBackupKeepsOtherKeys(t *testing.T) {
 	}
 	if c.backup(ctx, filepath.Join(c.Dir, "geekterm.bak")) == nil {
 		t.Error("the key in use was taken for the key of the backup")
+	}
+}
+
+func TestOldDataGoesButNotTheLogFolderInUse(t *testing.T) {
+	keyring.MockInit()
+	ctx, root := t.Context(), t.TempDir()
+	home, next := filepath.Join(root, "std"), filepath.Join(root, "new")
+	c, err := NewCore(ctx, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := filepath.Join(home, "logs", "before.log")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(before), 0o700), os.WriteFile(before, []byte("one\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	// Chosen by hand, though it is the usual one, so it does not move along.
+	logs, _ := json.Marshal(filepath.Join(home, "logs"))
+	if err := NewSystemService(c).ChangePreferences(ctx, map[string]json.RawMessage{"logDir": logs}); err != nil {
+		t.Fatal(err)
+	}
+	h := Home{Dir: home}
+	if err := NewDataService(c, h).Move(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	dir, _, err := h.Find()
+	if err != nil || dir != next {
+		t.Fatal(dir, err)
+	}
+	if c, err = NewCore(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	after := filepath.Join(c.Engine.LogDir(), "after.log")
+	if err := errors.Join(os.WriteFile(after, []byte("x"), 0o600), os.WriteFile(before, []byte("one\ntwo\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewDataService(c, h).DeleteOld(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(after); err != nil {
+		t.Error("a log written after the move is gone:", err)
+	}
+	if hasData(home) {
+		t.Error("the old data is still there")
+	}
+	// And back again, where the logs are already, one of them longer now.
+	if err := NewDataService(c, h).Move(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if dir, _, err := h.Find(); err != nil || dir != home {
+		l, _ := readLocation(home)
+		t.Error(dir, err, l.Failed)
+	}
+	if b, _ := os.ReadFile(before); string(b) != "one\ntwo\n" {
+		t.Errorf("the log is now %q", b)
+	}
+	other := filepath.Join(next, "other.log")
+	if err := errors.Join(os.WriteFile(other, []byte("another\n"), 0o600), copyTree(before, other, new([]string))); err == nil {
+		t.Error("a log with other text was taken for the same")
 	}
 }

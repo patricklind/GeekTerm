@@ -44,3 +44,6 @@ export function meet({ title, known, home, now, raw }: Names): Met {
   if (home) return sameDevice(home, now) ? "same" : "moved";
   return known.length || likeDevice(title) || sibling(title, now) ? "other" : "first";
 }
+
+/** What to note when the terminal is where it should be, or nothing when it is noted already. */
+export const atHome = (met: Met, { now, home, hushed }: { now: string; home: string; hushed: string }) => ((met === "same" || met === "first") && (home !== now || hushed) ? { home: now, hushed: "" } : undefined);

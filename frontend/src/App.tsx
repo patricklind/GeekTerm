@@ -31,7 +31,7 @@ import { UpdateDialog } from "./update";
 import { SaveTemplateDialog, TemplatesDialog } from "./templates";
 import { Palette } from "./palette";
 import { language, loadLanguage, setLanguage, t, terr } from "./i18n";
-import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, tooOld, variables, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
+import { putAsk, type Ask, around, arrange, beside, best, cleanPaste, grow, place, roomy, shift, spotAt, swap, type Rect, type Side, type Spot, fill, isRisky, keyOf, lineCount, literal, measure, moveTo, panes as leaves, readLayout, remove, saveLayout, setRatio, showHidden, split, statusOf, unescape, tooOld, variables, withoutPane, worst, type Hits, type Layout, type Quick, type Status } from "./logic";
 import { onSlowRule, setRules } from "./highlight";
 import { Sidebar } from "./Sidebar";
 import { ConfigPanel, useReads } from "./configs";
@@ -43,10 +43,10 @@ import { Term, type Device, type LogState, type Mark, type Retry, type Spec, typ
 import { ExportDialog, ImportDialog, ImportFrom } from "./transfer";
 import { Start } from "./start";
 import { RetryStrip, Toasts, useEnded, WrongStrip, wrongText, type Said } from "./notice";
-import { meet, named, type Met, sameDevice } from "./guard";
+import { atHome, meet, named, type Met, sameDevice } from "./guard";
 import { carry, CarryLayer, PlaceDialog, useAim } from "./snap";
 import { chosen, setChosen, shortcut, withKey, lacksTerminal } from "./shortcuts";
-import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, type MenuAt } from "./ui";
+import { ContextMenu, drag, Icon, keep, kept, Modal, Splitter, statusText, useTurn, type MenuAt } from "./ui";
 
 interface Pane { id: string; title: string; detail: string; state: State; term: Term; plain: boolean; log: LogState; files: string; run: string; again: boolean; next?: Retry; mark: Mark; offer: "" | "send" | "receive"; scheme: string; kind: string; keys: KeyMap[]; charset: string; /** Marked as production. */ guarded: boolean; known: string[]; device: Device }
 interface Tab { id: string; layout: Layout; focus: string; /** One that is shown alone. */ max?: string }
@@ -293,7 +293,13 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
       key: (e) => {
         const name = keys.current.length || mine.length ? keyOf(e) : "", k = name && (mine.find((x) => x.key === name) ?? keys.current.find((x) => x.key === name));
         if (!k || k.menu === USUAL) return false;
-        if (!k.menu) void term.type(unescape(k.text)).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: title }), true); });
+        if (!k.menu) {
+          const text = unescape(k.text), p = live.current.panes[id];
+          const go = () => void term.type(text).then((all) => { if (!all) say(t("Not every line was sent to {name}. It disconnected, asked for a password, or GeekTerm was locked.", { name: title }), true); });
+          // Without Enter nothing is run yet, and the warning is in sight.
+          if (!p || !wrong(p) || !/[\r\n]/.test(text)) go();
+          else if (!e.repeat) setConfirm({ title: t("Send to {name}?", { name: title }), submit: t("Send"), run: go, body: <><Where to={[p]} />{!term.secretPrompt && <pre>{showHidden(text)}</pre>}</> });
+        }
         else if (e.repeat) return true;
         else if (k.menu === SCRIPT) void scriptRef.current(k.text, id);
         else if (isAction(k.menu)) runRef.current(k.menu);
@@ -315,7 +321,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     for (const p of Object.values(panes)) {
       // Followed also without the mark, as it may come while the terminal is open.
       const met = seenAs(p), { now, home } = p.device, bad = wrong(p);
-      if ((met === "same" || met === "first") && home !== now) p.term.settle({ home: now, hushed: "" });
+      // The next time it is the wrong one, it is told again.
+      const right = atHome(met, p.device);
+      if (right) p.term.settle(right);
       // Once for each connection, so that one that is forgotten is not back at once.
       if (!home) delete learnt.current[p.id];
       else if (p.guarded && !learnt.current[p.id] && "sessionId" in p.term.spec) {
@@ -426,20 +434,16 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
     setTabs((all) => all.map((x) => (x.id === tab.id ? { ...x, layout: split(x.layout, pane.id, p.id, dir), focus: p.id, max: undefined } : x)));
   };
   const drop = (id: string) => {
-    const l = live.current;
+    const l = live.current, next = withoutPane(l.tabs, l.current, id);
     l.panes[id]?.term.dispose();
+    // Several may go before the page is drawn again, as when a tab moves to
+    // another window, and each must see what the one before left.
+    const { [id]: _, ...panes } = l.panes;
+    live.current = { ...l, panes, ...next };
     setPanes(({ [id]: _, ...rest }) => rest);
     setAsks((a) => a.filter((x) => x.pane !== id));
-    const i = l.tabs.findIndex((x) => leaves(x.layout).includes(id));
-    if (i < 0) return;
-    const layout = remove(l.tabs[i].layout, id);
-    if (layout) {
-      const rest = leaves(layout);
-      setTabs((all) => all.map((x, k) => (k === i ? { ...x, layout, focus: rest.includes(x.focus) ? x.focus : rest[0], max: x.max === id ? undefined : x.max } : x)));
-    } else {
-      setTabs((all) => all.filter((_, k) => k !== i));
-      if (l.current === l.tabs[i].id) setCurrent((l.tabs[i + 1] ?? l.tabs[i - 1])?.id ?? "");
-    }
+    setTabs((all) => withoutPane(all, "", id).tabs);
+    if (next.current !== l.current) setCurrent(next.current);
   };
   const dropAll = (ids: string[]) => {
     const l = live.current, gone = new Set(ids);
@@ -726,8 +730,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
           if (bad.length) { undo(); say(`${name}: ${terr(bad[0])}`, true); } else say(t("Running {name}", { name }));
         } catch (e) { undo(); throw e; }
       };
-      if (!isRiskyScript(x.source)) return await go();
-      setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: true, body: <><Where to={[p]} /><p>{t("The command may restart equipment or delete something.")}</p></>, run: () => go().catch(fail) });
+      const risky = isRiskyScript(x.source);
+      if (!risky && !wrong(p)) return await go();
+      setConfirm({ title: t("Run “{name}” in {to}?", { name, to: p.title }), submit: t("Run"), danger: risky, body: <><Where to={[p]} />{risky && <p>{t("The command may restart equipment or delete something.")}</p>}</>, run: () => go().catch(fail) });
     } catch (e) { fail(e); }
   };
   const byKey = useRef(new Set<string>()), told = useRef(new Set<string>()), scriptRef = useRef(runScript);
@@ -759,7 +764,9 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   // A question is only shown for the pane in use. One that popped up while the
   // user typed elsewhere could receive a password meant for another server. The
   // tab is marked while it waits.
-  const ask = !measuring && tab && asks.find((a) => a.pane === tab.focus);
+  // For the same reason it waits for a dialog that is open.
+  const next = !measuring && tab ? asks.find((a) => a.pane === tab.focus) : undefined;
+  const ask = useTurn(next, next && `${next.pane}:${next.id}`, !!dialog || !!confirm);
   const waits = (id: string) => asks.some((a) => a.pane === id);
   const busy = shut || !!dialog || !!confirm || !!ask;
   useEffect(() => {
@@ -1120,7 +1127,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const suits = gear.find((k) => k.id === pane?.kind);
   const own = has("commands") ? commands : [];
   const offered: Offer[] = suits ? [...own, ...suits.commands.map((text) => ({ name: text, text, enter: true, confirm: false, folder: suits.name, gear: true }))] : own;
-  const online = tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title }] : []));
+  const online = tabs.flatMap((x) => leaves(x.layout)).flatMap((id) => (panes[id]?.run && panes[id].state === "connected" ? [{ run: panes[id].run, title: panes[id].title, off: !!wrong(panes[id]) }] : []));
   const pct = (n: number) => `${n * 100}%`;
   const status = (p: Pane) => statusOf(p, waits(p.id));
   const bySession: Record<string, Status[]> = {};
@@ -1208,7 +1215,7 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
         {files && (pane?.files ? <FilesPanel key={pane.files} term={pane.files} title={pane.title} onClose={() => run("files")} />
           : <aside className="files" aria-label={t("Files")}><header><strong>{t("Files")}</strong><button data-area="" aria-label={t("Close")} onClick={() => run("files")}><Icon name="close" /></button></header><p className="note">{t("Files are shown when the terminal is connected with SSH.")}</p></aside>)}
         {pad && <Scratchpad can={pane?.state === "connected" && !measuring} send={(text) => { pane?.term.paste(text).catch(fail); }} onError={fail} onClose={() => run("scratchpad")} />}
-        {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
+        {scripts && <ScriptsPanel runs={runs} clear={clearRuns} terms={online} where={(to) => <Where to={Object.values(panes).filter((p) => to.includes(p.run))} />} now={pane?.state === "connected" ? pane.run : ""} show={(term) => { const p = Object.values(live.current.panes).find((x) => x.run === term); if (p) show(p.id); }} started={focusTerm} onClose={() => run("scripts")} />}
         {configs && <ConfigPanel changes={changes} clearChanges={clearChanges} reads={reads} clear={clearReads} terms={online} now={pane?.state === "connected" ? pane.run : ""} say={say} plan={() => run("schedules")} onClose={() => run("configs")} />}
         {network && <NetPanel {...net} onClose={() => run("network")} />}
         </div></>}

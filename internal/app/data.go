@@ -254,8 +254,13 @@ func (s *DataService) DeleteOld(ctx context.Context) error {
 	for _, p := range copies {
 		err = errors.Join(err, os.Remove(p))
 	}
+	logs := s.c.Engine.LogDir()
 	for _, n := range ownIn(l.Old) {
-		err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, n)))
+		p := filepath.Join(l.Old, n)
+		if contains(p, logs) {
+			continue // the user has chosen it for the logs, which are still written there
+		}
+		err = errors.Join(err, os.RemoveAll(p))
 	}
 	err = errors.Join(err, os.RemoveAll(filepath.Join(l.Old, dbName+"-shm")))
 	if err != nil {
@@ -268,6 +273,28 @@ func (s *DataService) DeleteOld(ctx context.Context) error {
 	_ = s.c.DB.Audit(ctx, "data.old-deleted", "")
 	changed("data")
 	return l.save(s.place.Dir)
+}
+
+// contains reports whether dir is path or a folder above it, also when one of them
+// is written in another way, as through a link.
+func contains(dir, path string) bool {
+	if inside(dir, path) {
+		return true
+	}
+	a, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if b, err := os.Stat(path); err == nil && os.SameFile(a, b) {
+			return true
+		}
+		up := filepath.Dir(path)
+		if up == path {
+			return false
+		}
+		path = up
+	}
 }
 
 const welcomeKey = "welcome"

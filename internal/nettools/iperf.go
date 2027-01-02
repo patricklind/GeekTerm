@@ -46,12 +46,16 @@ type Speed struct {
 	Jitter  float64 `json:"jitter"` // milliseconds
 }
 
-const (
+var (
 	iperfSilence = 10 * time.Second
-	iperfAnswer  = 1 << 20 // bytes that the results may have
-	tcpBlock     = 128 << 10
-	udpBlock     = 1400 // fits in most tunnels
-	udpHello     = 0x36373839
+	iperfDrain   = 2 * time.Minute // for what was on its way when the time was up
+)
+
+const (
+	iperfAnswer = 1 << 20 // bytes that the results may have
+	tcpBlock    = 128 << 10
+	udpBlock    = 1400 // fits in most tunnels
+	udpHello    = 0x36373839
 )
 
 // The messages of the protocol, a byte each.
@@ -134,6 +138,7 @@ type iperf struct {
 	met   atomic.Bool // the server has been reached
 	began time.Time
 	took  time.Duration
+	alive func() // the server is not silent
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -163,6 +168,7 @@ func MeasureSpeed(ctx context.Context, dial Dial, x SpeedTest, tell func(Speed))
 	defer context.AfterFunc(ctx, p.close)()
 	silence := time.AfterFunc(iperfSilence, func() { cancel(errIperfSilent) })
 	defer silence.Stop()
+	p.alive = func() { silence.Reset(iperfSilence) }
 	// What waits in an SSH channel is not let go by closing it, only when the
 	// other side closes it too, so the other side decides how long that takes.
 	result, closed := make(chan error, 1), make(chan struct{})
@@ -449,13 +455,16 @@ func (p *iperf) sendTCP(f *flow) {
 	}
 }
 
-// receive goes on after the end, so that the server is not stuck with data.
+// receive goes on after the end, so that the server is not stuck with data. On
+// a slow line its answer comes behind all that it has sent.
 func (p *iperf) receive(f *flow) {
 	b := make([]byte, tcpBlock)
 	for {
 		n, err := f.conn.Read(b)
 		if !p.ended.Load() {
 			f.bytes.Add(int64(n))
+		} else if n > 0 && time.Since(p.began) < time.Duration(p.Seconds)*time.Second+iperfDrain {
+			p.alive()
 		}
 		if err != nil {
 			return

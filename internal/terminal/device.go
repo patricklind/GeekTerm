@@ -143,7 +143,8 @@ func (d *called) read(line string, n int) string {
 	} else if m := anglePrompt.FindStringSubmatch(line); m != nil {
 		name = m[1]
 	}
-	if !letter.MatchString(name) || net.ParseIP(name) != nil || program.MatchString(name) || container.MatchString(name) {
+	// A host name does not end with "-", but psql says "sales-#" in the middle of a command.
+	if !letter.MatchString(name) || strings.HasSuffix(name, "-") || net.ParseIP(name) != nil || program.MatchString(name) || container.MatchString(name) {
 		return ""
 	}
 	d.user = user
