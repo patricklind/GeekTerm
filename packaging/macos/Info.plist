@@ -15,6 +15,6 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-  <key>NSLocalNetworkUsageDescription</key><string>GeekTerm connects to the network devices you choose.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>GeekTerm connects to the network devices you choose, and to your other computers if you synchronise with them.</string>
 </dict>
 </plist>

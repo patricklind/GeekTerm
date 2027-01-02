@@ -6,7 +6,7 @@ import { api, message, type BackupInfo, type PlaceChoice, type Preferences, type
 import { Choice, Covers, Forget, good, PasswordPair, SyncForm, Travels, type NewPassword, type SyncChoice } from "./data";
 import { LANGUAGES, t } from "./i18n";
 import { BackupFields, missing } from "./restore";
-import { Logo } from "./ui";
+import { Logo, Words } from "./ui";
 
 const steps = () => [t("Your data"), t("Protection"), t("Several computers"), t("Ready")];
 
@@ -80,6 +80,9 @@ export function Gate({ first }: { first: SetupState }) {
   return <main className="welcome">{step}{err && <p className="error" role="alert">{err}</p>}</main>;
 }
 
+/** What had the focus is gone. */
+const land = (e: HTMLElement | null) => e?.focus();
+
 /** Shown on top of the empty program to somebody who is new. */
 export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itself, and must not go away by accident. */ fresh: boolean; prefs: Preferences; save: (p: Partial<Preferences>) => Promise<void>; run: (action: string) => void; done: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), [at, setAt] = useState(1);
@@ -98,7 +101,7 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
         <Choice name="enc" on={!enc} pick={() => setEnc(false)} icon="unlock" title={t("Not now")} note={t("Then only the encryption of the disk protects it, if that is on.")} /></div>}
       <Covers />
     </Step>}
-    {at === 2 && <Step key="2" at={2} title={t("Do you use several computers?")} lead={<p>{t("GeekTerm can keep them alike through your own iCloud Drive, OneDrive or Google Drive. What is put there is encrypted, and the cloud cannot read it.")}</p>} next={!synced && sync?.dir ? (sync.join ? t("Join") : t("Turn on")) : t("Continue")} skip={skip} busyText={t("Synchronising…")} back={() => setAt(1)} disabled={!synced && !!sync?.dir && !sync.ready}
+    {at === 2 && <Step key="2" at={2} title={t("Do you use several computers?")} lead={<p>{t("GeekTerm can keep them alike, directly over your network or through your own iCloud Drive, OneDrive or Google Drive. What is sent is encrypted.")}</p>} next={!synced && sync?.dir ? (sync.join ? t("Join") : t("Turn on")) : t("Continue")} skip={skip} busyText={t("Synchronising…")} back={() => setAt(1)} disabled={!synced && (!!sync?.near || !!sync?.dir && !sync.ready)}
       onNext={async () => {
         if (!synced && sync?.dir) {
           await api.syncStart(sync.dir, sync.password, !!sync.join);
@@ -107,7 +110,7 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
         }
         setAt(3);
       }}>
-      {synced ? <p role="status">{t("The synchronisation is on.")}</p> : <SyncForm tell={setSync} same={good(pair) && sealed ? pair.a : undefined} off={t("Only this computer")} />}
+      {synced ? <p role="status" tabIndex={-1} ref={land}>{t("The synchronisation is on.")}</p> : <SyncForm tell={setSync} met={() => setSynced("direct")} same={good(pair) && sealed ? pair.a : undefined} off={t("Only this computer")} />}
       <Travels />
     </Step>}
     {at === 3 && <Step key="3" at={3} title={t("GeekTerm is ready")} lead={<p>{t("Everything can be changed in the settings.")}</p>} next={t("Start")} back={() => setAt(2)} onNext={() => end()}>
@@ -124,5 +127,6 @@ export function Welcome({ fresh, prefs, save, run, done }: { /** It came by itse
         <button type="button" onClick={() => void end("credentials")}><b>{t("Credential profiles…")}</b><small>{t("Logins from 1Password, Bitwarden, KeePassXC or the keychain.")}</small></button>
         <button type="button" onClick={() => void end("lock-setup")}><b>{t("Lock…")}</b><small>{t("Hide the windows when you leave the computer.")}</small></button></div>
     </Step>}
+    <Words />
   </dialog>;
 }

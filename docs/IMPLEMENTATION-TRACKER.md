@@ -121,6 +121,8 @@
 - [x] Private permissions of new key files on Windows, and a proxy command that is stopped with its programs
 - [ ] Try these two on Windows by hand
 - [x] Telnet passwords that GeekTerm sends are never shown, an answer reaches only its question, and a short download is a failure
+- [x] Synchronisation directly between computers over the local network or a VPN
+- [ ] Try it with two physical computers, one of them with Windows, and with a real Tailscale
 - [x] Synchronisation keeps newer data when a computer joins or comes back, and terminal settings that an older version drops
 - [x] Each pull request: tests on Linux, `make lab`, a search for secrets, and checks of workflows and shell scripts
 - [ ] Try VoiceOver and Narrator

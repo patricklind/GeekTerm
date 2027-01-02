@@ -26,6 +26,7 @@ Marks: 👤 needs you, equipment or an account; 💻 can be built without that.
 - [ ] 👤 Bitwarden, KeePassXC and HashiCorp Vault with real accounts and databases
 - [ ] 👤 The keychain of the system in the running program
 - [ ] 👤 The synchronisation between two real computers through iCloud Drive, OneDrive and Google Drive; so far only with a folder that imitates iCloud Drive, on one Mac
+- [ ] 👤 The synchronisation directly between two real computers, one of them with Windows and its firewall, and over a real Tailscale; so far only between containers on two networks
 - [ ] 👤 The first steps, encryption and moving the data on Windows
 - [ ] 👤 Consoles from a real EVE-NG server and a real Cisco Modeling Labs server; so far only imitated ones
 - [ ] 👤 PuTTY keys made by PuTTY itself

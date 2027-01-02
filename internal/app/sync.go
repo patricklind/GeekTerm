@@ -18,6 +18,7 @@ import (
 
 	"github.com/geekterm/geekterm/internal/cloud"
 	"github.com/geekterm/geekterm/internal/credentials"
+	"github.com/geekterm/geekterm/internal/direct"
 	"github.com/geekterm/geekterm/internal/vault"
 	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -48,6 +49,10 @@ type syncConfig struct {
 	// Former are its names from before, until the files with them are removed.
 	Former []syncFormer `json:"former,omitempty"`
 	Off    int64        `json:"off,omitempty"` // when it was turned off, in milliseconds
+	// Direct is without a cloud program; see syncdirect.go. Identity is where the
+	// private key of this computer is in the keychain.
+	Direct   bool   `json:"direct,omitempty"`
+	Identity string `json:"identity,omitempty"`
 }
 
 type syncFormer struct {
@@ -83,6 +88,8 @@ type SyncState struct {
 	Others  []SyncOther   `json:"others"`
 	Missing []SyncMissing `json:"missing"`
 	Damaged bool          `json:"damaged"` // the file of this computer, or it does not come, and it waits
+
+	SyncDirect
 }
 
 // syncer keeps this computer and others alike.
@@ -106,6 +113,8 @@ type syncer struct {
 	state SyncState
 	dirty bool
 
+	near nearby
+
 	wake chan struct{}
 	stop context.CancelFunc
 	done chan struct{}
@@ -125,8 +134,14 @@ func (s *syncer) start(ctx context.Context) {
 	if err != nil {
 		slog.Error("synchronisation", "error", err)
 	}
+	if s.conf.Direct { // the data may have been moved
+		s.conf.Dir = s.place()
+	}
 	if s.conf.ID != "" {
-		s.show(func(x *SyncState) { x.On, x.Dir, x.Kind = true, s.conf.Dir, cloud.In(s.conf.Dir) })
+		s.show(func(x *SyncState) {
+			x.Direct = s.conf.Direct
+			x.On, x.Dir, x.Kind = true, s.conf.Dir, cloud.In(s.conf.Dir)
+		})
 		s.dirty = true
 	}
 	ctx, s.stop = context.WithCancel(context.Background())
@@ -140,6 +155,7 @@ func (s *syncer) run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		s.pass(ctx, false)
+		s.talk(ctx, false)
 		select {
 		case <-ctx.Done():
 			return
@@ -159,6 +175,7 @@ func (s *syncer) close() {
 	if s.stop == nil {
 		return
 	}
+	defer s.endTalks()
 	s.stop()
 	select {
 	case <-s.done:
@@ -172,6 +189,9 @@ func (s *syncer) close() {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		s.pass(ctx, true)
+		if n := s.node(); n != nil {
+			n.Round(ctx, true)
+		}
 	}
 }
 
@@ -207,7 +227,7 @@ func (s *syncer) show(f func(*SyncState)) {
 func (s *syncer) pass(ctx context.Context, now bool) error {
 	s.one.Lock()
 	defer s.one.Unlock()
-	if s.conf.ID == "" {
+	if s.conf.ID == "" || s.near.meeting.Load() > 0 { // it goes on when they have met
 		return nil
 	}
 	return s.passLocked(ctx, now)
@@ -220,6 +240,9 @@ func (s *syncer) passLocked(ctx context.Context, now bool) error {
 	before := s.state
 	s.mu.Unlock()
 	skipped, worked, err := s.bring(ctx, dirty)
+	if s.conf.Direct && errors.Is(err, cloud.ErrFetch) {
+		err = errors.New("no other computer has answered yet")
+	}
 	if ctx.Err() != nil && err != nil {
 		s.show(func(x *SyncState) { s.dirty = true })
 		return err
@@ -249,6 +272,9 @@ func (s *syncer) open(ctx context.Context) error {
 	if s.folder != nil {
 		return nil
 	}
+	if s.conf.Direct {
+		return s.openDirect(ctx)
+	}
 	key, err := vault.FromChain(ctx, credentials.Keychain{}, s.conf.Key)
 	if err != nil {
 		return errors.New("the key for the synchronisation is not in the keychain of this computer; turn it off and on again with the password")
@@ -266,6 +292,18 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if !s.folder.Looked() {
 		return nil, false, bad
 	}
+	node := s.node()
+	if s.conf.Direct {
+		if node == nil { // it ends
+			return nil, false, errSyncOff
+		}
+		if node.Book().Out != "" {
+			return nil, false, errSyncOut
+		}
+		if files = s.allowed(node, files); s.otherwise(node, files) {
+			dirty = true
+		}
+	}
 	// The file of this computer is damaged. If it was whole since the start, what
 	// was in it is here, and it is made again: after a while, or at once when other
 	// computers wait for it. Otherwise the data may be older, such as from a
@@ -275,11 +313,16 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	since, broken := s.folder.Damaged(own)
 	late, unread := s.folder.Unread(own)
 	alone := !slices.ContainsFunc(files, func(f *cloud.File) bool { return f.Device != s.conf.Device && !f.Left })
-	if unread && s.remake || broken && s.had && (!alone || since >= s.mend) {
+	// Without a cloud program it is not on its way: the others have a copy, and
+	// send it back.
+	if unread && (s.remake || s.conf.Direct) || broken && s.had && (!alone || since >= s.mend) {
 		if err := s.setAside(ctx, own); err != nil {
 			return nil, false, err
 		}
 		files, news, bad = s.folder.Read(ctx)
+		if s.conf.Direct {
+			files = s.allowed(node, files)
+		}
 		_, broken = s.folder.Damaged(own)
 		late, unread = s.folder.Unread(own)
 	}
@@ -346,7 +389,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	}
 	s.had = s.had || mine != nil && !unread
 	// A copy of the data on another computer may have said that this one left.
-	if mine == nil || mine.Left || s.renew || !sameRecords(mine.Records, all) {
+	if mine == nil || mine.Left || s.renew || s.conf.Direct && s.otherwise(node, []*cloud.File{mine}) || !sameRecords(mine.Records, all) {
 		var left *cloud.File
 		if mine != nil && mine.Left {
 			left = mine
@@ -376,7 +419,11 @@ func (s *syncer) forget(ctx context.Context, others map[string]*cloud.File) {
 		if s.folder.Absent(x.Device) || f == nil || !x.wrote(f) {
 			continue // gone, or of a computer that takes part
 		}
-		if err := s.folder.Forget(x.Device); err != nil {
+		drop := s.folder.Forget
+		if s.conf.Direct {
+			drop = s.dropFormer
+		}
+		if err := drop(x.Device); err != nil {
 			left = append(left, x)
 			continue
 		}
@@ -601,6 +648,7 @@ func (s *SyncService) State() SyncState {
 	s.c.Sync.mu.Lock()
 	defer s.c.Sync.mu.Unlock()
 	x := s.c.Sync.state
+	s.c.Sync.tell(&x)
 	if !s.c.Sync.one.TryLock() {
 		x.Busy = true
 	} else {
@@ -679,6 +727,21 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 			_ = f.Remove(context.WithoutCancel(ctx))
 		}
 	}
+	conf := syncConfig{Dir: f.Dir, ID: f.ID, Device: uuid.NewString(), Join: join}
+	if err := s.c.Sync.begin(ctx, f, conf, undo); err != nil {
+		return err
+	}
+	// It is on, also when this does not work yet; the window shows why.
+	if s.c.Sync.passLocked(context.WithoutCancel(ctx), true) == nil {
+		_ = s.c.DB.SetSetting(ctx, syncBefore, "")
+	}
+	s.c.Sync.emit()
+	return nil
+}
+
+// begin takes part in f from now on. Nothing is read or written there yet. undo
+// is called when it does not work. s.one is locked.
+func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, undo func()) error {
 	if err := s.c.DB.Copy(ctx); err != nil {
 		undo()
 		return fmt.Errorf("a copy of the data could not be made: %w", err)
@@ -688,7 +751,7 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 		undo()
 		return err
 	}
-	conf := syncConfig{Dir: f.Dir, ID: f.ID, Key: ref, Device: uuid.NewString(), Join: join}
+	conf.Key = ref
 	was := syncConfig{}
 	text, err := s.c.DB.Setting(ctx, syncBefore)
 	if err == nil && (json.Unmarshal([]byte(text), &was) != nil || was.ID != f.ID) {
@@ -713,22 +776,21 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 		_ = credentials.Keychain{}.Delete(ref)
 		return err
 	}
-	s.c.Sync.conf, s.c.Sync.folder, s.c.Sync.fresh = conf, f, true
-	s.c.Sync.had, s.c.Sync.renew = false, false
-	s.c.Sync.show(func(x *SyncState) {
-		*x = SyncState{On: true, Dir: f.Dir, Kind: cloud.In(f.Dir), Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
+	s.conf, s.folder, s.fresh = conf, f, true
+	s.had, s.renew = false, false
+	s.show(func(x *SyncState) {
+		*x = SyncState{SyncDirect: SyncDirect{Direct: conf.Direct}, On: true, Dir: f.Dir, Kind: cloud.In(f.Dir), Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
 	})
 	_ = s.c.DB.Audit(ctx, "sync.on", f.Dir)
-	// It is on, also when this does not work yet; the window shows why.
-	if s.c.Sync.passLocked(context.WithoutCancel(ctx), true) == nil {
-		_ = s.c.DB.SetSetting(ctx, syncBefore, "")
-	}
-	s.c.Sync.emit()
 	return nil
 }
 
 // Now does not wait for the next time.
-func (s *SyncService) Now(ctx context.Context) error { return s.c.Sync.pass(ctx, true) }
+func (s *SyncService) Now(ctx context.Context) error {
+	err := s.c.Sync.pass(ctx, true)
+	s.c.Sync.talk(ctx, true)
+	return err
+}
 
 // Remake makes the damaged file of this computer again without waiting. The
 // user has seen that it is not on its way.
@@ -757,6 +819,9 @@ func (s *SyncService) Password(ctx context.Context, password string) error {
 	if s.c.Sync.conf.ID == "" {
 		return errors.New("the synchronisation is off")
 	}
+	if s.c.Sync.conf.Direct {
+		return errors.New("there is no password when the computers are connected directly")
+	}
 	if err := s.c.Sync.open(ctx); err != nil {
 		return err
 	}
@@ -776,10 +841,20 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 	if waiting(s.c.Dir) != nil {
 		return errWaiting
 	}
+	// What is under way with others may wait for the lock, so it ends after that.
+	var after func()
+	defer func() {
+		if after != nil {
+			after()
+		}
+	}()
 	s.c.Sync.one.Lock()
 	defer s.c.Sync.one.Unlock()
 	if s.c.Sync.conf.ID == "" {
 		return nil
+	}
+	if all = all && !s.c.Sync.conf.Direct; s.c.Sync.conf.Direct {
+		after = s.c.Sync.shut
 	}
 	f := s.c.Sync.folder
 	if f == nil {
@@ -794,6 +869,10 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		// in the folder. That may be gone, which is no reason to go on.
 		if err := s.c.Sync.leave(ctx, f); err != nil {
 			slog.Error("synchronisation", "error", err)
+		} else if n := s.c.Sync.node(); s.c.Sync.conf.Direct && n != nil {
+			last, stop := context.WithTimeout(ctx, 5*time.Second)
+			n.Round(last, true) // tells those that are on
+			stop()
 		}
 	}
 	// What is known stays for when it is turned on again: see Start.
@@ -814,6 +893,9 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		}
 	}
 	_ = credentials.Keychain{}.Delete(s.c.Sync.conf.Key)
+	if s.c.Sync.conf.Identity != "" {
+		_ = credentials.Keychain{}.Delete(s.c.Sync.conf.Identity)
+	}
 	_ = s.c.DB.Audit(ctx, "sync.off", s.c.Sync.conf.Dir)
 	s.c.Sync.conf, s.c.Sync.folder = syncConfig{}, nil
 	s.c.Sync.show(func(x *SyncState) {
@@ -852,6 +934,7 @@ func (s *syncer) leave(ctx context.Context, f *cloud.Folder) error {
 			return err
 		}
 	}
+	tx.Rollback() // the others may want to note something before this is written
 	return s.write(ctx, f, sorted(known), nil, true)
 }
 
@@ -874,7 +957,13 @@ func (s *syncer) write(ctx context.Context, f *cloud.Folder, all []cloud.Record,
 	if was != nil {
 		at = max(at, was.At+1)
 	}
-	return f.Write(ctx, &cloud.File{Device: s.conf.Device, Name: name, App: Version, At: at, Left: left, Records: all})
+	x := &cloud.File{Device: s.conf.Device, Name: name, App: Version, At: at, Left: left, Records: all}
+	if n := s.node(); s.conf.Direct && n != nil {
+		x.Name = direct.Hostname()
+		x.Peer, x.Vouched, x.Removed = said(n)
+		s.near.wrote.Store(true)
+	}
+	return f.Write(ctx, x)
 }
 
 func clearKnown(ctx context.Context, c *Core) error {
