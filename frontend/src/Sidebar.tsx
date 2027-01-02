@@ -2,7 +2,7 @@ import { Events } from "@wailsio/runtime";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Folder, type Item, type Tree } from "./api";
 import { t } from "./i18n";
-import { countAll, findRow, flatten, folderPaths, rowKey, treePositions, type Cursor, type Row, type Status } from "./logic";
+import { chosenWith, countAll, findRow, flatten, folderPaths, rowKey, treePositions, type Cursor, type Row, type Status } from "./logic";
 import { shortcut } from "./shortcuts";
 import { carry, useAim, useOverKey } from "./snap";
 import { Icon, keep, kept, statusText, type MenuAt } from "./ui";
@@ -131,7 +131,7 @@ export const Sidebar = memo(function Sidebar({ lang, tree, version, act, on, sea
     (want ?? !n.has(id)) ? n.add(id) : n.delete(id);
     return n;
   });
-  const chosen = (it: Item) => (picked.has(it.id) && picked.size > 1 ? [...picked.values()] : [it]);
+  const chosen = (it: Item) => chosenWith(it, picked, hits);
 
   const click = (e: React.MouseEvent, r: Row, i: number) => {
     setCursor(i);

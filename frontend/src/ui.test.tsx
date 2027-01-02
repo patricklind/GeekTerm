@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("@wailsio/runtime", () => ({ Call: { ByName: () => new Promise(() => {}) }, Clipboard: {}, Events: { On: () => () => {} } }));
 vi.stubGlobal("navigator", { platform: "MacIntel", language: "en" });
 
-const { atSpot, Modal, nameField, Row, Several, spotOf } = await import("./ui");
+const { atSpot, Modal, nameField, Row, Several, spotOf, turn } = await import("./ui");
 const { addWord, announce, listen } = await import("./spoken");
 
 test("a dialog has a place for messages, which is empty when it opens", () => {
@@ -76,4 +76,12 @@ test("and when the row is gone, the one that took its place, or what is after th
   expect(back("Delete c", [three[0], three[1]])).toBe("Delete b");
   expect(back("Delete b", [three[0], ["Edit c", "-Delete c"]])).toBe("Edit c"); // a button that is off cannot have it
   expect(back("Delete a", [])).toBe("New profile");
+});
+
+test("a question waits for a dialog that is open, and then stays", () => {
+  expect(turn(undefined, "p1:1", true)).toBeUndefined();
+  expect(turn(undefined, "p1:1", false)).toBe("p1:1");
+  expect(turn("p1:1", "p1:1", true)).toBe("p1:1"); // its own dialog is open now
+  expect(turn("p1:1", "p2:1", true)).toBeUndefined();
+  expect(turn("p1:1", undefined, true)).toBeUndefined();
 });

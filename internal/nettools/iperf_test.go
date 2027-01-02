@@ -80,14 +80,17 @@ func fakeIperf(t *testing.T, say map[int][]byte) SpeedTest {
 			if _, _ = io.ReadFull(c, same); string(same) != string(cookie) {
 				t.Error("another cookie")
 			}
+			mu.Lock()
 			res.Streams = append(res.Streams, iperfStream{ID: i, Resent: 3})
+			mu.Unlock()
 			go func() {
 				b := make([]byte, 64<<10)
 				for {
-					n, err := c.Read(b)
+					f := c.Read
 					if ask.Reverse {
-						n, err = c.Write(b)
+						f = c.Write
 					}
+					n, err := f(b)
 					mu.Lock()
 					res.Streams[i].Bytes += int64(n)
 					mu.Unlock()
@@ -397,5 +400,46 @@ func TestSpeedToAPortThatIsSilent(t *testing.T) {
 	err := MeasureSpeed(t.Context(), dial, SpeedTest{Host: "h", Port: 1, Seconds: 1, Streams: 1}, func(Speed) {})
 	if !errors.Is(err, errIperfAway) {
 		t.Error(err)
+	}
+}
+
+// lateConn is a control connection on a slow line: what the server says at the
+// end comes after all the data that is on its way.
+type lateConn struct {
+	net.Conn
+	late time.Duration
+}
+
+func (c *lateConn) Write(b []byte) (int, error) {
+	if len(b) == 1 && b[0] == iperfEnd {
+		time.Sleep(c.late)
+	}
+	return c.Conn.Write(b)
+}
+
+func TestSpeedOnALineWithMuchOnItsWay(t *testing.T) {
+	defer func(a, b time.Duration) { iperfSilence, iperfDrain = a, b }(iperfSilence, iperfDrain)
+	iperfSilence = 500 * time.Millisecond
+	try := func(back bool, drain time.Duration) (Speed, error) {
+		iperfDrain = drain
+		x := fakeIperf(t, nil)
+		x.Back = back
+		first := true
+		var last Speed
+		err := MeasureSpeed(t.Context(), func(ctx context.Context, network, address string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if first && err == nil {
+				first = false
+				return &lateConn{c, 1500 * time.Millisecond}, nil
+			}
+			return c, err
+		}, x, func(s Speed) { last = s })
+		return last, err
+	}
+	if s, err := try(true, time.Minute); err != nil || !s.Done || s.Bytes == 0 {
+		t.Error("data still came, but:", s, err)
+	}
+	if _, err := try(true, 100*time.Millisecond); !errors.Is(err, errIperfSilent) {
+		t.Error("a server that never stops sending:", err)
 	}
 }

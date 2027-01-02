@@ -581,3 +581,34 @@ func TestAJumpHostInUseIsNotDeletedAndItsUsersAreNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSerialAndLocalSessionsKeepHowTheyLook(t *testing.T) {
+	ctx := t.Context()
+	st := newStore(t)
+	// Every setting of the terminal itself, so that a new one is not forgotten.
+	var all Settings
+	text := `{"scheme":"dracula","fontFamily":"Menlo","fontSize":20,"scrollback":5000,"screenReader":true,"lineHeight":1.2,"letterSpacing":1,"cursorStyle":"bar","cursorBlink":false,"boldBright":false,"contrast":4.5,"bell":"off","activity":true,"scrollSpeed":2,"fastScroll":6,"typeScrolls":false,"keepErased":true,"separators":" ","rightClick":"paste","middlePaste":false,"confirmPaste":false,"copySelect":true,"linkClick":true,"forceSelect":true,"reconnect":false,"retries":3,"optionMeta":true}`
+	if err := json.Unmarshal([]byte(text), &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Session{{Protocol: ProtocolSSH, Host: "h"}, {Protocol: ProtocolSerial, Host: "COM3"}, {Protocol: ProtocolLocal, Name: "l"}} {
+		s.Settings = all
+		if err := st.Save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		g, err := st.Get(ctx, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Settings.Serial = nil
+		b, _ := json.Marshal(g.Settings)
+		var got, want map[string]any
+		_ = json.Unmarshal(b, &got)
+		_ = json.Unmarshal([]byte(text), &want)
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: %s is %v", s.Protocol, k, got[k])
+			}
+		}
+	}
+}

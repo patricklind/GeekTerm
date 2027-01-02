@@ -330,3 +330,21 @@ test("a port in the address of a forward goes to its own field", () => {
   expect(splitTarget("10.0.0.5:443")).toEqual({ host: "10.0.0.5", to: "443" });
   for (const s of ["web", "2001:db8::1", "::1", "web:"]) expect(splitTarget(s), s).toBeNull();
 });
+
+test("terminals that close at the same moment leave no empty tab", async () => {
+  const { withoutPane } = await import("./logic");
+  const two = { id: "t1", layout: { dir: "row" as const, ratio: 0.5, a: { pane: "p1" }, b: { pane: "p2" } }, focus: "p2", max: "p2" }, other = { id: "t2", layout: { pane: "p3" }, focus: "p3" };
+  const one = withoutPane([two, other], "t1", "p2");
+  expect(one).toEqual({ tabs: [{ id: "t1", layout: { pane: "p1" }, focus: "p1", max: undefined }, other], current: "t1" });
+  expect(withoutPane(one.tabs, one.current, "p1")).toEqual({ tabs: [other], current: "t2" });
+  expect(withoutPane([other], "t2", "p3")).toEqual({ tabs: [], current: "" });
+  expect(withoutPane([other], "t2", "p9")).toEqual({ tabs: [other], current: "t2" });
+});
+test("what a search hides is not done anything to", async () => {
+  const { chosenWith } = await import("./logic");
+  const [a, b, c] = ["a", "b", "c"].map((id) => ({ id })), picked = new Map([a, b, c].map((x) => [x.id, x]));
+  expect(chosenWith(a, picked, null)).toEqual([a, b, c]);
+  expect(chosenWith(a, picked, [a, c])).toEqual([a, c]);
+  expect(chosenWith(a, picked, [a])).toEqual([a]);
+  expect(chosenWith(c, new Map([["a", a]]), null)).toEqual([c]);
+});

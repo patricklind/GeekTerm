@@ -1,5 +1,5 @@
 // Small shared building blocks.
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { message } from "./api";
 import { whenOpen } from "./shut";
 import { useWords } from "./spoken";
@@ -50,6 +50,17 @@ export function atSpot(box: Inside, s: Spot): Element | undefined {
 // What was pressed in a list that another dialog takes the place of for a while.
 const spots = new Map<string, Spot>();
 let shown = 0;
+const watching = new Set<() => void>();
+const count = (n: number) => { shown += n; watching.forEach((f) => f()); };
+const watch = (f: () => void) => { watching.add(f); return () => { watching.delete(f); }; };
+/** What is shown now: key, unless it must wait. */
+export const turn = (had: string | undefined, key: string | undefined, blocked: boolean) => (had === key || !blocked ? key : undefined);
+/** What comes by itself waits while a dialog is open, as it would take what is being typed there. When it is shown it stays, until there is another key. */
+export function useTurn<T>(what: T | undefined, key: string | undefined, blocked: boolean): T | undefined {
+  const open = useSyncExternalStore(watch, () => shown > 0), has = useRef<string | undefined>(undefined);
+  has.current = turn(has.current, key, blocked || open);
+  return has.current === undefined ? undefined : what;
+}
 
 /** Modal built on <dialog>: focus trapping, Escape and inert background are native. */
 export function Modal({ title, children, onClose, onSubmit, submit, danger, disabled, wide, cancel, className = "", extra, guard, describe, also, onPage }: {
@@ -83,14 +94,14 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const d = ref.current!, was = spots.get(title);
-    shown++;
+    count(1);
     spots.delete(title);
     const off = whenOpen(() => {
       if (!d.open) d.showModal();
       // React applies autoFocus while the dialog is still closed, where it has no effect.
       ((was && atSpot(d, was) as HTMLElement | undefined) ?? d.querySelector<HTMLElement>("[data-first]"))?.focus();
     });
-    return () => { off(); d.close(); before?.focus?.(); shown--; setTimeout(() => { if (!shown) spots.clear(); }); };
+    return () => { off(); d.close(); before?.focus?.(); count(-1); setTimeout(() => { if (!shown) spots.clear(); }); };
   }, []);
   // A row that goes away takes the focus with it.
   useEffect(() => {

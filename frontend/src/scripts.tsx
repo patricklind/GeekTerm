@@ -1,6 +1,6 @@
 // Scripts: a list, the steps or the code of one, and what each run printed.
 import { Events } from "@wailsio/runtime";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, message, type Script, type ScriptEvent } from "./api";
 import { t, terr } from "./i18n";
 import { EMPTY, fresh, MAX_SECONDS, isOwn, isRiskyScript, nameFor, read, unfinished, write, type Plan, type Step } from "./steps";
@@ -32,12 +32,12 @@ let taping = ""; // the terminal that is being recorded
 // What is being written is kept while the panel is closed.
 let kept: { at: Script; name: string; source: string; plan: Plan | null } | null = null;
 
-export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }: { runs: Run[]; clear: () => void; terms: { run: string; title: string }[]; now: string; show: (term: string) => void; started: () => void; onClose: () => void }) {
+export function ScriptsPanel({ runs, clear, terms, where, now, show, started, onClose }: { runs: Run[]; clear: () => void; terms: { run: string; title: string; /** The prompt has another name than it should. */ off?: boolean }[]; /** Names the production equipment among them. */ where?: (runs: string[]) => ReactNode; now: string; show: (term: string) => void; started: () => void; onClose: () => void }) {
   const [list, setList] = useState<Script[]>([]), [at, setAt] = useState<Script>(kept?.at ?? none), [name, setName] = useState(kept?.name ?? ""), [source, setSource] = useState(kept?.source ?? BLANK);
   // The steps, or null when the code is shown. The code is always what is saved.
   const [plan, setPlan] = useState<Plan | null>(kept ? kept.plan : EMPTY);
   const change = (x: Plan) => { setPlan(x); setSource(write(x)); };
-  const [every, setEvery] = useState(false), [ask, setAsk] = useState<{ title: string; submit: string; danger: boolean; body: string; run: () => Promise<void> | void } | null>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [every, setEvery] = useState(false), [ask, setAsk] = useState<{ title: string; submit: string; danger: boolean; on?: string[]; body: string; run: () => Promise<void> | void } | null>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   // A terminal's name goes with it when it is closed, but not from its result.
   const titles = useRef<Record<string, string>>({});
   for (const x of terms) titles.current[x.run] = x.title;
@@ -82,8 +82,8 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
       else started();
     };
     const risky = isRiskyScript(x.source);
-    if (to.length < 2 && !risky) return go();
-    setAsk({ title: to.length < 2 ? t("Run “{name}” in {to}?", { name: x.name, to: titles.current[to[0]] }) : t("Run “{name}” in {n} terminals?", { name: x.name, n: to.length }), submit: t("Run"), danger: risky,
+    if (to.length < 2 && !risky && !terms.some((y) => y.off && to.includes(y.run))) return go();
+    setAsk({ title: to.length < 2 ? t("Run “{name}” in {to}?", { name: x.name, to: titles.current[to[0]] }) : t("Run “{name}” in {n} terminals?", { name: x.name, n: to.length }), submit: t("Run"), danger: risky, on: to,
       body: (risky ? t("The command may restart equipment or delete something.") + "\n" : "") + to.map((id) => titles.current[id]).join(", "), run: go });
   });
   const tab = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -137,7 +137,7 @@ export function ScriptsPanel({ runs, clear, terms, now, show, started, onClose }
       <ul className="runs">{runs.map((r) => <li key={r.run}><div className="head"><span><b>{r.name}</b> · {titles.current[r.term] ?? "–"} · {states[r.state]}</span>
         {terms.some((x) => x.run === r.term) && <button onClick={() => show(r.term)}>{t("Show")}</button>}{r.text && <CopyButton text={r.text} label={t("Copy output")} onError={(e) => setErr(message(e))} />}{r.state === "running" && <button onClick={() => void api.stopScripts([r.run])}>{t("Stop")}</button>}</div>
         {r.error && r.state !== "running" && <p className={r.state === "failed" ? "error" : "note"} role="status">{told(r)}</p>}{r.text && <pre tabIndex={0}>{r.text}{r.cut && `\n${t("The output is cut off here.")}`}</pre>}</li>)}</ul>
-      {ask && <Modal key={ask.title} title={ask.title} submit={ask.submit} danger={ask.danger} onClose={() => setAsk(null)} onSubmit={async () => { await ask.run(); setAsk(null); }}>{ask.body.split("\n").map((l, i) => <p key={i} className={ask.danger && i === 0 ? "error" : "note"}>{l}</p>)}</Modal>}
+      {ask && <Modal key={ask.title} title={ask.title} submit={ask.submit} danger={ask.danger} onClose={() => setAsk(null)} onSubmit={async () => { await ask.run(); setAsk(null); }}>{ask.on && where?.(ask.on)}{ask.body.split("\n").map((l, i) => <p key={i} className={ask.danger && i === 0 ? "error" : "note"}>{l}</p>)}</Modal>}
     </aside>
   );
 }

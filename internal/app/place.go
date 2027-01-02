@@ -205,6 +205,9 @@ func copyTree(from, to string, made *[]string) error {
 	}
 	defer in.Close()
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if errors.Is(err, fs.ErrExist) && slices.Contains([]string{".log", ".txt"}, strings.ToLower(filepath.Ext(to))) && beginsWith(to, in) {
+		return nil // the log folder stayed in use when the data was moved away, and now it comes back
+	}
 	if err != nil {
 		return err
 	}
@@ -223,6 +226,32 @@ func copyTree(from, to string, made *[]string) error {
 		return fmt.Errorf("%s was not copied right", to)
 	}
 	return os.Chtimes(to, st.ModTime(), st.ModTime())
+}
+
+// beginsWith reports whether the file at path has all of in, and maybe more after it.
+func beginsWith(path string, in io.Reader) bool {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	a, b := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, err := io.ReadFull(in, a)
+		if _, err := io.ReadFull(f, b[:n]); err != nil || !bytes.Equal(a[:n], b[:n]) {
+			return false
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
 }
 
 // checkPlace refuses a folder where the database would be damaged sooner or

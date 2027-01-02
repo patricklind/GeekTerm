@@ -738,7 +738,12 @@ func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
 		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset, Columns: s.Columns,
-		Production: s.Production, PromptNames: s.PromptNames}
+		Production: s.Production, PromptNames: s.PromptNames,
+		Scheme: s.Scheme, FontFamily: s.FontFamily, FontSize: s.FontSize, Scrollback: s.Scrollback, ScreenReader: s.ScreenReader, LineHeight: s.LineHeight, LetterSpacing: s.LetterSpacing,
+		CursorStyle: s.CursorStyle, CursorBlink: s.CursorBlink, BoldBright: s.BoldBright, Contrast: s.Contrast, Bell: s.Bell, Activity: s.Activity,
+		ScrollSpeed: s.ScrollSpeed, FastScroll: s.FastScroll, TypeScrolls: s.TypeScrolls, KeepErased: s.KeepErased, Separators: s.Separators,
+		RightClick: s.RightClick, MiddlePaste: s.MiddlePaste, ConfirmPaste: s.ConfirmPaste, CopySelect: s.CopySelect, LinkClick: s.LinkClick, ForceSelect: s.ForceSelect,
+		Reconnect: s.Reconnect, Retries: s.Retries, OptionMeta: s.OptionMeta}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

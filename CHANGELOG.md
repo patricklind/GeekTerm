@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.1
+
+### Fixes
+- A tab with several terminals that is moved to another window no longer leaves an empty window behind, which also stopped saving its tabs.
+- A question about a login waits while a dialog is open, so that what you type there does not end in the field for a password.
+- When you come back to the wrong production equipment, the warning is shown again. Scripts, and your own keys that press Enter, ask first when the prompt has another name, as sending a command does.
+- An unfinished command in `psql`, such as `sales-#`, is no longer taken for another device.
+- While you search for sessions, only those that are found are connected to, changed, moved or deleted, and not the others that are selected.
+- Colours and terminal settings are saved for serial and local sessions too.
+- Deleting the old data after a move leaves the folder for logs alone when it is still in use.
+- An iperf3 download on a slow line shows its result, also when much was on its way when the time was up.
+
+### Known limitations
+- The fixes have been tried on a Mac and with servers in containers, not by hand on Windows or with real network equipment.
+- If you choose another folder for logs while a log is being written in the old one, deleting the old data after a move still removes that log.
+
 ## 0.18.0
 
 ### New features
