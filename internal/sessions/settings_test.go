@@ -3,13 +3,17 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
 // terminalFields are the settings that Common leaves to the preferences, so
-// this follows the struct when one is added.
+// this follows the struct when one is added. The mark for production is kept in
+// the same way, and is not for all sessions at once.
 func terminalFields(t *testing.T) (all []int) {
 	t.Helper()
 	full := filled()
@@ -21,8 +25,8 @@ func terminalFields(t *testing.T) (all []int) {
 			all = append(all, i)
 		}
 	}
-	if len(all) != 26 {
-		t.Fatalf("%d terminal settings are kept from older versions, not 26", len(all))
+	if len(all) != 27 {
+		t.Fatalf("%d settings are kept from older versions, not 27", len(all))
 	}
 	return
 }
@@ -48,7 +52,7 @@ func TestTerminalSettingsAreCarriedToTheirOwnField(t *testing.T) {
 		if !one.HasTerminalSettings() {
 			t.Errorf("%s is not seen as a terminal setting", reflect.TypeOf(one).Field(i).Name)
 		}
-		if !reflect.DeepEqual(one, one.Common()) {
+		if one.Production == nil && !reflect.DeepEqual(one, one.Common()) {
 			t.Errorf("%s is lost from the common settings", reflect.TypeOf(one).Field(i).Name)
 		}
 	}
@@ -113,5 +117,58 @@ func TestSetKeyLeavesOtherSessionsAlone(t *testing.T) {
 	}
 	if after := read(); !slices.Equal(before, after) {
 		t.Fatalf("another session was changed: %v %v", before, after)
+	}
+}
+
+func TestKnowPrompt(t *testing.T) {
+	ctx, st := context.Background(), newStore(t)
+	one, two := &Session{Name: "core", Protocol: "ssh", Host: "10.0.0.1"}, &Session{Name: "core 2", Protocol: "ssh", Host: "10.0.0.2"}
+	if err := st.Save(ctx, one, two); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "a b", "-x", "a\x1b[0m", strings.Repeat("x", 65)} {
+		if _, err := st.KnowPrompt(ctx, one.ID, name); err == nil {
+			t.Errorf("%q was kept", name)
+		}
+	}
+	if added, err := st.KnowPrompt(ctx, one.ID, "cr1"); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	if added, err := st.KnowPrompt(ctx, one.ID, "CR1"); err != nil || added {
+		t.Error("the same name was kept twice", err)
+	}
+	for i := range maxPromptNames {
+		if _, err := st.KnowPrompt(ctx, one.ID, fmt.Sprintf("sw%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.Get(ctx, one.ID)
+	if err != nil || len(got.Settings.PromptNames) != maxPromptNames || got.Settings.PromptNames[0] != "sw0" {
+		t.Errorf("%v %v", got.Settings.PromptNames, err)
+	}
+	if _, err := st.KnowPrompt(ctx, "gone", "cr1"); !errors.Is(err, ErrNotFound) {
+		t.Error("a session that is gone:", err)
+	}
+	if got, err := st.Get(ctx, two.ID); err != nil || got.Settings.PromptNames != nil {
+		t.Errorf("another session was changed: %v %v", got.Settings.PromptNames, err)
+	}
+}
+
+func TestProductionComesFromTheFolder(t *testing.T) {
+	ctx, st, on, off := context.Background(), newStore(t), true, false
+	f, err := st.SaveFolder(ctx, Folder{Name: "Core", Settings: Settings{Production: &on, PromptNames: []string{"cr1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Settings.PromptNames != nil {
+		t.Error("a folder has a name in the prompt")
+	}
+	for _, x := range []struct {
+		own  *bool
+		want bool
+	}{{nil, true}, {&off, false}, {&on, true}} {
+		if e, err := st.Effective(ctx, &Session{FolderID: f.ID, Settings: Settings{Production: x.own}}); err != nil || e.Production != x.want {
+			t.Errorf("production is %v, not %v: %v", e.Production, x.want, err)
+		}
 	}
 }

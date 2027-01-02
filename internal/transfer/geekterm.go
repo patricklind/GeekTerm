@@ -101,7 +101,7 @@ func Export(ctx context.Context, st *sessions.Store, prof *credentials.Store, pr
 		x.Meta = maps.Clone(x.Meta) // the store has the same map
 		delete(x.Meta, sessions.InventoryField)
 		x.fileLogin = logins(&x.Settings)
-		x.Settings.ProxyCommand, x.Settings.LoginSteps = "", nil
+		x.Settings.ProxyCommand, x.Settings.LoginSteps, x.Settings.PromptNames = "", nil, nil
 		out.Sessions = append(out.Sessions, x)
 	}
 	b, err := json.MarshalIndent(out, "", "  ")

@@ -106,6 +106,10 @@ type Settings struct {
 	// Columns is the width of the terminal, 0 to follow the window.
 	Columns *int `json:"columns,omitempty"`
 
+	// Production marks equipment where a mistake is felt by others. Its
+	// terminals have a frame, and tell when the prompt has another name.
+	Production *bool `json:"production,omitempty"`
+
 	// Per-terminal presentation and interaction preferences. Nil inherits from
 	// the containing folder and then the user's global terminal preferences.
 	FontFamily    *string  `json:"fontFamily,omitempty"`
@@ -148,6 +152,10 @@ type Settings struct {
 	LoginSteps []LoginStep `json:"loginSteps,omitempty"` // answered after connecting
 
 	Serial *connection.Serial `json:"serial,omitempty"` // this session's port only
+
+	// PromptNames are what the equipment of this session calls itself in its
+	// prompt, where that is not the name of the session; see KnowPrompt.
+	PromptNames []string `json:"promptNames,omitempty"`
 
 	unknown map[string]json.RawMessage // of a newer version
 }
@@ -214,8 +222,9 @@ func (s Settings) HasTerminalSettings() bool {
 	return none.PreserveTerminalSettingsFrom(s)
 }
 
-// PreserveTerminalSettingsFrom carries newer terminal preferences through a
-// session record written by a client that does not know those fields.
+// PreserveTerminalSettingsFrom carries newer terminal preferences, and the mark
+// for production, through a session record written by a client that does not know
+// those fields.
 func (s *Settings) PreserveTerminalSettingsFrom(previous Settings) bool {
 	changed := false
 	if s.FontFamily == nil && previous.FontFamily != nil {
@@ -295,6 +304,9 @@ func (s *Settings) PreserveTerminalSettingsFrom(previous Settings) bool {
 	}
 	if s.OptionMeta == nil && previous.OptionMeta != nil {
 		s.OptionMeta, changed = previous.OptionMeta, true
+	}
+	if s.Production == nil && previous.Production != nil {
+		s.Production, changed = previous.Production, true
 	}
 	if len(previous.unknown) != 0 {
 		if s.unknown == nil {
@@ -381,6 +393,7 @@ type Effective struct {
 	Scheme            string            `json:"scheme"`
 	Charset           string            `json:"charset"`
 	Columns           int               `json:"columns"`
+	Production        bool              `json:"production"`
 	FontFamily        string            `json:"fontFamily"`
 	FontSize          int               `json:"fontSize"`
 	Scrollback        int               `json:"scrollback"`
@@ -466,6 +479,7 @@ func resolve(layers []layer) Effective {
 	}
 	pick(&e.Scheme, e.Origin, "scheme", layers, func(s *Settings) *string { return s.Scheme })
 	pick(&e.Columns, e.Origin, "columns", layers, func(s *Settings) *int { return s.Columns })
+	pick(&e.Production, e.Origin, "production", layers, func(s *Settings) *bool { return s.Production })
 	pick(&e.Charset, e.Origin, "charset", layers, func(s *Settings) *string { return s.Charset })
 	pick(&e.FontFamily, e.Origin, "fontFamily", layers, func(s *Settings) *string { return s.FontFamily })
 	pick(&e.FontSize, e.Origin, "fontSize", layers, func(s *Settings) *int { return s.FontSize })
@@ -537,6 +551,10 @@ func (s *Settings) Check() error { return s.validate() }
 
 var schemeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
 var fontName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{0,64}$`)
+
+var promptName = regexp.MustCompile(`^[A-Za-z0-9][\w.-]{0,63}$`)
+
+const maxPromptNames = 10
 
 // A kind that a newer version knows is kept, and looked for when it is used.
 var deviceKind = regexp.MustCompile(`^[a-z0-9]{0,16}$`)
@@ -618,6 +636,9 @@ func (s *Settings) validate() error {
 	}
 	if s.Columns != nil && *s.Columns != 0 && (*s.Columns < 20 || *s.Columns > 500) {
 		return errors.New("the number of columns must be 20 to 500, or 0 to follow the window")
+	}
+	if len(s.PromptNames) > maxPromptNames || slices.ContainsFunc(s.PromptNames, func(n string) bool { return !promptName.MatchString(n) }) {
+		return errors.New("invalid name in the prompt")
 	}
 	if s.Charset != nil && !charset.Known(*s.Charset) {
 		return errors.New("unknown character set")
@@ -716,7 +737,8 @@ func (s *Settings) validate() error {
 func (s *Settings) console() Settings {
 	return Settings{LogEnabled: s.LogEnabled, LogName: s.LogName, LogAppend: s.LogAppend, LogDaily: s.LogDaily, LogLine: s.LogLine, LogHeader: s.LogHeader, LogFooter: s.LogFooter,
 		CharDelayMs: s.CharDelayMs, LineDelayMs: s.LineDelayMs, PastePrompt: s.PastePrompt, AntiIdleSec: s.AntiIdleSec, AntiIdleText: s.AntiIdleText,
-		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset, Columns: s.Columns}
+		DeviceKind: s.DeviceKind, ConfigCommand: s.ConfigCommand, NoPager: s.NoPager, Maps: s.Maps, Charset: s.Charset, Columns: s.Columns,
+		Production: s.Production, PromptNames: s.PromptNames}
 }
 
 var variable = regexp.MustCompile(`\{[a-z]+\}`)

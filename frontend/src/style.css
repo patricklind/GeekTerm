@@ -1,14 +1,14 @@
 /* The window is one calm surface. What is worked in lies on it as rounded sheets: the terminals, a panel, a dialog. */
 :root { color-scheme: dark;
   --bg: #0d131b; --panel: #18212d; --raised: #243040; --field: #0b1017; --line: #2c394a; --edge: #74879c; --text: #e6ecf3; --dim: #a3b0c0;
-  --accent: #38d9a9; --on-accent: #06281e; --pick: #1b403f; --soft: #16312f; --term: #10161f; --bad: #ff9a9a; --badbg: #b3333a; --warn: #e8c468;
+  --accent: #38d9a9; --on-accent: #06281e; --pick: #1b403f; --soft: #16312f; --term: #10161f; --bad: #ff9a9a; --badbg: #b3333a; --warn: #e8c468; --prod: #cc3a42;
   --s1: 0 1px 2px #0003; --s2: 0 6px 20px #0005; --s3: 0 24px 64px #0009;
   --r1: 6px; --r2: 8px; --r3: 12px; --r4: 16px;
   /* Things come in quickly, and leave at once. */
   --fast: 110ms; --in: 170ms; --out: cubic-bezier(.2, .8, .2, 1); }
 :root[data-theme="light"] { color-scheme: light;
   --bg: #e9edf2; --panel: #f7f9fb; --raised: #fff; --field: #fff; --line: #d3dae2; --edge: #75828f; --text: #17202b; --dim: #4f5d6c;
-  --accent: #0a7558; --on-accent: #fff; --pick: #c5e9dd; --soft: #d5eee6; --term: #fff; --bad: #b3232b; --badbg: #b3232b; --warn: #7d5800;
+  --accent: #0a7558; --on-accent: #fff; --pick: #c5e9dd; --soft: #d5eee6; --term: #fff; --bad: #b3232b; --badbg: #b3232b; --warn: #7d5800; --prod: #b3232b;
   --s1: 0 1px 2px #1b243014; --s2: 0 6px 20px #1b243026; --s3: 0 24px 64px #1b24304d; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
@@ -284,3 +284,24 @@ dialog.steady form { height: min(680px, calc(100vh - 50px)); } dialog.steady .bo
 @media (forced-colors: active) { .plot-line, .plot-cross { stroke: CanvasText; } .plot .plot-band, .plot .plot-under { fill: CanvasText; } .way .bar { background: CanvasText; forced-color-adjust: none; } .plot-lost { stroke: Highlight; } .plot-key i { background: Highlight; forced-color-adjust: none; } .way tr.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* At the smallest window of zoomed text, writing in the field comes before its button; Enter still connects. */
 @media (max-width: 600px) { .prompt .line > button { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } .toolbar .bar { display: none; } .toolbar button { padding-inline: 8px; } .toolbar { gap: 2px; } }
+
+/* ---- production ---- */
+/* The frame lies over everything in the terminal, so that it is whole at all times. */
+.pane.prod { padding: 40px 6px 7px 11px; } .pane.prod.ending { padding-bottom: 49px; }
+.pane.prod::after { content: ""; position: absolute; inset: 0; z-index: 5; border: 3px solid var(--prod); border-radius: 11px; pointer-events: none; }
+.pane.prod > .strip { inset: 3px 3px auto; height: 29px; border-radius: 8px 8px 0 0; container: bar / inline-size; } .pane.prod:not(.many) > .strip { cursor: default; color: var(--text); }
+.pane.prod > .retry, .pane.prod > .waiting { top: 42px; }
+.badge { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: var(--r1); background: var(--prod); color: #fff; font-size: 13px; font-weight: 600; }
+.strip .says { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; } .says span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .says span + span { display: none; } .says.off { color: var(--warn); font-weight: 600; }
+/* Side by side there is room for the name, and for what is wrong. */
+@container bar (max-width: 460px) { .many .says:not(.off), .many .says.off span:first-of-type { display: none; } .many .says span + span { display: inline; } }
+@container bar (max-width: 340px) { .says:not(.off), .says.off span:first-of-type { display: none; } .says span + span { display: inline; } .badge { padding-inline: 5px; } .badge span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .pane.prod > .strip > span { min-width: 30px; } .strip .off { flex-shrink: 0; max-width: 84px; margin-right: 0; } .strip:has(> .off) > button:nth-last-of-type(2) { display: none; } }
+.tab .name .guard { flex: none; display: flex; color: var(--bad); } .tab .guard .icon { width: 15px; height: 15px; }
+/* It takes room from the terminal instead of covering what the prompt says. */
+.pane:has(> .warned) { display: flex; flex-direction: column; } .pane > .warned + .xthost { flex: 1; height: auto; min-height: 0; }
+.warned { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px -3px 8px -8px; padding: 8px 10px 8px 13px; border-bottom: 1px solid var(--line); background: var(--panel); animation: drop var(--in) var(--out); } .warned > .icon { width: 20px; height: 20px; color: var(--warn); }
+.warned > span { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; } .warned small { color: var(--dim); } .warned > .does { flex: 0 1 auto; flex-flow: row wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+@media (max-height: 560px) { .warned { padding-block: 4px; } .warned small { display: none; } }
+.onprod { display: flex; gap: 10px; margin-bottom: 12px; padding: 8px 12px; border: 2px solid var(--prod); border-radius: var(--r2); } .onprod > .icon { margin-top: 2px; color: var(--bad); } .onprod ul { list-style: none; margin: 0; padding: 0; max-height: 130px; overflow-y: auto; } .onprod .only { font-weight: 600; } .onprod .off { display: flex; align-items: center; gap: 6px; color: var(--warn); }
+.names { display: flex; flex-wrap: wrap; gap: 6px; } .names button { min-height: 28px; padding: 2px 8px 2px 10px; } .names .icon { width: 12px; height: 12px; }
+@media (forced-colors: active) { .badge { border: 1px solid CanvasText; } .pane.prod::after, .onprod { border-color: CanvasText; } }

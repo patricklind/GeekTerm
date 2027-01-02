@@ -222,9 +222,10 @@ type control struct {
 }
 
 type event struct {
-	Type     string               `json:"type"` // state, notice, question, withdrawn, log, modem, look
+	Type     string               `json:"type"` // state, notice, question, withdrawn, log, modem, look, device
 	State    string               `json:"state,omitempty"`
 	Text     string               `json:"text,omitempty"`
+	Raw      string               `json:"raw,omitempty"` // what the name of the device was cut from, when that is not sure
 	Error    bool                 `json:"error,omitempty"`
 	Term     string               `json:"term,omitempty"`  // names the terminal
 	Files    bool                 `json:"files,omitempty"` // it can move files
@@ -263,6 +264,7 @@ type term struct {
 	codec     *charset.Codec     // likewise; nil for UTF-8
 	log       *logger
 	out       watch
+	device    called
 	lastInput time.Time
 	half      bool  // a line has been typed but not sent
 	own       shown // see give
@@ -732,6 +734,7 @@ func (t *term) show(b []byte) bool {
 	}
 	t.mu.Lock()
 	t.out.see(text)
+	t.seeDevice(text)
 	if t.rec != nil {
 		t.rec.see(text)
 	}

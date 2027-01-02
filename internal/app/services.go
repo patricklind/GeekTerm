@@ -317,6 +317,15 @@ func (s *SessionService) Edit(ctx context.Context, c sessions.Change) error {
 	return s.done(s.c.Sessions.Edit(ctx, c))
 }
 
+// KnowPrompt remembers what the equipment of a session calls itself.
+func (s *SessionService) KnowPrompt(ctx context.Context, id, name string) error {
+	added, err := s.c.Sessions.KnowPrompt(ctx, id, name)
+	if added && err == nil {
+		changed("sessions")
+	}
+	return err
+}
+
 // Below lists what "connect to all" in a folder opens, one more than it may.
 func (s *SessionService) Below(ctx context.Context, folderID string) ([]sessions.Item, error) {
 	return s.c.Sessions.Below(ctx, folderID, 101)

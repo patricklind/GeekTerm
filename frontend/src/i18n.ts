@@ -2030,6 +2030,21 @@ export const danish: Record<string, string> = {
   "The session is set to {kind}. Check that it is right.": "Sessionen er sat til {kind}. Kontrollér, at det passer.",
   "refused: {0}": "Udstyret afviste kommandoen: {0}",
   "did not come: {0}": "Terminalen viste ikke: {0}",
+  "Production": "Produktion",
+  "Production equipment": "Produktionsudstyr",
+  "Gets a red frame, and a warning when the prompt shows the name of another device.": "Får en rød ramme og en advarsel, når prompten viser navnet på noget andet udstyr.",
+  "Known names in the prompt": "Kendte navne i prompten",
+  "No warning comes for these.": "Der kommer ingen advarsel om dem.",
+  "Forget {name}": "Glem {name}",
+  "Another device than expected": "Andet udstyr end ventet",
+  "This is {name}, not {usual}.": "Det her er {name}, ikke {usual}.",
+  "If it is the right one, the name is remembered.": "Er det det rigtige, bliver navnet husket.",
+  "{key} goes to the buttons above the terminal": "{key} går til knapperne over terminalen",
+  "You are now on {name}, not on {usual}.": "Du er nu på {name}, ikke på {usual}.",
+  "What you type goes to {name}.": "Det, du skriver, går til {name}.",
+  "It is the right one": "Det er det rigtige",
+  "Understood": "Forstået",
+  "The prompt says {name}": "Prompten siger {name}",
 };
 /** What each language calls itself, in the order they are shown. */
 const NAMES = {

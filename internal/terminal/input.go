@@ -88,8 +88,10 @@ func (t *term) typed(b []byte) {
 		switch c {
 		case '\r', '\n', 3, 4, 21: // Enter, Ctrl+C, Ctrl+D, Ctrl+U
 			t.half = false
+			t.device.entered(t.out.lines + 1)
 		default:
 			t.half = true
+			t.device.wrote(t.out.lines + 1)
 		}
 	}
 }

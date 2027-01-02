@@ -97,10 +97,18 @@ function BasicSettings({ s, set, inh, profiles, jumpName, login = true, onNew, f
   </>;
 }
 
-function Tri({ label, hint, k, s, set, inh }: { label: string; k: "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager" | "screenReader" | "cursorBlink" | "boldBright" | "activity" | "typeScrolls" | "keepErased" | "middlePaste" | "confirmPaste" | "copySelect" | "forceSelect" | "reconnect" | "optionMeta"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
+function Tri({ label, hint, k, s, set, inh }: { label: string; k: "production" | "logEnabled" | "agentForwarding" | "logAppend" | "logDaily" | "noPager" | "screenReader" | "cursorBlink" | "boldBright" | "activity" | "typeScrolls" | "keepErased" | "middlePaste" | "confirmPaste" | "copySelect" | "forceSelect" | "reconnect" | "optionMeta"; hint?: string; s: Settings; set: Setter; inh: Effective | null }) {
   const v = s[k];
   return <Row k={k} label={label} hint={hint}><select value={v === undefined ? "" : String(v)} onChange={(e) => set({ [k]: e.target.value === "" ? undefined : e.target.value === "true" })}>
     <option value="">{inheritedText(inh, k, inh?.[k] ? t("On") : t("Off"))}</option><option value="true">{t("On")}</option><option value="false">{t("Off")}</option></select></Row>;
+}
+
+const ProductionRow = (p: { s: Settings; set: Setter; inh: Effective | null }) => <Tri k="production" label={t("Production equipment")} hint={t("Gets a red frame, and a warning when the prompt shows the name of another device.")} {...p} />;
+/** Names that were accepted once, so that it can be undone. */
+function KnownNames({ names, set }: { names: string[]; set: Setter }) {
+  const id = useId();
+  // Not a Row, whose label would press the first button.
+  return <div className="field" role="group" aria-labelledby={id} aria-describedby={`${id}h`}><span id={id}>{t("Known names in the prompt")}</span><div><div className="names">{names.map((n) => <button type="button" key={n} title={t("Forget {name}", { name: n })} aria-label={t("Forget {name}", { name: n })} onClick={() => set({ promptNames: names.filter((x) => x !== n) })}><span className="mono">{n}</span><Icon name="close" /></button>)}</div><small id={`${id}h`}>{t("No warning comes for these.")}</small></div></div>;
 }
 
 function AdvancedSettings({ s, set, inh, port, ssh = true, agent = ssh }: { ssh?: boolean; agent?: boolean; s: Settings; set: Setter; inh: Effective | null; port?: boolean }) {
@@ -363,6 +371,8 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
     if (net) checkChosen(settings);
     // The key assistant may have chosen a key after this window was opened.
     if (x.id && settings.key === initial.settings.key) settings.key = (await api.session(x.id).catch(() => initial)).settings.key;
+    // A name may have been learnt in the meantime.
+    if (x.id && settings.promptNames === initial.settings.promptNames) settings.promptNames = (await api.session(x.id).catch(() => initial)).settings.promptNames;
     const made = await api.saveSession({ ...y, tags: tags.split(",").map((s) => s.trim()).filter(Boolean), meta: Object.fromEntries(Object.entries(x.meta).filter(([, v]) => v)),
       settings: { ...settings, forwards: settings.forwards?.map((f) => f.trim()).filter(Boolean) } });
     onClose();
@@ -387,6 +397,8 @@ export function SessionDialog({ initial, from = "", page = 0, folders, connect, 
         {serial && <SerialSettings key={`serial${template}`} x={x} up={up} set={set} />}
         <Row label={t("Name")}><input value={x.name} placeholder={x.host} required={!net && !serial} onChange={(e) => up({ name: e.target.value })} spellCheck={false} /></Row>
         <Row label={t("Folder")}><select value={x.folderId} onChange={(e) => up({ folderId: e.target.value })}><option value="">{t("(top level)")}</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Row>
+        <ProductionRow s={x.settings} set={set} inh={inh} />
+        {(x.settings.production ?? inh?.production) && !!x.settings.promptNames?.length && <KnownNames names={x.settings.promptNames} set={set} />}
         {net && <BasicSettings key={`basic${template}`} fold={base.current.settings} login={ssh} s={x.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} onNew={() => setMaking(true)} />}
       </div>
       <div key={`1${template}`} data-page={1} role="tabpanel" aria-label={named(1)} hidden={tab !== 1}>
@@ -447,6 +459,7 @@ export function FolderDialog({ initial, folders, onClose }: { initial: Folder; f
       <Row label={t("Name")}><input data-first="" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Row>
       <Row label={t("Folder")}><select value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">{t("(top level)")}</option>{foldersFor(folders, f.id).map((x) => <option key={x.id} value={x.id}>{x.path}</option>)}</select></Row>
       <p className="note">{t("Sessions in this folder inherit these settings.")}</p>
+      <ProductionRow s={f.settings} set={set} inh={inh} />
       <Fold name={t("Login and jump host")} s={initial.settings} keys={["username", "credentialId", "key", "jumpHostId"]}><BasicSettings s={f.settings} set={set} inh={inh} profiles={profiles} jumpName={jump} /></Fold>
       <Fold name={t("Connection")} s={initial.settings} keys={["proxy", "port", "keepaliveSec", "connectTimeoutSec", "termType", "agentForwarding"]}><ProxySettings s={f.settings} set={set} inh={inh} profiles={profiles} /><AdvancedSettings s={f.settings} set={set} inh={inh} port /></Fold>
       <Fold name={t("Log")} s={initial.settings} keys={LOG}><LogSettings s={f.settings} set={set} inh={inh} /></Fold>
@@ -487,6 +500,7 @@ export function SeveralDialog({ items, onClose, done }: { items: Item[]; onClose
       <Row label={t("Add tags")}><input value={add} placeholder={t("comma separated")} onChange={(e) => setAdd(e.target.value)} /></Row>
       <Row label={t("Remove tags")}><input value={drop} placeholder={t("comma separated")} onChange={(e) => setDrop(e.target.value)} /></Row>
       <Several.Provider value={{ keys, toggle }}>
+        <ProductionRow s={s} set={set} inh={MIXED} />
         <Fold name={t("Login and jump host")} open><BasicSettings s={s} set={set} inh={MIXED} profiles={profiles} jumpName={jump} /></Fold>
         <Fold name={t("Connection")}><ProxySettings s={s} set={set} inh={MIXED} profiles={profiles} /><AdvancedSettings s={s} set={set} inh={MIXED} agent={false} port /></Fold>
         <Fold name={t("Log")}><LogSettings s={s} set={set} inh={MIXED} /></Fold>

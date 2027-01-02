@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New features
+- **Production equipment**: mark a session, or a folder of sessions, as production. Its terminals get a red frame and a bar that says Production, also side by side, and a shield on the tab.
+- GeekTerm warns when the prompt of production equipment shows another name than that of the session, at the start and when you go on to another device. You can say that it is the right one, and then it is remembered. The warning never stops you from typing.
+- Pasting several lines and sending a command to several terminals name the production equipment in the question. When the name in the prompt is wrong, pasting and sending always ask.
+
 ### Security
 - Permission to use old encryption no longer comes along when a backup is put back. GeekTerm says how many sessions had it, and you allow it again in those whose equipment cannot be upgraded.
 
@@ -10,6 +15,11 @@
 - Checking unusual terminal text, such as long rows of digits, no longer stops the window for a moment or some seconds.
 - What is new in a version is shown without signs such as ### and ** in the window for updates.
 - The numbers of the steps from 10 in MTR are on one line.
+
+### Known limitations
+- The name is read from common kinds of prompts. With others no warning comes. With `[sw1]` on Huawei and H3C it comes at the second prompt, when `<sw1>` has not been shown first.
+- If you synchronise with a computer that has GeekTerm 0.16.0 or older, changing a serial or local session there removes its mark.
+- The mark for production has been tried in the Mac application and against Linux and FRRouting, but not with real equipment, a screen reader, or the application on Windows. Its texts in other languages than Danish and English are translated by machine.
 
 ## 0.16.0
 

@@ -26,4 +26,6 @@ test.each([["dark", ":root {"], ["light", ':root[data-theme="light"] {']])("the 
   const weak = PAIRS.flatMap(([on, under, least]) => under.map((u) => [`${on} on ${u}`, contrast(all[on], all[u]), least] as const)).filter(([, got, least]) => !(got >= least));
   expect(weak).toEqual([]);
   expect(contrast("#fff", all.badbg)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast("#fff", all.prod)).toBeGreaterThanOrEqual(4.5);
+  for (const u of ["term", "panel", "bg"]) expect(contrast(all.prod, all[u])).toBeGreaterThanOrEqual(3);
 });

@@ -1,8 +1,8 @@
 // The parts of the window that one key goes through.
 
-/** What gets the focus in each, in order. The strip under a terminal comes right after it, as it is about that terminal. */
-export const AREAS = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".pane:not([hidden]):not(.many) .moving button, .pane:not([hidden]).focus .moving button", "#measure:not([hidden]) [data-area]", ".cmdbar input", ".dock [data-area]", ".toasts button", ".rail button", ".toolbar button"];
-const BOXES = ".sidebar, .moving, .panes, #measure, .cmdbar, .dock, .toasts, .rail, .toolbar";
+/** What gets the focus in each, in order. The strips of a terminal come right after it, as they are about that terminal. */
+export const AREAS = [".sidebar .tree", ".pane:not([hidden]) .xterm-helper-textarea", ".pane:not([hidden]):not(.many) .warned button, .pane:not([hidden]).focus .warned button", ".pane:not([hidden]):not(.many) .moving button, .pane:not([hidden]).focus .moving button", "#measure:not([hidden]) [data-area]", ".cmdbar input", ".dock [data-area]", ".toasts button", ".rail button", ".toolbar button"];
+const BOXES = ".sidebar, .warned, .moving, .panes, #measure, .cmdbar, .dock, .toasts, .rail, .toolbar";
 
 type Place = Pick<HTMLElement, "closest" | "offsetParent">;
 /** The one after the one in use, of those that are shown. */

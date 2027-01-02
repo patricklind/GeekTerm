@@ -214,6 +214,7 @@ func (p *Plan) finish() error {
 			p.left(NoRemote, s.Name, c)
 			set.RemoteCommand = ""
 		}
+		set.PromptNames = nil // a file does not choose what gives no warning
 		if len(set.LoginSteps) > 0 {
 			p.left(NoSteps, s.Name, "")
 			set.LoginSteps = nil

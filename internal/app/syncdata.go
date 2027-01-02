@@ -333,6 +333,8 @@ func sendSession(s sessions.Session, k keptBy, me string, key func(*sessions.Set
 	k.with(keepPlain, me, set.AllowPlaintext)
 	k.with(keepCommand, me, set.ProxyCommand != "")
 	set.LegacyAlgorithms, set.AllowPlaintext, set.ProxyCommand = false, false, ""
+	// Learned by itself, which must not win over what somebody has changed.
+	set.PromptNames = nil
 	s.Meta = maps.Clone(s.Meta)
 	delete(s.Meta, sessions.InventoryField)
 	key(set)
@@ -475,6 +477,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 				s := x.Session
 				// Never from outside, whatever the record says.
 				s.Settings.LegacyAlgorithms, s.Settings.AllowPlaintext, s.Settings.ProxyCommand = false, false, ""
+				s.Settings.PromptNames = nil
 				if s.Meta == nil {
 					s.Meta = map[string]string{}
 				}
@@ -487,6 +490,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 					// It was allowed for that host, and for no other.
 					if old.Host == s.Host && old.Protocol == s.Protocol {
 						s.Settings.LegacyAlgorithms, s.Settings.AllowPlaintext, s.Settings.ProxyCommand = old.Settings.LegacyAlgorithms, old.Settings.AllowPlaintext, old.Settings.ProxyCommand
+						s.Settings.PromptNames = old.Settings.PromptNames
 					}
 				}
 				if err := s.CheckSaved(); err != nil {
