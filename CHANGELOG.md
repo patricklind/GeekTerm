@@ -6,8 +6,14 @@
 - Keep your computers alike directly, over the local network or a VPN such as Tailscale, without a cloud and without a server. One computer shows a code and the other types it. It is under File > Synchronise with Other Computers, beside the cloud folders, and in the first steps.
 - See which of your computers are connected, and remove one that you no longer have. Your other computers shut it out too.
 
+### Fixes
+- When two computers begin to be synchronised, the keys, commands and layouts of both are kept. Before, one key that both used made all other keys of the computer that joined disappear. GeekTerm now says so if something does not fit.
+- A login profile that is deleted on one computer stays on another where a proxy or a server with equipment uses it, and so does its password.
+- What you change or delete while the synchronisation is off is no longer undone when it was off on all computers and a new one is started, also from a cloud folder to directly between the computers.
+
 ### Known limitations
 - The synchronisation directly between computers has not been tried on Windows, with a real Tailscale or with two physical computers. See [KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
+- Removing one of four or more computers that are connected directly can part the others into two groups, if some only know each other through the one that is removed. Turn the synchronisation off on the smaller group, and connect it again with a code.
 - Two computers must be on at the same time to get each other's changes directly. Every computer that takes part has the same rights.
 - The new texts in other languages than Danish and English are translated by machine.
 

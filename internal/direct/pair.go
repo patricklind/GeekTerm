@@ -46,7 +46,7 @@ type Meeting struct {
 	// Begin starts one here.
 	Begin func(context.Context) (*cloud.Folder, error)
 	// Join takes part in the one of the other.
-	Join func(ctx context.Context, id string, key []byte) (*cloud.Folder, error)
+	Join func(ctx context.Context, id, line string, key []byte) (*cloud.Folder, error)
 	// Done is called at the end. name is the other computer.
 	Done func(name string, joined bool, err error)
 }
@@ -127,8 +127,9 @@ type greeting struct {
 }
 
 type invitation struct {
-	ID  string `json:"id"`
-	Key []byte `json:"key"`
+	ID   string `json:"id"`
+	Line string `json:"line,omitempty"` // see cloud.Folder
+	Key  []byte `json:"key"`
 }
 
 func proof(key []byte, s tls.ConnectionState, role string, client, server []byte) ([]byte, error) {
@@ -268,15 +269,15 @@ func (n *Node) agree(ctx context.Context, c *tls.Conn, m Meeting, shows bool, de
 				return name, false, err
 			}
 		}
-		if err := sendNote(c, invitation{f.ID, f.Key}); err != nil {
+		if err := sendNote(c, invitation{f.ID, f.Line, f.Key}); err != nil {
 			return name, false, ErrNotThere
 		}
 	} else {
 		var i invitation
-		if err := receiveNote(c, &i); err != nil || len(i.Key) != 32 || i.ID == "" || len(i.ID) > 64 {
+		if err := receiveNote(c, &i); err != nil || len(i.Key) != 32 || i.ID == "" || len(i.ID) > 64 || len(i.Line) > 64 {
 			return name, false, ErrNotThere
 		}
-		if f, err = m.Join(ctx, i.ID, i.Key); err != nil {
+		if f, err = m.Join(ctx, i.ID, i.Line, i.Key); err != nil {
 			return name, false, err
 		}
 		joined = true

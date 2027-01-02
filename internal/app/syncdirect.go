@@ -147,6 +147,7 @@ func (s *syncer) openDirect(ctx context.Context) error {
 		return lost
 	}
 	f := n.Folder(s.place(), s.conf.ID, key)
+	f.Line = s.conf.Line
 	n.Use(f)
 	if err := s.listen(n); err != nil {
 		// It can still call the others.
@@ -187,6 +188,26 @@ func (s *syncer) allowed(n *direct.Node, files []*cloud.File) []*cloud.File {
 		s.folder.Drop(f.Device)
 		return true
 	})
+}
+
+type words struct {
+	device string
+	file   []byte
+}
+
+// lastWords is the file that this computer wrote when it was turned off. It says
+// that its former name has left. Those that were away then get it now.
+func (s *syncer) lastWords(ctx context.Context, id string) *words {
+	var was syncConfig
+	text, err := s.c.DB.Setting(ctx, syncBefore)
+	if err != nil || json.Unmarshal([]byte(text), &was) != nil || was.ID != id || !cloud.Proper(was.Device) {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.place(), cloud.FileName(was.Device)))
+	if err != nil || len(b) > cloud.MaxBlob {
+		return nil
+	}
+	return &words{was.Device, b}
 }
 
 // dropFormer tells the others that a former name of this computer is not used.
@@ -375,7 +396,7 @@ func (s *syncer) ready(ctx context.Context) (*direct.Node, error) {
 // meeting is what happens when two computers have met through n.
 func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 	begun := false
-	start := func(ctx context.Context, id string, key []byte, join bool) (*cloud.Folder, error) {
+	start := func(ctx context.Context, id, line string, key []byte, join bool) (*cloud.Folder, error) {
 		s.one.Lock()
 		defer s.one.Unlock()
 		if s.conf.ID != "" || s.node() != n {
@@ -390,10 +411,20 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 		if err := s.listen(n); err != nil {
 			slog.Warn("synchronisation: other computers cannot reach this one", "error", err)
 		}
+		last := s.lastWords(ctx, id)
 		if err := os.RemoveAll(s.place()); err != nil { // from before
 			return nil, err
 		}
+		if last != nil {
+			if err := errors.Join(os.MkdirAll(s.place(), 0o700), vault.WriteFile(filepath.Join(s.place(), cloud.FileName(last.device)), last.file)); err != nil {
+				return nil, err
+			}
+		}
 		f := n.Folder(s.place(), id, key)
+		f.Line = line
+		if last != nil && f.Heads()[last.device] == nil {
+			f.Drop(last.device) // of another one, or damaged
+		}
 		s.near.mu.Lock()
 		seed := s.near.seed
 		s.near.mu.Unlock()
@@ -408,7 +439,7 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 		}
 		s.near.meeting.Add(1)
 		begun, s.near.kept = true, kept
-		conf := syncConfig{Dir: f.Dir, ID: id, Device: n.Device, Join: join, Direct: true, Identity: own}
+		conf := syncConfig{Dir: f.Dir, ID: id, Line: line, Device: n.Device, Join: join, Direct: true, Identity: own}
 		if err := s.begin(ctx, f, conf, func() { _ = credentials.Keychain{}.Delete(own) }); err != nil {
 			return nil, err
 		}
@@ -431,10 +462,14 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 			return s.folder
 		},
 		Begin: func(ctx context.Context) (*cloud.Folder, error) {
-			return start(ctx, strings.ReplaceAll(uuid.NewString(), "-", ""), vault.NewKey(), false)
+			line, err := s.line(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return start(ctx, strings.ReplaceAll(uuid.NewString(), "-", ""), line, vault.NewKey(), false)
 		},
-		Join: func(ctx context.Context, id string, key []byte) (*cloud.Folder, error) {
-			return start(ctx, id, key, true)
+		Join: func(ctx context.Context, id, line string, key []byte) (*cloud.Folder, error) {
+			return start(ctx, id, line, key, true)
 		},
 		Done: func(name string, _ bool, err error) {
 			if err != nil && begun {

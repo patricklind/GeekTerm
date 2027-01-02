@@ -76,6 +76,9 @@ func Proper(device string) bool {
 	return err == nil && id.String() == device
 }
 
+// FileName is the name of the file of one computer.
+func FileName(device string) string { return device + ext }
+
 // head reads the file of one computer without its records. f.store is locked.
 func (f *Folder) head(device string) *File {
 	path := filepath.Join(f.Dir, device+ext)

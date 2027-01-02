@@ -60,7 +60,7 @@ func start(t *testing.T) *pc {
 	p.meet = Meeting{
 		Group: func() *cloud.Folder { return p.f },
 		Begin: func(context.Context) (*cloud.Folder, error) { return begin("group", vault.NewKey()) },
-		Join:  func(_ context.Context, id string, key []byte) (*cloud.Folder, error) { return begin(id, key) },
+		Join:  func(_ context.Context, id, _ string, key []byte) (*cloud.Folder, error) { return begin(id, key) },
 		Done:  func(_ string, _ bool, err error) { p.done <- err },
 	}
 	return p
