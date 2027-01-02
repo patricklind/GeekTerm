@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -341,25 +342,34 @@ func sendSession(s sessions.Session, k keptBy, me string, key func(*sessions.Set
 	return sentSession{Session: s, Kept: k}
 }
 
-// joined puts together what two computers had before they were kept alike.
-func joined(key string, mine, theirs json.RawMessage) json.RawMessage {
+var errLost = errors.New("some keys, commands, layouts or notes of this computer could not be kept together with those of the other one. They are in the copy of the data that was made before")
+
+// joiner puts together what two computers had before they were kept alike.
+type joiner struct {
+	lost bool // something of this computer did not fit
+}
+
+func (j *joiner) join(key string, mine, theirs json.RawMessage) json.RawMessage {
 	switch key {
 	case "commands", "keys":
 		var a, b []json.RawMessage
 		if json.Unmarshal(theirs, &a) != nil || json.Unmarshal(mine, &b) != nil {
+			j.lost = true
 			return nil
 		}
+		// Theirs go first. Of a key that both use, there is room for one.
 		both := slices.Clone(a)
 		for _, x := range b {
-			if !slices.ContainsFunc(a, func(y json.RawMessage) bool { return bytes.Equal(x, y) }) {
-				both = append(both, x)
+			if slices.ContainsFunc(both, func(y json.RawMessage) bool { return bytes.Equal(x, y) }) {
+				continue
+			}
+			if more := append(slices.Clone(both), x); checkWhole(key, pack(more)) == nil {
+				both = more
+			} else {
+				j.lost = true
 			}
 		}
-		v := pack(both)
-		if len(both) > len(a) && checkWhole(key, v) != nil {
-			return nil // the same key twice, or too many
-		}
-		return v
+		return pack(both)
 	case "scratchpad":
 		var a, b string
 		if json.Unmarshal(theirs, &a) != nil || json.Unmarshal(mine, &b) != nil || b == "" || strings.Contains(a, b) {
@@ -369,11 +379,75 @@ func joined(key string, mine, theirs json.RawMessage) json.RawMessage {
 			b = a + "\n\n" + b
 		}
 		if len(b) > maxScratchpad {
+			j.lost = true
 			return nil
 		}
 		return pack(b)
 	}
 	return nil
+}
+
+// bothLayouts gives a layout of this computer another name when one with other
+// content has the name on another computer, as the name is all that tells them
+// apart.
+func (j *joiner) bothLayouts(ctx context.Context, tx *sql.Tx, known map[string]cloud.Entry, others []cloud.Record) error {
+	v, err := readSetting(ctx, tx, "layouts")
+	if err != nil || v == "" {
+		return err
+	}
+	var list []Layout
+	if json.Unmarshal([]byte(v), &list) != nil {
+		return nil // told about elsewhere
+	}
+	theirs := map[string]cloud.Record{}
+	names := map[string]bool{}
+	for _, r := range others {
+		if id, ok := strings.CutPrefix(r.Key, "layouts/"); ok {
+			names[strings.ToLower(id)] = true
+			if o, ok := theirs[id]; !ok || r.At > o.At || r.At == o.At && r.By > o.By {
+				theirs[id] = r
+			}
+		}
+	}
+	for _, x := range list {
+		names[strings.ToLower(x.Name)] = true
+	}
+	changed := false
+	for _, x := range slices.Clone(list) {
+		r, there := theirs[x.Name]
+		var y, seen Layout
+		if !there || r.Gone || json.Unmarshal(r.Value, &y) != nil || y.Layout == x.Layout {
+			continue
+		}
+		e, ok := known["layouts/"+x.Name]
+		if json.Unmarshal(e.Seen, &seen) == nil && seen.Layout == x.Layout {
+			continue // it was only changed there
+		}
+		if ok && (r.At < e.At || r.At == e.At && r.By <= e.By) {
+			continue // it was only changed here
+		}
+		if len(list) >= 100 {
+			j.lost = true
+			continue
+		}
+		for n := 2; ; n++ {
+			end := fmt.Sprintf(" (%d)", n)
+			name := []rune(x.Name)
+			for len(string(name))+len(end) > 64 {
+				name = name[:len(name)-1]
+			}
+			if s := string(name) + end; !names[strings.ToLower(s)] {
+				names[strings.ToLower(s)] = true
+				list = append(list, Layout{Name: s, Layout: x.Layout})
+				break
+			}
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return writeSetting(ctx, tx, "layouts", string(pack(list)))
 }
 
 func checkWhole(key string, v json.RawMessage) error {
@@ -588,7 +662,7 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 	// A profile cannot be deleted while something uses it. The other computer did
 	// not know that something here does: the profile stays, and goes back there.
 	if len(goneLogins) > 0 {
-		used, err := usedLogins(ctx, tx)
+		used, err := usedLogins(ctx, tx, byList["proxies"])
 		if err != nil {
 			return w, err
 		}
@@ -614,8 +688,9 @@ func (c *Core) writeData(ctx context.Context, tx *sql.Tx, todo []cloud.Record, t
 	return w, nil
 }
 
-// usedLogins are the profiles that a session or folder points at.
-func usedLogins(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+// usedLogins are the profiles that a session, a folder, a proxy or a server with
+// equipment points at. proxies are changes to those that are not saved yet.
+func usedLogins(ctx context.Context, tx *sql.Tx, proxies []cloud.Record) (map[string]bool, error) {
 	folders, list, err := sessions.AllIn(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -636,6 +711,33 @@ func usedLogins(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
 	}
 	for _, s := range list {
 		add(s.Settings)
+	}
+	_, by, err := readList(ctx, tx, "proxies")
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range proxies {
+		_, id, _ := strings.Cut(r.Key, "/")
+		if by[id] = r.Value; r.Gone {
+			delete(by, id)
+		}
+	}
+	for _, v := range by {
+		var x sessions.Proxy
+		if json.Unmarshal(v, &x) == nil {
+			used[x.CredentialID] = true
+		}
+	}
+	v, err := readSetting(ctx, tx, inventoriesKey)
+	if err != nil {
+		return nil, err
+	}
+	var sources []Inventory
+	if v != "" && json.Unmarshal([]byte(v), &sources) != nil {
+		slog.Warn("synchronisation: the list of servers with equipment cannot be read")
+	}
+	for _, x := range sources {
+		used[x.CredentialID] = true
 	}
 	return used, nil
 }

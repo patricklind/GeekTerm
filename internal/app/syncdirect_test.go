@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/geekterm/geekterm/internal/cloud"
 	"github.com/geekterm/geekterm/internal/credentials"
 	"github.com/geekterm/geekterm/internal/direct"
 	"github.com/geekterm/geekterm/internal/sessions"
+	"github.com/geekterm/geekterm/internal/vault"
 	"github.com/zalando/go-keyring"
 )
 
@@ -121,7 +123,7 @@ func TestDirectTwoComputers(t *testing.T) {
 	})
 
 	// Turned off on one: the other is told, and the port is closed.
-	at := b.at()
+	at, own, key := b.at(), b.Sync.node().Device, b.Sync.conf.Key
 	if err := b.syn.Stop(ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -130,8 +132,12 @@ func TestDirectTwoComputers(t *testing.T) {
 		c.Close()
 		t.Fatal("the port is still open")
 	}
-	if _, err := os.Stat(b.Sync.place()); err == nil {
-		t.Fatal("its files are still there")
+	// Only its own last file stays, and the key to it is gone from the keychain.
+	if l, _ := os.ReadDir(b.Sync.place()); len(l) != 1 || l[0].Name() != cloud.FileName(own) {
+		t.Fatal("other files are still there:", l)
+	}
+	if _, err := vault.FromChain(ctx, credentials.Keychain{}, key); err == nil {
+		t.Fatal("the key is still there")
 	}
 
 	// What is deleted meanwhile is deleted when it comes back, and it is not

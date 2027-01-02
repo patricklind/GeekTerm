@@ -43,9 +43,19 @@ type syncConfig struct {
 	// Join is on until this computer has taken in what is in the folder.
 	// Before that, nothing here may count as newer than what is there.
 	Join bool `json:"join,omitempty"`
+	// Again is on until the first time that one that goes on from another has
+	// looked. What was changed here meanwhile may be older than what the others
+	// bring, and nobody is there yet to compare with.
+	Again bool `json:"again,omitempty"`
 	// Was is its name when it took part before, if what it knew then is still
 	// here. That is how it is named in there.
 	Was string `json:"was,omitempty"`
+	// Line is where it goes on from; see cloud.Folder.
+	Line string `json:"line,omitempty"`
+	Back bool   `json:"back,omitempty"` // this too
+	// Undelete is on until it has joined one that was started with a backup. What
+	// is known to be deleted does not count then.
+	Undelete bool `json:"undelete,omitempty"`
 	// Former are its names from before, until the files with them are removed.
 	Former []syncFormer `json:"former,omitempty"`
 	Off    int64        `json:"off,omitempty"` // when it was turned off, in milliseconds
@@ -63,9 +73,12 @@ type syncFormer struct {
 // wrote tells whether a file with the former name is from this computer. The data
 // may be a copy from one that still takes part, and writes the same file.
 func (x syncFormer) wrote(f *cloud.File) bool {
-	host, _ := os.Hostname()
 	if f.Left {
 		return x.Off == 0 || f.At <= x.Off
+	}
+	host, _ := os.Hostname()
+	if f.Peer != nil { // directly it has another name
+		host = direct.Hostname()
 	}
 	return f.Name == host && f.At <= x.Off
 }
@@ -104,6 +117,7 @@ type syncer struct {
 	whole  time.Time
 	had    bool             // its file was read or written whole since the start
 	remake bool             // the user says that its file is damaged
+	lost   bool             // not all of two computers fitted together when they met
 	renew  bool             // its file was set aside, and the new one is not written yet
 	mend   time.Duration    // shorter in tests
 	wait   time.Duration    // this too
@@ -279,7 +293,7 @@ func (s *syncer) open(ctx context.Context) error {
 	if err != nil {
 		return errors.New("the key for the synchronisation is not in the keychain of this computer; turn it off and on again with the password")
 	}
-	s.folder, s.fresh = &cloud.Folder{Dir: s.conf.Dir, ID: s.conf.ID, Key: key}, true
+	s.folder, s.fresh = &cloud.Folder{Dir: s.conf.Dir, ID: s.conf.ID, Key: key, Line: s.conf.Line, Back: s.conf.Back}, true
 	s.had, s.renew = false, false
 	return nil
 }
@@ -365,10 +379,13 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if err != nil {
 		return nil, false, err
 	}
-	s.conf.Join, s.conf.Was = false, "" // merge has saved that
+	s.conf.Join, s.conf.Again, s.conf.Undelete, s.conf.Was = false, false, false, "" // merge has saved that
 	s.fresh, s.whole = false, time.Now()
 	for _, x := range w.skipped {
 		skipped = append(skipped, x.Error())
+	}
+	if s.lost {
+		skipped = append(skipped, errLost.Error())
 	}
 	if skipped == nil {
 		skipped = []string{}
@@ -418,6 +435,11 @@ func (s *syncer) forget(ctx context.Context, others map[string]*cloud.File) {
 		f := others[x.Device]
 		if s.folder.Absent(x.Device) || f == nil || !x.wrote(f) {
 			continue // gone, or of a computer that takes part
+		}
+		if s.conf.Direct && f.Left {
+			// It is not shown, and others may know some of the computers only
+			// through it. To remove it would part them.
+			continue
 		}
 		drop := s.folder.Forget
 		if s.conf.Direct {
@@ -477,14 +499,28 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		was[k] = e
 	}
 	me := s.conf.Device
+	begins := s.conf.Join || s.conf.Again || len(known) == 0 && len(others) > 0
+	var j joiner
+	if begins {
+		if err := j.bothLayouts(ctx, tx, known, others); err != nil {
+			return nil, w, nil, err
+		}
+	}
 	// Under another name everything with something of its own would seem changed.
 	local, err := localData(ctx, tx, known, cmp.Or(s.conf.Was, me))
 	if err != nil {
 		return nil, w, nil, err
 	}
-	begins := s.conf.Join || len(known) == 0 && len(others) > 0
+	if s.conf.Undelete {
+		for k, e := range known {
+			// The lists are put together, as with any computer that knows nothing.
+			if e.Gone || e.Seen != nil && local[k] == nil || k == "commands" || k == "keys" || k == "scratchpad" {
+				delete(known, k)
+			}
+		}
+	}
 	now := s.now().UnixMilli()
-	todo := cloud.Merge(known, local, others, me, now, begins, joined)
+	todo := cloud.Merge(known, local, others, me, now, begins, j.join)
 	if s.fresh { // what could not be used may fit this version
 		for k, e := range known {
 			if (e.Seen == nil && !e.Gone && local[k] == nil || lostTerminal(e, local[k])) && !slices.ContainsFunc(todo, func(r cloud.Record) bool { return r.Key == k }) {
@@ -546,9 +582,9 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			return nil, w, nil, err
 		}
 	}
-	if s.conf.Join { // together with what is known, which has the new name in it
+	if s.conf.Join || s.conf.Again { // together with what is known, which has the new name in it
 		conf := s.conf
-		conf.Join, conf.Was = false, ""
+		conf.Join, conf.Again, conf.Undelete, conf.Was = false, false, false, ""
 		if err := writeSetting(ctx, tx, syncKey, string(pack(conf))); err != nil {
 			return nil, w, nil, err
 		}
@@ -556,6 +592,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	if err := tx.Commit(); err != nil {
 		return nil, w, nil, err
 	}
+	s.lost = s.lost || j.lost
 	if len(w.changed) > 0 {
 		s.c.arrived(ctx, w)
 	}
@@ -717,7 +754,10 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	if join {
 		f, err = cloud.Join(ctx, dir, password)
 	} else {
-		f, err = cloud.Create(ctx, dir, password)
+		line, back := "", false
+		if line, back, err = s.c.Sync.line(ctx); err == nil {
+			f, err = cloud.GoOn(ctx, dir, password, line, back)
+		}
 	}
 	if err != nil {
 		return err
@@ -727,7 +767,7 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 			_ = f.Remove(context.WithoutCancel(ctx))
 		}
 	}
-	conf := syncConfig{Dir: f.Dir, ID: f.ID, Device: uuid.NewString(), Join: join}
+	conf := syncConfig{Dir: f.Dir, ID: f.ID, Line: f.Line, Back: f.Back, Device: uuid.NewString(), Join: join}
 	if err := s.c.Sync.begin(ctx, f, conf, undo); err != nil {
 		return err
 	}
@@ -737,6 +777,21 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	}
 	s.c.Sync.emit()
 	return nil
+}
+
+// line is the first synchronisation that this computer took part in before, when
+// it starts a new one. "" is for none. back tells that nothing is known of it any
+// more, as the data here is from a backup.
+func (s *syncer) line(ctx context.Context) (line string, back bool, err error) {
+	var was syncConfig
+	text, err := s.c.DB.Setting(ctx, syncBefore)
+	if err != nil || json.Unmarshal([]byte(text), &was) != nil {
+		return "", false, err
+	}
+	if line = cmp.Or(was.Line, was.ID); line != "" {
+		err = s.c.DB.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sync_records)").Scan(&back)
+	}
+	return line, back, err
 }
 
 // begin takes part in f from now on. Nothing is read or written there yet. undo
@@ -754,7 +809,7 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 	conf.Key = ref
 	was := syncConfig{}
 	text, err := s.c.DB.Setting(ctx, syncBefore)
-	if err == nil && (json.Unmarshal([]byte(text), &was) != nil || was.ID != f.ID) {
+	if err == nil && (json.Unmarshal([]byte(text), &was) != nil || cmp.Or(was.Line, was.ID) != f.First()) {
 		// Otherwise it goes on where it was turned off: what was changed and
 		// deleted here since is then seen as that, and not undone. The name is a
 		// new one all the same, as the data may be a copy from a computer that
@@ -762,7 +817,8 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 		was, err = syncConfig{}, clearKnown(ctx, s.c)
 	}
 	if err == nil && was.Device != "" {
-		conf.Former = was.Former
+		conf.Former, conf.Again = was.Former, !conf.Join
+		conf.Undelete = conf.Join && f.Back && (was.ID != f.ID || was.Undelete)
 		if !slices.ContainsFunc(conf.Former, func(x syncFormer) bool { return x.Device == was.Device }) {
 			conf.Former = append(conf.Former, syncFormer{was.Device, was.Off})
 		}
@@ -776,8 +832,11 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 		_ = credentials.Keychain{}.Delete(ref)
 		return err
 	}
-	s.conf, s.folder, s.fresh = conf, f, true
+	s.conf, s.folder, s.fresh, s.lost = conf, f, true, false
 	s.had, s.renew = false, false
+	if !conf.Direct {
+		_ = os.RemoveAll(s.place()) // from before
+	}
 	s.show(func(x *SyncState) {
 		*x = SyncState{SyncDirect: SyncDirect{Direct: conf.Direct}, On: true, Dir: f.Dir, Kind: cloud.In(f.Dir), Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
 	})
@@ -858,7 +917,7 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 	}
 	f := s.c.Sync.folder
 	if f == nil {
-		f = &cloud.Folder{Dir: s.c.Sync.conf.Dir, ID: s.c.Sync.conf.ID}
+		f = &cloud.Folder{Dir: s.c.Sync.conf.Dir, ID: s.c.Sync.conf.ID, Line: s.c.Sync.conf.Line}
 	}
 	if all {
 		if err := f.Remove(ctx); err != nil {
@@ -876,7 +935,7 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		}
 	}
 	// What is known stays for when it is turned on again: see Start.
-	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device),
+	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Line: s.c.Sync.conf.Line, Undelete: s.c.Sync.conf.Undelete, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device),
 		Former: s.c.Sync.conf.Former, Off: time.Now().UnixMilli()}))
 	if all {
 		before = ""

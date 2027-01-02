@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -61,6 +62,8 @@ type keyFile struct {
 	Format  string        `json:"format"`
 	Version int           `json:"version"`
 	ID      string        `json:"id"`
+	Line    string        `json:"line,omitempty"`
+	Back    bool          `json:"back,omitempty"`
 	Key     *vault.Locked `json:"key"`
 }
 
@@ -71,6 +74,13 @@ type Folder struct {
 	Dir string
 	ID  string // of this synchronisation
 	Key []byte
+	// Line is the ID of the first synchronisation that this one goes on from,
+	// and "" when it is the first itself. What computers know of it can then
+	// still be compared, also when all of them turned it off in between.
+	Line string
+	// Back tells that the computer that started it goes on from Line with a
+	// backup, and knows nothing of what was deleted since.
+	Back bool
 
 	mu     sync.Mutex
 	read   map[string]cached // by the name of the file
@@ -134,13 +144,18 @@ func Find(ctx context.Context, path string) (string, error) {
 
 // Create starts a synchronisation in a folder that has none.
 func Create(ctx context.Context, path, password string) (*Folder, error) {
+	return GoOn(ctx, path, password, "", false)
+}
+
+// GoOn is Create for a computer that has taken part in another one.
+func GoOn(ctx context.Context, path, password, line string, back bool) (*Folder, error) {
 	switch _, err := Find(ctx, path); {
 	case err == nil:
 		return nil, errors.New("there is a synchronisation in this folder already")
 	case !errors.Is(err, ErrNone):
 		return nil, err
 	}
-	f := &Folder{Dir: path, ID: hex.EncodeToString(vault.NewKey()[:16]), Key: vault.NewKey()}
+	f := &Folder{Dir: path, ID: hex.EncodeToString(vault.NewKey()[:16]), Key: vault.NewKey(), Line: line, Back: back}
 	if filepath.Base(path) != Name {
 		f.Dir = filepath.Join(path, Name)
 	}
@@ -159,7 +174,7 @@ func (f *Folder) locked(password string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.MarshalIndent(keyFile{"geekterm-sync", version, f.ID, l}, "", "  ")
+	return json.MarshalIndent(keyFile{"geekterm-sync", version, f.ID, f.Line, f.Back, l}, "", "  ")
 }
 
 // Join opens one that another computer has started.
@@ -176,7 +191,7 @@ func Join(ctx context.Context, path, password string) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Folder{Dir: dir, ID: k.ID, Key: key}, nil
+	return &Folder{Dir: dir, ID: k.ID, Key: key, Line: k.Line, Back: k.Back}, nil
 }
 
 func readKey(ctx context.Context, dir string) (*keyFile, error) {
@@ -227,6 +242,9 @@ func (f *Folder) Check(ctx context.Context) error {
 	}
 	return err
 }
+
+// First is the ID of the first synchronisation in the line.
+func (f *Folder) First() string { return cmp.Or(f.Line, f.ID) }
 
 func (f *Folder) seal(x *File) ([]byte, error) {
 	var zipped bytes.Buffer

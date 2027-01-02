@@ -650,7 +650,7 @@ func former(x syncConfig) syncConfig {
 	if x.Was != "" {
 		x.Device = x.Was
 	}
-	return syncConfig{ID: x.ID, Device: x.Device, Former: x.Former, Off: x.Off}
+	return syncConfig{ID: x.ID, Line: x.Line, Device: x.Device, Former: x.Former, Off: x.Off}
 }
 
 // ---- what was there before ----
