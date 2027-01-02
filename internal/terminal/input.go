@@ -84,6 +84,7 @@ func (t *term) typed(b []byte) {
 	if t.rec != nil {
 		t.rec.typed(b, t.out.text())
 	}
+	t.device.writes(b)
 	for i, c := range b {
 		switch c {
 		case '\r', '\n', 3, 4, 21: // Enter, Ctrl+C, Ctrl+D, Ctrl+U

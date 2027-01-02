@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"hash/maphash"
 	"net"
 	"regexp"
 	"strings"
@@ -47,7 +48,44 @@ type called struct {
 	typed  int    // the last line that is typed on, counted from 1; it may not be shown yet, as in a paste
 	enter  int    // the newest line when the user last pressed Enter, counted from 1
 	ends   int    // how often that was, before a newer line was shown
-	timer  *time.Timer
+	// What the user has written that may look like a prompt, as sums, so that no
+	// secret is kept: the line it was shown on, or 0.
+	own   map[uint64]int
+	sum   maphash.Hash // of the line that is being written
+	timer *time.Timer
+}
+
+// maxWrote is enough for a paste of many lines that look like prompts.
+const maxWrote = 4096
+
+// writes follows the text of the lines that the user writes. Output can come in
+// between, so they cannot be known by their place alone.
+func (d *called) writes(b []byte) {
+	for _, c := range bytes.TrimPrefix(b, []byte("\x1b[200~")) {
+		switch c {
+		case '\r', '\n', 3, 4, 21:
+			d.sum.Reset()
+			continue
+		}
+		_ = d.sum.WriteByte(c)
+		if bytes.IndexByte([]byte("#>$%]"), c) >= 0 {
+			if d.own == nil || len(d.own) >= maxWrote {
+				d.own = map[uint64]int{}
+			}
+			d.own[d.sum.Sum64()] = 0
+		}
+	}
+}
+
+// written reports whether the user wrote what is on line n. It counts for one
+// line only, as a paste can hold the real prompt too.
+func (d *called) written(line string, n int) bool {
+	sum := maphash.String(d.sum.Seed(), strings.TrimRight(line, " "))
+	at, ok := d.own[sum]
+	if ok && at == 0 {
+		d.own[sum] = n
+	}
+	return ok && (at == 0 || at == n)
 }
 
 // wrote notes that the user has typed while line n was the newest. Each Enter
@@ -165,7 +203,7 @@ func (t *term) seeDevice(b []byte) {
 func (t *term) tellDevice() {
 	t.mu.Lock()
 	name, raw := "", ""
-	if t.ctx.Err() == nil && !t.device.full && t.out.lines+1 > t.device.typed && time.Since(t.out.at) >= deviceQuiet {
+	if t.ctx.Err() == nil && !t.device.full && t.out.lines+1 > t.device.typed && time.Since(t.out.at) >= deviceQuiet && !t.device.written(t.out.text(), t.out.lines+1) {
 		name = t.device.read(t.out.text(), t.out.lines)
 		if name == "" {
 			raw = t.device.square(t.out.text(), t.out.lines)

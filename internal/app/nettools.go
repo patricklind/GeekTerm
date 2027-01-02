@@ -277,14 +277,14 @@ func (s *NetService) Start(ctx context.Context, id string, ask NetAsk) error {
 	s.mu.Unlock()
 	told := most == watchTime && s.Live != nil && s.Live(window, 1)
 	go func() {
-		if told {
-			defer s.Live(window, -1)
-		}
 		err := s.run(run, id, ask, ports, far)
 		cancel()
 		s.mu.Lock()
 		delete(s.live, id)
 		s.mu.Unlock()
+		if told { // before the end is told, as the next one may start at once
+			s.Live(window, -1)
+		}
 		e := NetEvent{ID: id, End: true}
 		if err != nil && !errors.Is(err, context.Canceled) {
 			e.Error = err.Error()
