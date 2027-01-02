@@ -109,7 +109,7 @@ export function SettingsDialog({ prefs, preview, open, onSaved, onClose }: { pre
         yes("commandBar", t("Show the command line"), t("Sends one command to one or more terminals.")),
         yes("notices", w.notice, t("When a connection is lost or asks for something, and when scripts, transfers and scheduled readings are done. Only while you work in another program.")) ] },
       { name: t("Several computers"), rows: [
-        button(t("The same sessions on several computers"), t("Synchronise…"), "sync", t("Encrypted, through your own cloud folder: {list}.", { list: w.clouds })) ] } ] },
+        button(t("The same sessions on several computers"), t("Synchronise…"), "sync", t("Encrypted, directly between them or through your own cloud folder: {list}.", { list: w.clouds })) ] } ] },
     // At FUNCTIONS_PAGE.
     { name: t("Functions"), icon: "list", intro: t("Turn off what you do not use. It disappears from menus, toolbar and keys on this computer. Nothing you have saved is deleted."), groups: [
       { name: t("Commands and configurations"), rows: [

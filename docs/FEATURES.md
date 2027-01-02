@@ -130,6 +130,8 @@ Status: 61 done, 35 partly, 20 not started, of 116.
 
 ## Beyond the list
 
+The same sessions on several computers directly over the local network or a VPN, without cloud or server: built, tried in the application with four simulated computers on two networks, not with physical computers, Windows or a real Tailscale. See [YOUR-DATA.md](YOUR-DATA.md).
+
 Encryption of the data, and the same sessions on several computers through iCloud Drive, OneDrive, Google Drive or a shared folder, encrypted: built, tried on macOS with a folder that imitates iCloud Drive, not with the real cloud programs. See [YOUR-DATA.md](YOUR-DATA.md).
 
 Reconnection when the network was lost: done. It waits longer between attempts, never tries again after a refused login, and can be set for everything, a folder or a session.

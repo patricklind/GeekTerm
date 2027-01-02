@@ -39,6 +39,7 @@
 | `internal/database` | Opening, migrations, backup, encryption, audit events |
 | `internal/vault` | Locks a key with a password, and keeps the key of the encrypted database |
 | `internal/cloud` | The folder that computers are kept alike through: finding cloud programs, encrypted files, putting changes together |
+| `internal/direct` | Synchronisation directly between computers: who may take part, the encrypted connection, the code that connects two, finding them on the local network |
 | `internal/testssh` | Simulated SSH server, used only by tests |
 
 ## Decisions
@@ -56,6 +57,8 @@
 - **Search in memory.** Sessions are indexed at start, and the best matches are picked with a bounded selection.
 - **The core starts empty.** Services must be registered before the application runs, but the data may need a password or a drive first. So they are registered on a core without data, a small first window (`place.go`, `welcome.tsx`) finds out what is missing, and `Core.Load` fills it.
 - **The database is never in the cloud.** Each computer writes a file of its own with what it knows, and reads those of the others, so no two computers write the same file. A record is a session, a folder or a setting with the time of its last change; deleted ones leave a mark. The newest wins, and all computers come to the same result in any order (`internal/cloud/merge.go`). A computer that joins or comes back cannot tell when its own data was changed, so what others have changed goes first, and nothing is deleted because it is missing there. Terminal settings that an older version leaves out are kept.
+- **Directly between computers it is the same files.** `internal/app/sync.go` reads and writes a folder in both cases. Without a cloud program the folder is private to the computer, `synchronised` beside the database, and `internal/direct` copies the encrypted files between the computers. So there is one way to put changes together, and a computer can carry the file of another to a third. Each file is signed by the computer that wrote it, with a number that only goes up (`internal/cloud/direct.go`).
+- **The name of a computer is its key.** Its id is made from its public key, so nobody can take the place of another. Who takes part is not one list that two computers could change at once: each computer says in its own signed file whom it has let in and whom it has shut out, and everybody follows that from those they have met themselves.
 - **`modernc.org/sqlite`.** Pure Go, which keeps cross-compiling simple.
 
 Terminal frames start with a type byte: 0 for data, 1 for JSON, 2 for pasted text, 3 for reports from the mouse and 4 for the screen of a terminal that changes windows. In JSON the interface sends `open`, `resize`, `ack`, `reply`, `break` and `log`. The core sends `state`, `notice`, `question`, `withdrawn`, `log`, `modem` and `look`. Messages that begin with `move-` are for the relay between two windows (`relay.go`).

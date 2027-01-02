@@ -35,7 +35,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const Version = "0.17.0"
+const Version = "0.18.0"
 
 // leftoverSetting holds what uploads that were given up have left on servers.
 // It stays on this computer, as the local files do.

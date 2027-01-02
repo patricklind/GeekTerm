@@ -49,10 +49,10 @@ They are not notarized by Apple or signed for Windows yet, so both systems show 
 - In 14 languages: Danish, English, Swedish, Norwegian (Bokmål), Finnish, Icelandic, Faroese, German, French, Spanish, Italian, Dutch, Polish and Portuguese (Brazil). All but Danish and English are translated by a machine ([what that means](docs/KNOWN-ISSUES.md#languages))
 - Dark and light, and your own colours, also per session or folder
 - Updates itself, if you turn it on, with signed versions only
-- The same sessions on several computers through your own iCloud Drive, OneDrive or Google Drive, encrypted, and encryption of the data on the computer ([guide](docs/YOUR-DATA.md)); not tried with the real cloud programs yet
+- The same sessions on several computers, encrypted: directly over the local network or a VPN such as Tailscale, or through your own iCloud Drive, OneDrive or Google Drive, and encryption of the data on the computer ([guide](docs/YOUR-DATA.md)); not tried with the real cloud programs, a real VPN or two physical computers yet
 - A lock that hides everything until your password is typed
 
-It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards and the TFTP server that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it, and sends a [bug report](docs/BUG-REPORTS.md) only when you write one. The interface is drawn by the operating system's web view, from files inside the application.
+It is a desktop application with its own window and menus. There is no server, no account, no telemetry and no open port, except the forwards, the TFTP server and the synchronisation directly between computers that you turn on yourself. GeekTerm looks for new versions of itself on GitHub only if you choose it, and sends a [bug report](docs/BUG-REPORTS.md) only when you write one. The interface is drawn by the operating system's web view, from files inside the application.
 
 ## Pictures
 

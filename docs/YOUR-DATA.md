@@ -48,11 +48,39 @@ Encryption does not cover session logs, files you export, the list of host keys,
 
 ## Several computers
 
-GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in your iCloud Drive, OneDrive, Google Drive or Dropbox, or in another folder that your computers share. The cloud program carries the files. GeekTerm needs no login to the cloud and has no server.
+There are two ways. Both are encrypted, need no login and no server of GeekTerm's, and send the same things.
+
+| | Directly between the computers | Through a cloud folder |
+|---|---|---|
+| Needs | The local network, or a VPN such as Tailscale | iCloud Drive, OneDrive, Google Drive, Dropbox or another shared folder |
+| The computers | Two of them must be on at the same time. A third can carry the changes between two that never are | Need not be on at the same time |
+| To connect | A code that is used once | A password |
+
+A computer uses one of them at a time. To change, turn the synchronisation off on all computers first. Nothing is deleted by that.
+
+### Directly between the computers
+
+1. Open **File > Synchronise with Other Computers** on both computers, and choose **Directly between the computers**.
+2. Choose **Show a code** on one and **Type a code** on the other. If one of them has a strict firewall, such as a computer from work, show the code on the other one.
+3. Choose the computer that is found, and type the code. Over Tailscale or another VPN it is not found by itself: type the address that is shown below the code, or the name of the computer in Tailscale.
+
+Everything from both is put together. A computer that was not synchronised before makes a copy of its data first. Passwords in the keychain do not come along. Add further computers in the same way, from any one that takes part. The others get to know it by themselves.
+
+- Changes go over after a few seconds. They are also looked for every 30 seconds, so it is enough that one of two computers can reach the other. One that has not answered for a while is tried less often, up to five minutes apart, and at once when something changes here or you choose **Synchronise now**.
+- GeekTerm listens on TCP port 47470, or one of the next four if it is taken, or any other if they all are. The port is shown below the code and under **Address…**. UDP port 47470 is only for being found on the local network. Both are open only while this synchronisation is on, or a code is shown. Only addresses on local networks and VPNs get an answer, so it does not work over the open internet, also not with public IPv6 addresses on two different networks. Windows may ask whether GeekTerm may be reached: allow it on private networks.
+- **Address…** is for a computer that is not found by itself, for example because it got a new address in another network.
+- **Remove…** shuts a computer out. Your other computers do the same when they hear of it, and until then it can still exchange changes with them. What it already has stays on it. If it was lost or stolen, remove it on each of your other computers yourself, and change the passwords and keys that it had.
+- A computer whose keychain has lost the key must be turned off here and connected again.
+
+### Through a cloud folder
+
+GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in your iCloud Drive, OneDrive, Google Drive or Dropbox, or in another folder that your computers share. The cloud program carries the files. GeekTerm needs no login to the cloud.
 
 1. Turn it on at the first computer: choose the folder and a password of at least 12 characters.
 2. Wait until the cloud program has finished.
 3. Choose the same folder on the next computer. GeekTerm sees that another computer is there, and asks for the password. What both have is put together, and a copy of the data is made first. Until the data of another computer has arrived, GeekTerm says that the cloud program has not fetched the files yet, and changes nothing.
+
+### What goes along
 
 | Goes along | Stays on each computer |
 |---|---|
@@ -64,8 +92,8 @@ GeekTerm writes one encrypted file per computer in a folder named `GeekTerm` in 
 Where something must be added on this computer, such as a password or a permission, the window lists it. If another computer changes the host or the protocol of a session, you must give the permission here again.
 
 - You can turn it off and on again. What you changed or deleted in between then goes to the others. If the same thing was changed there meanwhile, that change is kept, and lists such as commands are put together.
-- Changes are sent after a few seconds and fetched at least every 30 seconds, and then the cloud program takes its time.
+- Through a cloud folder, changes are sent after a few seconds and fetched at least every 30 seconds, and then the cloud program takes its time.
 - If the same session is changed on two computers, the later change wins, by the clocks of the computers. Different sessions do not disturb each other.
-- **Turn off…** keeps everything on this computer. A tick box also deletes the files in the folder, which ends it for all.
-- If the key is gone from the keychain, turn it off and on again with the password.
+- **Turn off…** keeps everything on this computer. With a cloud folder, a tick box also deletes the files in it, which ends it for all.
+- If the key for a cloud folder is gone from the keychain, turn it off and on again with the password.
 - It is not a backup: what you delete is deleted on all computers.

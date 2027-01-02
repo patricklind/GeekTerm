@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0
+
+### New features
+- Keep your computers alike directly, over the local network or a VPN such as Tailscale, without a cloud and without a server. One computer shows a code and the other types it. It is under File > Synchronise with Other Computers, beside the cloud folders, and in the first steps.
+- See which of your computers are connected, and remove one that you no longer have. Your other computers shut it out too.
+
+### Known limitations
+- The synchronisation directly between computers has not been tried on Windows, with a real Tailscale or with two physical computers. See [KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
+- Two computers must be on at the same time to get each other's changes directly. Every computer that takes part has the same rights.
+- The new texts in other languages than Danish and English are translated by machine.
+
 ## 0.17.0
 
 ### New features

@@ -47,6 +47,7 @@ type plan struct {
 	Sync  bool   `json:"sync,omitempty"`  // the synchronisation was on, and is not any more
 	// SyncKey is where the keychain has the key of that. Nothing uses it after.
 	SyncKey  string `json:"syncKey,omitempty"`
+	SyncOwn  string `json:"syncOwn,omitempty"`  // and the private key of this computer
 	Quiet    bool   `json:"quiet,omitempty"`    // something would have run by itself, and does not any more
 	Programs int    `json:"programs,omitempty"` // sessions and folders that start a program to connect
 	Legacy   int    `json:"legacy,omitempty"`   // sessions that were allowed old encryption, and are not any more
@@ -184,6 +185,9 @@ func swap(dir string) error {
 	}
 	if p.SyncKey != "" {
 		_ = credentials.Keychain{}.Delete(p.SyncKey)
+	}
+	if p.SyncOwn != "" {
+		_ = credentials.Keychain{}.Delete(p.SyncOwn)
 	}
 	if err := os.Remove(at(ready, planFile)); err != nil {
 		return err
@@ -384,7 +388,7 @@ func stage(ctx context.Context, dir, from, password string, here *syncConfig) (e
 		return err
 	}
 	if here != nil {
-		p.SyncKey = here.Key
+		p.SyncKey, p.SyncOwn = here.Key, here.Identity
 	}
 	if info.Encrypted {
 		// An entry of its own, so that removing the one of the old data, or of

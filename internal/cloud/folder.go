@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,7 @@ var (
 	ErrAnother = errors.New("the synchronisation in this folder was started again from another computer; turn it off here and on again with the password from there")
 	ErrNewer   = errors.New("another computer has a newer version of GeekTerm; get the same version here")
 	ErrDamaged = errors.New("damaged, or not fetched completely yet")
+	errMuch    = errors.New("there is too much to synchronise")
 	ErrGone    = errors.New("the folder is not there; is the cloud program running and signed in?")
 )
 
@@ -77,6 +79,10 @@ type Folder struct {
 	late   map[string]time.Time // since when a file is there and cannot be read
 	gone   map[string]bool      // those of late that were not there the last time
 	asked  map[string]time.Time // when the cloud program was asked for it
+
+	sign  ed25519.PrivateKey // only with Direct
+	store sync.Mutex
+	heads map[string]cached // without the records, by computer
 }
 
 // broken is a file that is damaged, or on its way.
@@ -100,6 +106,12 @@ type File struct {
 	At      int64    `json:"at"`
 	Left    bool     `json:"left,omitempty"` // it no longer takes part
 	Records []Record `json:"records"`
+
+	// Only when the computers are kept alike without a cloud program; see Direct.
+	Seq     int64    `json:"seq,omitempty"`     // one more each time the file is written
+	Peer    *Peer    `json:"peer,omitempty"`    // how the others know and reach it
+	Vouched []string `json:"vouched,omitempty"` // computers that it let in
+	Removed []string `json:"removed,omitempty"` // and those that may not take part any more
 }
 
 // Find gives the folder with the synchronisation: path, or the one in it.
@@ -206,6 +218,9 @@ func (f *Folder) Password(ctx context.Context, password string) error {
 // Check tells whether the folder still has this synchronisation. A folder that
 // is gone is never made again: the cloud program may only be signed out.
 func (f *Folder) Check(ctx context.Context) error {
+	if f.IsDirect() {
+		return os.MkdirAll(f.Dir, 0o700)
+	}
 	k, err := readKey(ctx, f.Dir)
 	if err == nil && k.ID != f.ID {
 		err = ErrAnother
@@ -216,13 +231,26 @@ func (f *Folder) Check(ctx context.Context) error {
 func (f *Folder) seal(x *File) ([]byte, error) {
 	var zipped bytes.Buffer
 	z := gzip.NewWriter(&zipped)
-	if err := errors.Join(json.NewEncoder(z).Encode(x), z.Close()); err != nil {
+	raw, err := json.Marshal(x)
+	if err != nil {
+		return nil, err
+	}
+	if f.IsDirect() && len(raw) > maxDirect {
+		return nil, errMuch
+	}
+	if _, err := z.Write(raw); err != nil {
+		return nil, err
+	}
+	if err := z.Close(); err != nil {
 		return nil, err
 	}
 	head := []byte(magic + f.ID + "\n")
 	sealed, err := vault.Seal(f.Key, zipped.Bytes(), head)
 	if err != nil {
 		return nil, err
+	}
+	if f.IsDirect() {
+		sealed = append(f.signature(head, sealed), sealed...)
 	}
 	return append(head, sealed...), nil
 }
@@ -241,7 +269,15 @@ func (f *Folder) open(b []byte) (*File, error) {
 	if !bytes.HasPrefix(b, head) {
 		return nil, ErrAnother
 	}
-	zipped, err := vault.Unseal(f.Key, b[len(head):], head)
+	b, most := b[len(head):], int64(maxOpen)
+	var signature []byte
+	if f.IsDirect() {
+		if len(b) < ed25519.SignatureSize {
+			return nil, ErrDamaged
+		}
+		signature, b, most = b[:ed25519.SignatureSize], b[ed25519.SignatureSize:], maxDirect
+	}
+	zipped, err := vault.Unseal(f.Key, b, head)
 	if err != nil {
 		return nil, ErrDamaged
 	}
@@ -249,11 +285,11 @@ func (f *Folder) open(b []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(z, maxOpen+1))
+	raw, err := io.ReadAll(io.LimitReader(z, most+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > maxOpen {
+	if int64(len(raw)) > most {
 		return nil, errors.New("too large")
 	}
 	x := &File{}
@@ -263,6 +299,9 @@ func (f *Folder) open(b []byte) (*File, error) {
 	if x.Device == "" {
 		return nil, errors.New("damaged")
 	}
+	if f.IsDirect() && !signed(x, head, signature, b) {
+		return nil, ErrDamaged
+	}
 	return x, nil
 }
 
@@ -271,12 +310,25 @@ func (f *Folder) Write(ctx context.Context, x *File) error {
 	if err := f.Check(ctx); err != nil {
 		return err
 	}
+	if f.IsDirect() {
+		f.store.Lock()
+		defer f.store.Unlock()
+		if old := f.head(x.Device); old != nil {
+			x.Seq = old.Seq
+		}
+		// The time makes it newer than what the others have, also when the data
+		// here was put back from a copy.
+		x.Seq = max(x.Seq+1, time.Now().UnixMilli())
+		if len(x.Removed) > MaxNamed || len(x.Vouched) > MaxNamed { // the others would not take it
+			return errMuch
+		}
+	}
 	b, err := f.seal(x)
 	if err != nil {
 		return err
 	}
-	if len(b) > maxFile {
-		return errors.New("there is too much to synchronise")
+	if len(b) > maxFile || f.IsDirect() && len(b) > MaxBlob {
+		return errMuch
 	}
 	return vault.WriteFile(filepath.Join(f.Dir, x.Device+ext), b)
 }

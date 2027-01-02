@@ -154,7 +154,9 @@ export interface Uses { items: { kind: "session" | "folder" | "proxy" | "source"
 export interface BackupInfo { name: string; at: number; encrypted: boolean; password: boolean }
 export interface Restored { at: number; kept: string; empty: boolean; sync: boolean; failed: string; /** Something would have opened or run by itself, and does not any more. */ quiet?: boolean; /** Sessions and folders that start a program on this computer to connect. */ programs?: number; /** Sessions that were allowed old encryption, and are not any more. */ legacy?: number }
 export interface Place { kind: string; name: string; path: string }
-export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean }
+export interface SyncState { on: boolean; dir: string; kind: string; busy: boolean; last: number; error: string; skipped: string[]; others: { name: string; at: number }[]; missing: { name: string; what: string }[]; damaged?: boolean;
+  /** Without a cloud program; see near.tsx. */ direct: boolean; /** Of this computer. */ name: string; addresses: string[]; /** That others reach it at; 0 is closed. */ port: number; computers: SyncComputer[]; offer: { code: string; until: number } | null; /** Who came by the last code, or why nobody did. */ met: string; metError: string }
+export interface SyncComputer { id: string; name: string; at: number; seen: number; away: boolean; refused: boolean; /** Typed here. */ address: string; /** Where it was last reached. */ via: string }
 
 const bind = (service: string) => <T>(method: string, ...args: unknown[]): Promise<T> =>
   Call.ByName(`github.com/geekterm/geekterm/internal/app.${service}.${method}`, ...args) as unknown as Promise<T>;
@@ -200,7 +202,7 @@ export const api = {
   dataPassword: (now: string, next: string) => da<void>("Password", now, next),
   welcome: () => da<boolean>("Welcome"),
   welcomeSeen: () => da<void>("WelcomeSeen"),
-  sync: () => sy<SyncState>("State").then((x) => ({ ...x, skipped: x.skipped ?? [], others: x.others ?? [], missing: x.missing ?? [] })),
+  sync: () => sy<SyncState>("State").then((x) => ({ ...x, skipped: x.skipped ?? [], others: x.others ?? [], missing: x.missing ?? [], addresses: x.addresses ?? [], computers: x.computers ?? [] })),
   syncPlaces: () => sy<Place[] | null>("Places"),
   syncPick: () => sy<string>("Pick"),
   syncLook: (dir: string) => sy<boolean>("Look", dir),
@@ -208,6 +210,12 @@ export const api = {
   syncSetAside: (dir: string) => sy<string>("SetAside", dir),
   syncStart: (dir: string, password: string, join: boolean) => sy<void>("Start", dir, password, join),
   syncNow: () => sy<void>("Now"),
+  syncOffer: () => sy<{ code: string; until: number }>("Offer"),
+  syncWithdraw: () => sy<void>("Withdraw"),
+  syncFind: () => sy<{ name: string; address: string }[] | null>("Find").then((l) => l ?? []),
+  syncConnect: (address: string, code: string) => sy<void>("Connect", address, code),
+  syncRemove: (id: string) => sy<void>("Remove", id),
+  syncReach: (id: string, address: string) => sy<void>("Reach", id, address),
   syncRemake: () => sy<void>("Remake"),
   syncPassword: (password: string) => sy<void>("Password", password),
   syncStop: (all: boolean) => sy<void>("Stop", all),

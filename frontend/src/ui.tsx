@@ -133,7 +133,7 @@ export function Modal({ title, children, onClose, onSubmit, submit, danger, disa
     </dialog>
   );
 }
-const Words = () => <div className="hear" role="status" aria-atomic="false">{useWords().map((w) => <p key={w.id}>{w.text}</p>)}</div>;
+export const Words = () => <div className="hear" role="status" aria-atomic="false">{useWords().map((w) => <p key={w.id}>{w.text}</p>)}</div>;
 
 /** Gives the fields inside a name, where the label belongs to a tick box. */
 function Named({ label, children }: { label: string; children: ReactNode }) {

@@ -3,26 +3,21 @@
 import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, message, type DataState, type Place, type SyncState } from "./api";
-import { locale, t } from "./i18n";
+import { ago } from "./ago";
+import { t } from "./i18n";
+import { Meet, NearDialog, type Stage } from "./near";
 import { day } from "./restore";
 import { Icon, Modal, Row } from "./ui";
 
 export const LEAST = 12;
 
-const ago = (at: number) => {
-  const s = (Date.now() - at) / 1000;
-  if (s > -60 && s < 90) return t("just now");
-  if (s > 0 && s < 5400) return t("{n} minutes ago", { n: Math.round(s / 60) });
-  return new Date(at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
-};
-
 /** A file cannot be from the future: one of the two clocks is wrong. */
 export const clockWrong = (at: number, now = Date.now()) => at - now > 600_000;
 
 /** One of several, with room to say what it means. */
-export function Choice({ name, on, pick, icon, title, note, tag, children }: { name: string; on: boolean; pick: () => void; icon: string; title: string; note?: ReactNode; tag?: string; children?: ReactNode }) {
+export function Choice({ name, on, pick, icon, title, note, tag, disabled, children }: { name: string; on: boolean; disabled?: boolean; pick: () => void; icon: string; title: string; note?: ReactNode; tag?: string; children?: ReactNode }) {
   return <div className={`choice${on ? " on" : ""}`}>
-    <label><input type="radio" name={name} checked={on} onChange={pick} /><Icon name={icon} /><span><b>{title}{tag && <em>{tag}</em>}</b>{note && <small>{note}</small>}</span></label>
+    <label><input type="radio" name={name} checked={on} disabled={disabled} onChange={pick} /><Icon name={icon} /><span><b>{title}{tag && <em>{tag}</em>}</b>{note && <small>{note}</small>}</span></label>
     {on && children && <div className="more">{children}</div>}
   </div>;
 }
@@ -46,23 +41,23 @@ export const Covers = () => <p className="note">{t("Hosts, user names, notes, co
 
 // ---- several computers ----
 
-export interface SyncChoice { dir: string; join: boolean | null; password: string; ready: boolean }
+export interface SyncChoice { dir: string; join: boolean | null; password: string; ready: boolean; /** Directly: then the two computers meet here, and nothing is left to send. */ near: boolean; stage: Stage }
 
 /** Choosing a folder and a password. tell is called with what is chosen. */
-export function SyncForm({ tell, same, off }: { tell: (c: SyncChoice) => void; /** A password that may be used here too. */ same?: string; /** Shows the choice not to. */ off?: string }) {
+export function SyncForm({ tell, same, off, met }: { tell: (c: SyncChoice) => void; /** A password that may be used here too. */ same?: string; /** Shows the choice not to. */ off?: string; /** Called when this computer has met another. */ met: (name: string) => void }) {
   const [places, setPlaces] = useState<Place[] | null>(null), [own, setOwn] = useState(""), [dir, setDir] = useState("");
   const [join, setJoin] = useState<boolean | null>(null), [err, setErr] = useState(""), [pw, setPw] = useState(""), [pair, setPair] = useState<NewPassword>({ a: "", b: "" }), [reuse, setReuse] = useState(!!same);
-  const name = useId(), turn = useRef(0);
+  const name = useId(), turn = useRef(0), [near, setNear] = useState(false), [stage, setStage] = useState<Stage>(""), [state, load] = useSync(), busy = stage === "busy";
   useEffect(() => { api.syncPlaces().then((l) => setPlaces(l ?? []), () => setPlaces([])); }, []);
   const [agree, setAgree] = useState(false), [moved, setMoved] = useState("");
   const look = useCallback((d: string) => {
     const n = ++turn.current;
-    setDir(d); setJoin(null); setErr(""); setAgree(false); setMoved("");
+    setNear(false); setDir(d); setJoin(null); setErr(""); setAgree(false); setMoved("");
     if (d) api.syncLook(d).then((j) => { if (n === turn.current) setJoin(j); }, (e) => { if (n === turn.current) setErr(message(e)); });
   }, []);
   const password = join ? pw : reuse && same ? same : pair.a;
   const ready = !!dir && join !== null && (join ? pw !== "" : reuse && same ? true : good(pair));
-  useEffect(() => tell({ dir, join, password, ready }), [dir, join, password, ready]);
+  useEffect(() => tell({ dir, join, password, ready, near, stage }), [dir, join, password, ready, near, stage]);
   const aside = () => api.syncSetAside(dir).then((to) => { look(dir); setPw(""); setMoved(to); }, (e) => setErr(message(e)));
   const browse = () => api.syncPick().then((d) => { if (d) { setOwn(d); look(d); } }, (e) => setErr(message(e)));
   const below = <>
@@ -82,10 +77,11 @@ export function SyncForm({ tell, same, off }: { tell: (c: SyncChoice) => void; /
       <p className="note">{t("Have you turned it on at another computer? Then wait until the folder GeekTerm has arrived here, and look again.")} <button type="button" className="link" onClick={() => look(dir)}>{t("Look again")}</button></p></>}
   </>;
   if (!places) return <p className="note">{t("Looking for cloud programs…")}</p>;
-  return <div className="choices" role="radiogroup" aria-label={t("Folder for the synchronisation")}>
-    {off && <Choice name={name} on={dir === ""} pick={() => { look(""); }} icon="terminal" title={off} note={t("You can turn it on later in the settings.")} />}
-    {places.map((p) => <Choice key={p.path} name={name} on={dir === p.path} pick={() => look(p.path)} icon="cloud" title={p.name} note={p.path}>{below}</Choice>)}
-    <Choice name={name} on={dir !== "" && dir === own} pick={() => (own ? look(own) : void browse())} icon="folder" title={t("Another folder")} note={own || (places.length ? t("Any folder that is the same on all your computers, such as one on a company server.") : t("No iCloud Drive, OneDrive, Google Drive or Dropbox was found. Choose the folder yourself."))}>{below}<p><button type="button" onClick={() => void browse()}>{t("Choose another…")}</button></p></Choice>
+  return <div className="choices" role="radiogroup" aria-label={t("Synchronise with other computers")}>
+    {off && <Choice name={name} disabled={busy} on={dir === "" && !near} pick={() => { look(""); }} icon="terminal" title={off} note={t("You can turn it on later in the settings.")} />}
+    <Choice name={name} on={near} pick={() => { look(""); setNear(true); }} icon="net" title={t("Directly between the computers")} note={t("Over the local network, or a VPN such as Tailscale. No cloud, and no server. Changes only go over while GeekTerm is open on both computers. Are they never on at the same time? Choose a cloud folder instead.")}>{state && <Meet state={state} load={load} met={met} stage={setStage} />}</Choice>
+    {places.map((p) => <Choice key={p.path} name={name} disabled={busy} on={dir === p.path} pick={() => look(p.path)} icon="cloud" title={p.name} note={p.path}>{below}</Choice>)}
+    <Choice name={name} disabled={busy} on={dir !== "" && dir === own} pick={() => (own ? look(own) : void browse())} icon="folder" title={t("Another folder")} note={own || (places.length ? t("Any folder that is the same on all your computers, such as one on a company server.") : t("No iCloud Drive, OneDrive, Google Drive or Dropbox was found. Choose the folder yourself."))}>{below}<p><button type="button" onClick={() => void browse()}>{t("Choose another…")}</button></p></Choice>
   </div>;
 }
 
@@ -106,14 +102,15 @@ export function useSync() {
 
 export function SyncDialog({ onClose }: { onClose: () => void }) {
   const [state, load] = useSync(), [choice, setChoice] = useState<SyncChoice | null>(null), [page, setPage] = useState<"" | "password" | "off">("");
-  const [pair, setPair] = useState<NewPassword>({ a: "", b: "" }), [all, setAll] = useState(false), [busy, setBusy] = useState(false);
+  const [pair, setPair] = useState<NewPassword>({ a: "", b: "" }), [all, setAll] = useState(false), [busy, setBusy] = useState(false), [greet, setGreet] = useState<string | null>(null);
   useEffect(() => { const h = setInterval(() => void load(), 5000); return () => clearInterval(h); }, [load]);
   if (!state) return null;
-  if (!state.on) return (
-    <Modal key="new" title={t("Synchronise with other computers")} onClose={onClose} wide submit={choice?.join ? t("Join") : t("Turn on")} disabled={!choice?.ready}
-      onSubmit={async () => { await api.syncStart(choice!.dir, choice!.password, !!choice!.join); await load(); }}>
-      <p>{t("GeekTerm puts an encrypted file in a folder that your own cloud program carries between your computers. GeekTerm has no server, and the cloud cannot read the file.")}</p>
-      <SyncForm tell={setChoice} />
+  // It is on before the two have met, and off again if that fails.
+  if (!state.on || choice?.stage) return (
+    <Modal key="new" title={t("Synchronise with other computers")} onClose={onClose} wide cancel={choice?.near ? t("Close") : undefined} submit={choice?.join ? t("Join") : t("Turn on")} disabled={!choice?.ready}
+      onSubmit={choice?.near ? undefined : async () => { await api.syncStart(choice!.dir, choice!.password, !!choice!.join); await load(); }}>
+      <p>{t("Have the same sessions and settings on all your computers. What is sent is encrypted, and GeekTerm has no server.")}</p>
+      <SyncForm tell={setChoice} met={(n) => { setGreet(n); setChoice(null); void load(); }} />
       <Travels />
     </Modal>);
   if (page === "password") return (
@@ -124,8 +121,9 @@ export function SyncDialog({ onClose }: { onClose: () => void }) {
   if (page === "off") return (
     <Modal key="off" title={t("Turn off the synchronisation?")} onClose={() => setPage("")} danger submit={t("Turn off")} onSubmit={async () => { await api.syncStop(all); setPage(""); await load(); }}>
       <p>{t("Everything stays on this computer. Changes no longer go to the others, or come from them.")}</p>
-      <label className="agree"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{t("Also delete the files in the folder, so that it ends for all computers")}</label>
+      {!state.direct && <label className="agree"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />{t("Also delete the files in the folder, so that it ends for all computers")}</label>}
     </Modal>);
+  if (state.direct) return <NearDialog greet={greet} state={state} load={load} onClose={onClose} off={() => { setAll(false); setPage("off"); }} about={<><Troubles state={state} /><Travels /></>} />;
   return (
     <Modal key="on" title={t("Synchronise with other computers")} onClose={onClose} wide extra={<>
       <button type="button" onClick={() => setPage("password")}>{t("Change password…")}</button><button type="button" onClick={() => { setAll(false); setPage("off"); }}>{t("Turn off…")}</button></>}>
@@ -135,12 +133,17 @@ export function SyncDialog({ onClose }: { onClose: () => void }) {
       {state.damaged && <p className="note" role="status">{t("The file of this computer in the folder cannot be read. It is damaged, or the cloud program has not fetched it yet. Wait if it is on its way. Otherwise make it again from the data on this computer; the old file is kept. If you have put back an old backup, what only the file had will be missing.")} <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void api.syncRemake().catch(() => {}).then(load).finally(() => setBusy(false)); }}>{t("Make the file again")}</button></p>}
       <dl><dt>{t("Folder")}</dt><dd>{state.kind && `${state.kind} · `}{state.dir}</dd>
         <dt>{t("Other computers")}</dt><dd>{state.others.length ? state.others.map((o, i) => <div key={i}>{o.name || t("No name")} · {t("last change {when}", { when: ago(o.at) })}</div>) : t("None yet. Turn it on at another computer with the same folder and password.")}</dd></dl>
-      {state.others.some((o) => clockWrong(o.at)) && <p className="error" role="alert">{t("The clock of this computer and the one of {name} are not alike. Set them right. Until then an older change can win over a newer one.", { name: state.others.filter((o) => clockWrong(o.at)).map((o) => o.name || t("No name")).join(", ") })}</p>}
-      {state.missing.length > 0 && <details className="fold"><summary>{t("{n} things must be given on this computer too", { n: state.missing.length })}</summary><ul>{state.missing.map((m, i) => <li key={i}><b>{m.name}</b>: {lacks(m.what)}</li>)}</ul></details>}
-      {state.skipped.length > 0 && <details className="fold"><summary>{t("{n} things could not be used here", { n: state.skipped.length })}</summary><ul>{state.skipped.map((m, i) => <li key={i}>{message(m)}</li>)}</ul></details>}
+      <Troubles state={state} />
       <Travels />
     </Modal>);
 }
+
+/** What the user has to do something about. */
+const Troubles = ({ state }: { state: SyncState }) => <>
+      {state.others.some((o) => clockWrong(o.at)) && <p className="error" role="alert">{t("The clock of this computer and the one of {name} are not alike. Set them right. Until then an older change can win over a newer one.", { name: state.others.filter((o) => clockWrong(o.at)).map((o) => o.name || t("No name")).join(", ") })}</p>}
+      {state.missing.length > 0 && <details className="fold"><summary>{t("{n} things must be given on this computer too", { n: state.missing.length })}</summary><ul>{state.missing.map((m, i) => <li key={i}><b>{m.name}</b>: {lacks(m.what)}</li>)}</ul></details>}
+      {state.skipped.length > 0 && <details className="fold"><summary>{t("{n} things could not be used here", { n: state.skipped.length })}</summary><ul>{state.skipped.map((m, i) => <li key={i}>{message(m)}</li>)}</ul></details>}
+</>;
 
 /** What is sent, and what never is. */
 export const Travels = () => <details className="fold"><summary>{t("What is synchronised?")}</summary>
