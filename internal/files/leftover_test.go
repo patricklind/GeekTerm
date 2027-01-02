@@ -26,10 +26,29 @@ func givenUp(t *testing.T, replace bool) (*bench, Transfer) {
 	}
 	b.cut(t, all["t"], "t", 4<<20)
 	x := b.ends(t, "t2")
+	b.released(t)
 	if !x.Resume || len(names(b.far)) == 0 {
 		t.Fatalf("%+v %v", x, names(b.far))
 	}
 	return b, x
+}
+
+// released waits until the server has closed the files of the connection that was
+// lost. Windows neither moves nor removes one that is open.
+func (b *bench) released(t *testing.T) {
+	t.Helper()
+	for _, n := range names(b.far) {
+		p, err := filepath.Join(b.far, n), error(nil)
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if err = os.Rename(p, p+".moved"); err == nil {
+				err = os.Rename(p+".moved", p)
+				break
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (b *bench) list(t *testing.T, term string) []string {

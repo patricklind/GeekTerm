@@ -160,3 +160,58 @@ func TestDeviceIsToldOnceForEachName(t *testing.T) {
 		t.Errorf("told %v", got)
 	}
 }
+
+func TestPastedLinesAreNoDevice(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		name, paste string
+		out         []string
+		want        string
+	}{
+		{"the last line", "first\rHunter2#", []string{"first\r\nHunter2#"}, ""},
+		{"a line in the middle, shown slowly", "first\rHunter2#\rlast\r", []string{"first\r\nHunter2#", "\r\nlast\r\n"}, ""},
+		{"line ends of two characters", "first\r\nHunter2#", []string{"first\r\nHunter2#"}, ""},
+		{"a line after the output of another", "echo test; cat\rHunter2#", []string{"echo test; cat\r\ntest\r\nHunter2#"}, ""},
+		{"a line after much output, in a bracketed paste", "\x1b[200~Hunter2#\rx\x1b[201~", []string{"1\r\n2\r\n3\r\n4\r\nHunter2#", "\r\nx"}, ""},
+		{"the real prompt, which was in the paste too", "cr2#show clock\r", []string{"cr2#show clock\r\n% Invalid\r\ncr2#", "\r\ncr2#"}, "cr2"},
+		{"the prompt after the paste", "first\rsecond\r", []string{"first\r\nsecond\r\n", "cr2#"}, "cr2"},
+		{"the prompt after Ctrl+U and one line", "\x15enable\r", []string{"enable\r\ncr2#"}, "cr2"},
+		{"the prompt after one line", "enable\r", []string{"enable\r\ncr2#"}, "cr2"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStream()
+			y := &term{s: s, ctx: s.ctx}
+			y.mu.Lock()
+			y.typed([]byte(x.paste))
+			y.mu.Unlock()
+			for _, out := range x.out {
+				y.mu.Lock()
+				y.out.see([]byte(out))
+				y.seeDevice([]byte(out))
+				y.mu.Unlock()
+				time.Sleep(deviceQuiet + 100*time.Millisecond)
+			}
+			got := ""
+			for len(s.out) > 0 {
+				var ev event
+				if err := json.Unmarshal((<-s.out)[1:], &ev); err != nil {
+					t.Fatal(err)
+				}
+				got += ev.Text
+			}
+			if got != x.want {
+				t.Errorf("told %q, not %q", got, x.want)
+			}
+		})
+	}
+}
+
+func TestPasteInAWholeScreenHidesNoLaterPrompt(t *testing.T) {
+	x := &term{}
+	x.device.full = true
+	x.typed([]byte("a\rb\rc\rd\r"))
+	if x.device.typed != 1 {
+		t.Errorf("lines up to %d are not read", x.device.typed)
+	}
+}

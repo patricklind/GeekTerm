@@ -84,11 +84,14 @@ func (t *term) typed(b []byte) {
 	if t.rec != nil {
 		t.rec.typed(b, t.out.text())
 	}
-	for _, c := range b {
+	t.device.writes(b)
+	for i, c := range b {
 		switch c {
 		case '\r', '\n', 3, 4, 21: // Enter, Ctrl+C, Ctrl+D, Ctrl+U
 			t.half = false
-			t.device.entered(t.out.lines + 1)
+			if c == '\r' || c == '\n' && (i == 0 || b[i-1] != '\r') {
+				t.device.entered(t.out.lines + 1)
+			}
 		default:
 			t.half = true
 			t.device.wrote(t.out.lines + 1)
