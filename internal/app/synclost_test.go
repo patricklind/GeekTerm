@@ -148,3 +148,75 @@ func TestSyncKeepsUsedProfiles(t *testing.T) {
 		}
 	}
 }
+
+// a was turned off first, and b has worked on since. a then starts the new one,
+// and what it did long ago does not replace what b did later.
+func TestSyncStaleStarter(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	for name, again := range map[string]func(a, b *machine){
+		"direct": func(a, b *machine) { meet(t, a, b) },
+		"cloud":  func(a, b *machine) { d := t.TempDir(); a.start(d, false); a.sync(); b.start(d, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := newNear(t), newNear(t)
+			x := a.add(sessions.Session{Name: "x", Host: "x", Description: "old"})
+			y := a.add(sessions.Session{Name: "y", Host: "y", Description: "old"})
+			z := a.add(sessions.Session{Name: "z", Host: "z", Description: "old"})
+			u := a.add(sessions.Session{Name: "u", Host: "u"})
+			meet(t, a, b)
+			inStep(2, a, b)
+			set := func(m *machine, id, text string) {
+				s := *m.get(id)
+				s.Description = text
+				m.add(s)
+			}
+			must(0, a.syn.Stop(ctx, false))
+			must(0, a.ss.Delete(ctx, []string{y.ID, u.ID}))
+			set(a, x.ID, "a, early")
+			set(a, z.ID, "only a")
+			set(b, y.ID, "b, later")
+			set(b, x.ID, "b, later")
+			inStep(2, b)
+			must(0, b.syn.Stop(ctx, false))
+			again(a, b)
+			inStep(3, a, b)
+			for _, m := range []*machine{a, b} {
+				if s := m.get(x.ID); s == nil || s.Description != "b, later" {
+					t.Error("x:", s)
+				}
+				if s := m.get(y.ID); s == nil || s.Description != "b, later" {
+					t.Error("y:", s)
+				}
+				if s := m.get(z.ID); s == nil || s.Description != "only a" {
+					t.Error("z:", s)
+				}
+				if m.get(u.ID) != nil {
+					t.Error("u is back")
+				}
+			}
+		})
+	}
+}
+
+// A layout that only one of them has changed is not made into two.
+func TestSyncLayoutChangedWhileOff(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	for _, who := range []int{0, 1} {
+		a, b := newNear(t), newNear(t)
+		must(0, a.sys.SaveLayout(ctx, Layout{Name: "Work", Layout: `{"of":"a"}`}, false))
+		meet(t, a, b)
+		inStep(2, a, b)
+		must(0, b.syn.Stop(ctx, false))
+		must(0, []*machine{a, b}[who].sys.SaveLayout(ctx, Layout{Name: "Work", Layout: `{"of":"new"}`}, true))
+		inStep(1, a)
+		meet(t, a, b)
+		inStep(3, a, b)
+		for _, m := range []*machine{a, b} {
+			if l := must(m.sys.Layouts(ctx)); len(l) != 1 || l[0].Layout != `{"of":"new"}` {
+				t.Error(who, l)
+			}
+		}
+	}
+}

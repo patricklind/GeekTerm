@@ -256,14 +256,21 @@ func (n *Node) Seen() map[string]Seen {
 func trusted(me string, b Book, heads map[string]*cloud.File) map[string]bool {
 	out := map[string]bool{}
 	next := slices.Clone(b.Paired)
-	for len(next) > 0 && len(out) < cloud.MaxComputers {
+	part := 0 // those that take part; one that has left only names others
+	for len(next) > 0 && len(out) < cloud.MaxFiles {
 		d := next[0]
 		next = next[1:]
 		if _, gone := b.Removed[d]; gone || out[d] || d == me || !cloud.Proper(d) {
 			continue
 		}
+		h := heads[d]
+		if h != nil && !h.Left {
+			if part++; part > cloud.MaxComputers {
+				continue
+			}
+		}
 		out[d] = true
-		if h := heads[d]; h != nil {
+		if h != nil {
 			next = append(next, h.Vouched...)
 		}
 	}

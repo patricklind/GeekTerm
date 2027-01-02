@@ -43,6 +43,10 @@ type syncConfig struct {
 	// Join is on until this computer has taken in what is in the folder.
 	// Before that, nothing here may count as newer than what is there.
 	Join bool `json:"join,omitempty"`
+	// Again is on until the first time that one that goes on from another has
+	// looked. What was changed here meanwhile may be older than what the others
+	// bring, and nobody is there yet to compare with.
+	Again bool `json:"again,omitempty"`
 	// Was is its name when it took part before, if what it knew then is still
 	// here. That is how it is named in there.
 	Was string `json:"was,omitempty"`
@@ -371,7 +375,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if err != nil {
 		return nil, false, err
 	}
-	s.conf.Join, s.conf.Was = false, "" // merge has saved that
+	s.conf.Join, s.conf.Again, s.conf.Was = false, false, "" // merge has saved that
 	s.fresh, s.whole = false, time.Now()
 	for _, x := range w.skipped {
 		skipped = append(skipped, x.Error())
@@ -491,7 +495,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 		was[k] = e
 	}
 	me := s.conf.Device
-	begins := s.conf.Join || len(known) == 0 && len(others) > 0
+	begins := s.conf.Join || s.conf.Again || len(known) == 0 && len(others) > 0
 	var j joiner
 	if begins {
 		if err := j.bothLayouts(ctx, tx, known, others); err != nil {
@@ -566,9 +570,9 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 			return nil, w, nil, err
 		}
 	}
-	if s.conf.Join { // together with what is known, which has the new name in it
+	if s.conf.Join || s.conf.Again { // together with what is known, which has the new name in it
 		conf := s.conf
-		conf.Join, conf.Was = false, ""
+		conf.Join, conf.Again, conf.Was = false, false, ""
 		if err := writeSetting(ctx, tx, syncKey, string(pack(conf))); err != nil {
 			return nil, w, nil, err
 		}
@@ -797,7 +801,7 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 		was, err = syncConfig{}, clearKnown(ctx, s.c)
 	}
 	if err == nil && was.Device != "" {
-		conf.Former = was.Former
+		conf.Former, conf.Again = was.Former, !conf.Join
 		if !slices.ContainsFunc(conf.Former, func(x syncFormer) bool { return x.Device == was.Device }) {
 			conf.Former = append(conf.Former, syncFormer{was.Device, was.Off})
 		}
@@ -813,6 +817,9 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 	}
 	s.conf, s.folder, s.fresh, s.lost = conf, f, true, false
 	s.had, s.renew = false, false
+	if !conf.Direct {
+		_ = os.RemoveAll(s.place()) // from before
+	}
 	s.show(func(x *SyncState) {
 		*x = SyncState{SyncDirect: SyncDirect{Direct: conf.Direct}, On: true, Dir: f.Dir, Kind: cloud.In(f.Dir), Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
 	})

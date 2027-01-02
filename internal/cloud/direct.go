@@ -29,6 +29,9 @@ const (
 	maxDirect = 64 << 20 // unpacked
 	// MaxComputers can take part, when no cloud program is used.
 	MaxComputers = 64
+	// MaxFiles is how many files there may be, with those of computers that have
+	// left: a computer gets a new name each time it is turned on again.
+	MaxFiles = 512
 	// MaxNamed is how many others the file of one computer names.
 	MaxNamed = 1000
 )
@@ -158,8 +161,20 @@ func (f *Folder) Take(b []byte, trust func(device string) bool) (taken, trusted 
 	}
 	path := filepath.Join(f.Dir, x.Device+ext)
 	if _, err := os.Lstat(path); err != nil {
-		if l, _ := filepath.Glob(filepath.Join(f.Dir, "*"+ext)); len(l) >= MaxComputers {
-			return false, true, fmt.Errorf("more than %d computers", MaxComputers)
+		l, _ := filepath.Glob(filepath.Join(f.Dir, "*"+ext))
+		if len(l) >= MaxFiles {
+			return false, true, fmt.Errorf("more than %d files", MaxFiles)
+		}
+		if !x.Left {
+			n := 0
+			for _, p := range l {
+				if h := f.head(strings.TrimSuffix(filepath.Base(p), ext)); h == nil || !h.Left {
+					n++
+				}
+			}
+			if n >= MaxComputers {
+				return false, true, fmt.Errorf("more than %d computers", MaxComputers)
+			}
 		}
 	}
 	if err := vault.WriteFile(path, b); err != nil {

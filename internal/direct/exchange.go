@@ -140,7 +140,7 @@ func (n *Node) exchange(c io.ReadWriter, f *cloud.Folder, device string) (news b
 		if err := receiveNote(c, &count); err != nil {
 			return err
 		}
-		if count < 0 || count > cloud.MaxComputers {
+		if count < 0 || count > cloud.MaxFiles {
 			return errors.New("too many files")
 		}
 		var later [][]byte

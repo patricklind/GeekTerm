@@ -112,6 +112,7 @@ The database has file mode 0600 and holds host names, user names, references and
 
 **Synchronisation directly between computers.** What is said above about records, joining and turning off counts here too. To be on the same network or VPN gives no access.
 
+- When it is turned off, the files of the other computers are deleted here, and the keys from the keychain. The encrypted last file of this computer stays in the data folder for when it is connected to the same ones again. Without the key it cannot be read.
 - Each computer has an Ed25519 key of its own, in the keychain. They talk with TLS 1.3, and both ends check the key of the other before anything is said. An unknown computer is refused there. There are no certificates from others, and no older version or weaker choice.
 - Two computers meet with a code of 12 characters (60 random bits). It is used once, for 10 minutes at most, and is void after five wrong ones. Both ends prove that they know it, bound to this very connection and to both keys, so somebody in between gets nothing. The code is stretched with Argon2id and never sent.
 - The files are encrypted with the key of the group as with a cloud folder, and signed by the computer that wrote them. One computer cannot write in the name of another, and an older file never replaces a newer one.

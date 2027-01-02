@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
@@ -195,12 +196,21 @@ type words struct {
 	file   []byte
 }
 
+// before is what it was when it was turned off, or nil.
+func (s *syncer) before(ctx context.Context) *syncConfig {
+	var was syncConfig
+	text, err := s.c.DB.Setting(ctx, syncBefore)
+	if err != nil || json.Unmarshal([]byte(text), &was) != nil || !cloud.Proper(was.Device) {
+		return nil
+	}
+	return &was
+}
+
 // lastWords is the file that this computer wrote when it was turned off. It says
 // that its former name has left. Those that were away then get it now.
 func (s *syncer) lastWords(ctx context.Context, id string) *words {
-	var was syncConfig
-	text, err := s.c.DB.Setting(ctx, syncBefore)
-	if err != nil || json.Unmarshal([]byte(text), &was) != nil || was.ID != id || !cloud.Proper(was.Device) {
+	was := s.before(ctx)
+	if was == nil || was.ID != id {
 		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(s.place(), cloud.FileName(was.Device)))
@@ -310,10 +320,29 @@ func (s *syncer) expire(o *SyncOffer) {
 	s.emit()
 }
 
-// shut is for when it is turned off: nothing of it stays.
+// clear removes the files. The last one of this computer stays, without the key
+// to it, for those that could not be reached; see lastWords.
+func (s *syncer) clear() error {
+	own := ""
+	if was := s.before(context.Background()); was != nil {
+		own = cloud.FileName(was.Device)
+	}
+	l, err := os.ReadDir(s.place())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, x := range l {
+		if x.Name() != own {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(s.place(), x.Name())))
+		}
+	}
+	return err
+}
+
+// shut is for when it is turned off: only the last file of it stays.
 func (s *syncer) shut() {
 	s.endTalks()
-	if err := os.RemoveAll(s.place()); err != nil {
+	if err := s.clear(); err != nil {
 		slog.Error("synchronisation", "error", err)
 	}
 	if err := s.c.DB.SetSetting(context.Background(), syncBook, ""); err != nil {
@@ -527,7 +556,7 @@ func (s *syncer) undo(n *direct.Node) {
 	n.Use(nil)
 	_ = n.Change(func(b *direct.Book) { *b = direct.Book{} })
 	s.conf, s.folder = syncConfig{}, nil
-	_ = os.RemoveAll(s.place())
+	_ = s.clear()
 	s.show(func(x *SyncState) {
 		*x = SyncState{Skipped: []string{}, Others: []SyncOther{}, Missing: []SyncMissing{}}
 	})

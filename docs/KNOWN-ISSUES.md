@@ -12,6 +12,7 @@
 - Two computers that are never on at the same time get no changes from each other directly, unless a third one that takes part is on together with both. Use a cloud folder instead.
 - A jump host or proxy that is deleted on one computer, while another one begins to use it, is deleted there too. The session then points at something that is gone, and must be given another.
 - If the clock of a computer is years behind while it is synchronised, such as after an empty battery, what was changed there and not sent yet can be replaced by what the others have.
+- Each time a computer that is connected directly is turned off and on again, the others keep a small trace of its former name, so that nobody loses the others through it. There is room for 512 files in all. After that, turn the synchronisation off on all computers, and connect them again with codes.
 - When one of four or more computers that are connected directly is removed, the others can be parted into two groups, if some only know each other through the one that is gone. One group then shows that it is not let in by the other. Turn the synchronisation off on the computers of the smaller group, and connect them again with a code.
 - All computers that are connected directly have the same rights, and there is none that decides. A computer that was lost or stolen is therefore best removed on each of the others, and not only on one.
 - A computer is found by itself only on the same local network, and not where the network keeps its clients apart, as guest networks often do. Type its address then.

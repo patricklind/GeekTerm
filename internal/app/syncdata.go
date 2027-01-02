@@ -419,8 +419,12 @@ func (j *joiner) bothLayouts(ctx context.Context, tx *sql.Tx, known map[string]c
 		if !there || r.Gone || json.Unmarshal(r.Value, &y) != nil || y.Layout == x.Layout {
 			continue
 		}
-		if e := known["layouts/"+x.Name]; json.Unmarshal(e.Seen, &seen) == nil && seen.Layout == x.Layout {
+		e, ok := known["layouts/"+x.Name]
+		if json.Unmarshal(e.Seen, &seen) == nil && seen.Layout == x.Layout {
 			continue // it was only changed there
+		}
+		if ok && (r.At < e.At || r.At == e.At && r.By <= e.By) {
+			continue // it was only changed here
 		}
 		if len(list) >= 100 {
 			j.lost = true
