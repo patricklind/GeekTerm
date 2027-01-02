@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 ### New features
 - **Production equipment**: mark a session, or a folder of sessions, as production. Its terminals get a red frame and a bar that says Production, also side by side, and a shield on the tab.
