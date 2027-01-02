@@ -148,7 +148,7 @@ func (s *syncer) openDirect(ctx context.Context) error {
 		return lost
 	}
 	f := n.Folder(s.place(), s.conf.ID, key)
-	f.Line = s.conf.Line
+	f.Line, f.Back = s.conf.Line, s.conf.Back
 	n.Use(f)
 	if err := s.listen(n); err != nil {
 		// It can still call the others.
@@ -425,7 +425,7 @@ func (s *syncer) ready(ctx context.Context) (*direct.Node, error) {
 // meeting is what happens when two computers have met through n.
 func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 	begun := false
-	start := func(ctx context.Context, id, line string, key []byte, join bool) (*cloud.Folder, error) {
+	start := func(ctx context.Context, id, line string, back bool, key []byte, join bool) (*cloud.Folder, error) {
 		s.one.Lock()
 		defer s.one.Unlock()
 		if s.conf.ID != "" || s.node() != n {
@@ -450,7 +450,7 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 			}
 		}
 		f := n.Folder(s.place(), id, key)
-		f.Line = line
+		f.Line, f.Back = line, back
 		if last != nil && f.Heads()[last.device] == nil {
 			f.Drop(last.device) // of another one, or damaged
 		}
@@ -468,7 +468,7 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 		}
 		s.near.meeting.Add(1)
 		begun, s.near.kept = true, kept
-		conf := syncConfig{Dir: f.Dir, ID: id, Line: line, Device: n.Device, Join: join, Direct: true, Identity: own}
+		conf := syncConfig{Dir: f.Dir, ID: id, Line: line, Back: back, Device: n.Device, Join: join, Direct: true, Identity: own}
 		if err := s.begin(ctx, f, conf, func() { _ = credentials.Keychain{}.Delete(own) }); err != nil {
 			return nil, err
 		}
@@ -491,14 +491,14 @@ func (s *syncer) meeting(n *direct.Node, shows bool) direct.Meeting {
 			return s.folder
 		},
 		Begin: func(ctx context.Context) (*cloud.Folder, error) {
-			line, err := s.line(ctx)
+			line, back, err := s.line(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return start(ctx, strings.ReplaceAll(uuid.NewString(), "-", ""), line, vault.NewKey(), false)
+			return start(ctx, strings.ReplaceAll(uuid.NewString(), "-", ""), line, back, vault.NewKey(), false)
 		},
-		Join: func(ctx context.Context, id, line string, key []byte) (*cloud.Folder, error) {
-			return start(ctx, id, line, key, true)
+		Join: func(ctx context.Context, id, line string, back bool, key []byte) (*cloud.Folder, error) {
+			return start(ctx, id, line, back, key, true)
 		},
 		Done: func(name string, _ bool, err error) {
 			if err != nil && begun {

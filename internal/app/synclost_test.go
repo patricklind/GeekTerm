@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -218,5 +219,70 @@ func TestSyncLayoutChangedWhileOff(t *testing.T) {
 				t.Error(who, l)
 			}
 		}
+	}
+}
+
+// a puts back a backup, and a new synchronisation is started. What was deleted
+// since comes back on both, and what b has changed since is kept.
+func TestSyncStartedWithBackup(t *testing.T) {
+	keyring.MockInit()
+	ctx := context.Background()
+	for name, again := range map[string]func(a, b *machine){
+		"a shows": func(a, b *machine) { meet(t, a, b) },
+		"b shows": func(a, b *machine) { meet(t, b, a) },
+		"cloud":   func(a, b *machine) { d := t.TempDir(); a.start(d, false); a.sync(); b.start(d, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := newNear(t), newNear(t)
+			x := a.add(sessions.Session{Name: "x", Host: "x", Description: "old"})
+			y := a.add(sessions.Session{Name: "y", Host: "y"})
+			z := a.add(sessions.Session{Name: "z", Host: "z"})
+			must(0, a.sys.SaveCommands(ctx, []Command{{Name: "old", Text: "old"}}))
+			meet(t, a, b)
+			inStep(2, a, b)
+			bak := filepath.Join(t.TempDir(), "b.db")
+			must(0, a.backup(ctx, bak))
+			must(0, b.ss.Delete(ctx, []string{y.ID}))
+			s := *b.get(x.ID)
+			s.Description = "b, later"
+			b.add(s)
+			must(0, b.sys.SaveCommands(ctx, []Command{{Name: "new", Text: "new"}}))
+			inStep(3, a, b)
+			if a.get(y.ID) != nil || a.get(x.ID).Description != "b, later" {
+				t.Fatal("they are not in step")
+			}
+			d := NewDataService(a.Core, Home{Dir: a.Dir})
+			d.backup.set(bak)
+			must(0, d.Restore(ctx, "", ""))
+			a.Close()
+			_, p := boot(t, a.Dir)
+			t.Cleanup(func() { (*p).Close() })
+			a = &machine{*p, t, NewSessionService(*p), NewSystemService(*p), NewSyncService(*p)}
+			a.Sync.near.port.Store(int32(freePort(t)))
+			must(0, b.syn.Stop(ctx, false))
+			must(0, b.ss.Delete(ctx, []string{z.ID}))
+			again(a, b)
+			inStep(4, a, b)
+			for i, m := range []*machine{a, b} {
+				if m.get(y.ID) == nil || m.get(z.ID) == nil {
+					t.Errorf("%c: y %v, z %v", "ab"[i], m.get(y.ID) != nil, m.get(z.ID) != nil)
+				}
+				if s := m.get(x.ID); s == nil || s.Description != "b, later" {
+					t.Errorf("%c: x %v", "ab"[i], s)
+				}
+				if l := must(m.sys.Commands(ctx)); len(l) != 2 {
+					t.Errorf("%c: commands %v", "ab"[i], l)
+				}
+			}
+			// From now on a deletion is one again, also one that is made while off.
+			must(0, a.syn.Stop(ctx, false))
+			must(0, b.syn.Stop(ctx, false))
+			must(0, b.ss.Delete(ctx, []string{y.ID}))
+			again(a, b)
+			inStep(3, a, b)
+			if a.get(y.ID) != nil || b.get(y.ID) != nil {
+				t.Error("a deletion does not count any more")
+			}
+		})
 	}
 }

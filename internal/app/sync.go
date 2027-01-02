@@ -52,6 +52,10 @@ type syncConfig struct {
 	Was string `json:"was,omitempty"`
 	// Line is where it goes on from; see cloud.Folder.
 	Line string `json:"line,omitempty"`
+	Back bool   `json:"back,omitempty"` // this too
+	// Undelete is on until it has joined one that was started with a backup. What
+	// is known to be deleted does not count then.
+	Undelete bool `json:"undelete,omitempty"`
 	// Former are its names from before, until the files with them are removed.
 	Former []syncFormer `json:"former,omitempty"`
 	Off    int64        `json:"off,omitempty"` // when it was turned off, in milliseconds
@@ -289,7 +293,7 @@ func (s *syncer) open(ctx context.Context) error {
 	if err != nil {
 		return errors.New("the key for the synchronisation is not in the keychain of this computer; turn it off and on again with the password")
 	}
-	s.folder, s.fresh = &cloud.Folder{Dir: s.conf.Dir, ID: s.conf.ID, Key: key, Line: s.conf.Line}, true
+	s.folder, s.fresh = &cloud.Folder{Dir: s.conf.Dir, ID: s.conf.ID, Key: key, Line: s.conf.Line, Back: s.conf.Back}, true
 	s.had, s.renew = false, false
 	return nil
 }
@@ -375,7 +379,7 @@ func (s *syncer) bring(ctx context.Context, dirty bool) (skipped []string, worke
 	if err != nil {
 		return nil, false, err
 	}
-	s.conf.Join, s.conf.Again, s.conf.Was = false, false, "" // merge has saved that
+	s.conf.Join, s.conf.Again, s.conf.Undelete, s.conf.Was = false, false, false, "" // merge has saved that
 	s.fresh, s.whole = false, time.Now()
 	for _, x := range w.skipped {
 		skipped = append(skipped, x.Error())
@@ -507,6 +511,14 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	if err != nil {
 		return nil, w, nil, err
 	}
+	if s.conf.Undelete {
+		for k, e := range known {
+			// The lists are put together, as with any computer that knows nothing.
+			if e.Gone || e.Seen != nil && local[k] == nil || k == "commands" || k == "keys" || k == "scratchpad" {
+				delete(known, k)
+			}
+		}
+	}
 	now := s.now().UnixMilli()
 	todo := cloud.Merge(known, local, others, me, now, begins, j.join)
 	if s.fresh { // what could not be used may fit this version
@@ -572,7 +584,7 @@ func (s *syncer) merge(ctx context.Context, others []cloud.Record) (all []cloud.
 	}
 	if s.conf.Join || s.conf.Again { // together with what is known, which has the new name in it
 		conf := s.conf
-		conf.Join, conf.Again, conf.Was = false, false, ""
+		conf.Join, conf.Again, conf.Undelete, conf.Was = false, false, false, ""
 		if err := writeSetting(ctx, tx, syncKey, string(pack(conf))); err != nil {
 			return nil, w, nil, err
 		}
@@ -742,9 +754,9 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 	if join {
 		f, err = cloud.Join(ctx, dir, password)
 	} else {
-		line := ""
-		if line, err = s.c.Sync.line(ctx); err == nil {
-			f, err = cloud.GoOn(ctx, dir, password, line)
+		line, back := "", false
+		if line, back, err = s.c.Sync.line(ctx); err == nil {
+			f, err = cloud.GoOn(ctx, dir, password, line, back)
 		}
 	}
 	if err != nil {
@@ -755,7 +767,7 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 			_ = f.Remove(context.WithoutCancel(ctx))
 		}
 	}
-	conf := syncConfig{Dir: f.Dir, ID: f.ID, Line: f.Line, Device: uuid.NewString(), Join: join}
+	conf := syncConfig{Dir: f.Dir, ID: f.ID, Line: f.Line, Back: f.Back, Device: uuid.NewString(), Join: join}
 	if err := s.c.Sync.begin(ctx, f, conf, undo); err != nil {
 		return err
 	}
@@ -768,14 +780,18 @@ func (s *SyncService) Start(ctx context.Context, dir, password string, join bool
 }
 
 // line is the first synchronisation that this computer took part in before, when
-// it starts a new one. "" is for none.
-func (s *syncer) line(ctx context.Context) (string, error) {
+// it starts a new one. "" is for none. back tells that nothing is known of it any
+// more, as the data here is from a backup.
+func (s *syncer) line(ctx context.Context) (line string, back bool, err error) {
 	var was syncConfig
 	text, err := s.c.DB.Setting(ctx, syncBefore)
 	if err != nil || json.Unmarshal([]byte(text), &was) != nil {
-		return "", err
+		return "", false, err
 	}
-	return cmp.Or(was.Line, was.ID), nil
+	if line = cmp.Or(was.Line, was.ID); line != "" {
+		err = s.c.DB.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sync_records)").Scan(&back)
+	}
+	return line, back, err
 }
 
 // begin takes part in f from now on. Nothing is read or written there yet. undo
@@ -802,6 +818,7 @@ func (s *syncer) begin(ctx context.Context, f *cloud.Folder, conf syncConfig, un
 	}
 	if err == nil && was.Device != "" {
 		conf.Former, conf.Again = was.Former, !conf.Join
+		conf.Undelete = conf.Join && f.Back && (was.ID != f.ID || was.Undelete)
 		if !slices.ContainsFunc(conf.Former, func(x syncFormer) bool { return x.Device == was.Device }) {
 			conf.Former = append(conf.Former, syncFormer{was.Device, was.Off})
 		}
@@ -918,7 +935,7 @@ func (s *SyncService) Stop(ctx context.Context, all bool) error {
 		}
 	}
 	// What is known stays for when it is turned on again: see Start.
-	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Line: s.c.Sync.conf.Line, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device),
+	before := string(pack(syncConfig{ID: s.c.Sync.conf.ID, Line: s.c.Sync.conf.Line, Undelete: s.c.Sync.conf.Undelete, Device: cmp.Or(s.c.Sync.conf.Was, s.c.Sync.conf.Device),
 		Former: s.c.Sync.conf.Former, Off: time.Now().UnixMilli()}))
 	if all {
 		before = ""
