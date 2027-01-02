@@ -5,6 +5,11 @@ import { t, terr } from "./i18n";
 import { RELEASES } from "./settings";
 import { Modal } from "./ui";
 
+/** The notes of a version without the marks of Markdown, as text and never as HTML. */
+export const plain = (notes: string) => notes
+  .replace(/^#{1,6} +/gm, "").replace(/^( *)[-*] +/gm, "$1• ")
+  .replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+
 export function UpdateDialog({ x, ask, open, onClose }: { x: UpdateState | null; /** Nothing has been chosen, so nothing is done by itself. */ ask: boolean; open: (action: string) => void; onClose: () => void }) {
   const [info, setInfo] = useState<Info | null>(null), [err, setErr] = useState("");
   const state = x?.state ?? "idle", bad = err || (x?.error ? terr(x.error) : "");
@@ -34,7 +39,7 @@ export function UpdateDialog({ x, ask, open, onClose }: { x: UpdateState | null;
       {state === "fetching" && <progress max={100} value={x!.percent} aria-label={t("Fetching version {version}…", { version: x!.version })} />}
       {bad && <p className="error" role="alert">{bad}</p>}
       {news && x!.cannot && <p className="note">{terr(x!.cannot)}</p>}
-      {news && x!.notes && <pre className="news" tabIndex={0} aria-label={t("What is new")}>{x!.notes}</pre>}
+      {news && x!.notes && <pre className="news" tabIndex={0} aria-label={t("What is new")}>{plain(x!.notes)}</pre>}
       <div className="acts">
         {state === "available" && !x!.cannot && <button type="button" className="primary" onClick={() => act(api.fetchUpdate)}>{t("Fetch the new version")}</button>}
         {state === "fetching" && <button type="button" onClick={() => act(api.cancelUpdate)}>{t("Stop")}</button>}

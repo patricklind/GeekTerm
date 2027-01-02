@@ -119,6 +119,7 @@
 - On Windows a proxy command and the programs that it started are stopped together when the session ends. This is tested on GitHub's Windows computers, not by hand.
 - Passwords cannot be reliably wiped from memory (see the security document).
 - The Go module path is `github.com/geekterm/geekterm`, which differs from the repository address. Building works; `go install` from the address does not.
+- A backup that was chosen in version 0.16.0 or older, and waits for GeekTerm to start again while it is updated, is put back as that version made it ready: permission to use old encryption then comes along. Choose the backup again after the update to avoid it.
 - After a backup has been put back, the synchronisation must be turned on again, and what was deleted since the backup comes back on all computers.
 - A table (CSV) has no proxies, jump hosts or other settings, and `/` in the name of a folder becomes `-`.
 - If the file `location.json`, which tells where the data is, is damaged, GeekTerm still ends with an alert of the system.

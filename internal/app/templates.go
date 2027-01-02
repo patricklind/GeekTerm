@@ -61,6 +61,7 @@ func (s *SystemService) Templates(ctx context.Context) ([]Template, error) {
 	}
 	for i := range list {
 		x := &list[i].Session.Settings
+		x.LegacyAlgorithms, x.AllowPlaintext = false, false // see clean; the list can be from a backup
 		for _, id := range []**string{&x.CredentialID, &x.ProxyCredentialID} {
 			if *id != nil && !have[**id] {
 				*id = nil
