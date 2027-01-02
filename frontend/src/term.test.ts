@@ -17,7 +17,7 @@ setLanguage("en");
 const global = { fontSize: 13, reconnect: false } as Preferences;
 const outer = (o: Partial<Effective> = {}, origin = {}) => ({ ...o, origin }) as Effective;
 
-type Inside = Pick<InstanceType<typeof Term>, "applySession" | "follow" | "preferences" | "settle" | "unread"> & { dress(l: object): void };
+type Inside = Pick<InstanceType<typeof Term>, "applySession" | "follow" | "preferences" | "settle"> & { dress(l: object): void };
 const make = (prefs = global) => {
   const stop = vi.fn(), guarded = vi.fn(), device = vi.fn();
   const x = Object.assign(Object.create(Term.prototype), { prefs, globalPrefs: prefs, sessionSettings: null, inherited: null, turn: 0, gone: false, own: "", columns: 0, asked: 0, told: {},
@@ -137,14 +137,16 @@ test("what is known about the name in the prompt is added to, and kept for a mov
   expect(told()).toEqual({ now: "cr2", home: "cr1", hushed: "" });
 });
 
-test("the name in the prompt waits for the settings of the session", async () => {
-  const { x } = make();
-  Object.assign(x, { spec: { host: "cr1" } });
-  expect(x.unread).toBe(false);
-  Object.assign(x, { spec: { sessionId: "1" } });
-  expect(x.unread).toBe(true);
-  await x.follow(() => Promise.reject(new Error("later")));
-  expect(x.unread).toBe(true);
-  await x.follow(() => Promise.resolve([{ promptNames: ["cr1"] }, outer()]));
-  expect(x.unread).toBe(false);
+test("a name in the prompt waits for the names that are known", async () => {
+  const { x, guarded, device } = make(), st = {};
+  const y = Object.assign(x as unknown as { called(st: unknown, now: string): Promise<void> }, { stream: st });
+  let read!: (v: [Settings, Effective]) => void;
+  void x.follow(() => new Promise((ok) => { read = ok; }));
+  const told = y.called(st, "cr2"), old = y.called({}, "cr9");
+  await Promise.resolve();
+  expect(device).not.toHaveBeenCalled();
+  read([{ production: true, promptNames: ["cr1"] }, outer()]);
+  await Promise.all([told, old]);
+  expect(device.mock.calls).toEqual([[{ now: "cr2", raw: undefined }]]);
+  expect(guarded.mock.invocationCallOrder[0]).toBeLessThan(device.mock.invocationCallOrder[0]);
 });

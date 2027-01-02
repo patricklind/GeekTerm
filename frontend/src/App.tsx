@@ -313,8 +313,6 @@ export function App({ initial, fresh }: { initial: Preferences; /** Somebody who
   const warnedOf = useRef<Record<string, string>>({}), learnt = useRef<Record<string, string>>({});
   useEffect(() => {
     for (const p of Object.values(panes)) {
-      // A name cannot be the right one before it is known which are; the settings bring it here again.
-      if (p.term.unread) continue;
       // Followed also without the mark, as it may come while the terminal is open.
       const met = seenAs(p), { now, home } = p.device, bad = wrong(p);
       if ((met === "same" || met === "first") && home !== now) p.term.settle({ home: now, hushed: "" });

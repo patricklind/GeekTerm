@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,6 +135,19 @@ func TestDeviceIsToldOnceForEachName(t *testing.T) {
 	x.typed([]byte("Hunter2#"))
 	x.mu.Unlock()
 	show("Hunter2#")
+	// Nor the last line of a paste, which is shown on a line that comes later.
+	for _, paste := range [][]string{{"\rfirst\rHunter3#"}, {"\r", "first\r", "Hunter3#"}} {
+		x.mu.Lock()
+		for _, p := range paste {
+			x.typed([]byte(p))
+		}
+		x.mu.Unlock()
+		show("\r\nfirst\r\nHunter3#")
+	}
+	x.mu.Lock()
+	x.typed([]byte("\r"))
+	x.mu.Unlock()
+	show("\r\ncr3#")
 	var got []string
 	for len(s.out) > 0 {
 		var ev event
@@ -142,7 +156,7 @@ func TestDeviceIsToldOnceForEachName(t *testing.T) {
 		}
 		got = append(got, ev.Text)
 	}
-	if len(got) != 3 || got[0] != "cr1" || got[1] != "cr2" || got[2] != "cr1" {
+	if strings.Join(got, " ") != "cr1 cr2 cr1 cr3" {
 		t.Errorf("told %v", got)
 	}
 }
@@ -158,6 +172,7 @@ func TestPastedLinesAreNoDevice(t *testing.T) {
 		{"a line in the middle, shown slowly", "first\rHunter2#\rlast\r", []string{"first\r\nHunter2#", "\r\nlast\r\n"}, ""},
 		{"line ends of two characters", "first\r\nHunter2#", []string{"first\r\nHunter2#"}, ""},
 		{"the prompt after the paste", "first\rsecond\r", []string{"first\r\nsecond\r\n", "cr2#"}, "cr2"},
+		{"the prompt after Ctrl+U and one line", "\x15enable\r", []string{"enable\r\ncr2#"}, "cr2"},
 		{"the prompt after one line", "enable\r", []string{"enable\r\ncr2#"}, "cr2"},
 	} {
 		t.Run(x.name, func(t *testing.T) {

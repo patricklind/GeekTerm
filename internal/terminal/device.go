@@ -44,8 +44,31 @@ type called struct {
 	raw    string // all that was in [sw1-Vlanif10], when the name is from there
 	spaced string // from a line that may also be "Loading #", or from [sw1]
 	at     int    // the line it was on
-	typed  int    // the last line with something typed or pasted on it, counted from 1
+	typed  int    // the last line that is typed on, counted from 1; it may not be shown yet, as in a paste
+	enter  int    // the newest line when the user last pressed Enter, counted from 1
+	ends   int    // how often that was, before a newer line was shown
 	timer  *time.Timer
+}
+
+// wrote notes that the user has typed while line n was the newest. Each Enter
+// that is not shown yet puts it on a later line.
+func (d *called) wrote(n int) {
+	if d.enter == n {
+		n += d.ends
+	}
+	d.typed = max(d.typed, n)
+}
+
+// entered notes that the user has pressed Enter while line n was the newest. A
+// program with the whole screen gives no new line for it.
+func (d *called) entered(n int) {
+	if d.full {
+		return
+	}
+	if d.enter != n {
+		d.enter, d.ends = n, 0
+	}
+	d.ends++
 }
 
 // read gives the name in a prompt, or "" when the line does not say for sure.
