@@ -136,3 +136,17 @@ test("what is known about the name in the prompt is added to, and kept for a mov
   expect(device).toHaveBeenLastCalledWith({ now: "cr2", home: "cr1", hushed: "" });
   expect(told()).toEqual({ now: "cr2", home: "cr1", hushed: "" });
 });
+
+test("a name in the prompt waits for the names that are known", async () => {
+  const { x, guarded, device } = make(), st = {};
+  const y = Object.assign(x as unknown as { called(st: unknown, now: string): Promise<void> }, { stream: st });
+  let read!: (v: [Settings, Effective]) => void;
+  void x.follow(() => new Promise((ok) => { read = ok; }));
+  const told = y.called(st, "cr2"), old = y.called({}, "cr9");
+  await Promise.resolve();
+  expect(device).not.toHaveBeenCalled();
+  read([{ production: true, promptNames: ["cr1"] }, outer()]);
+  await Promise.all([told, old]);
+  expect(device.mock.calls).toEqual([[{ now: "cr2", raw: undefined }]]);
+  expect(guarded.mock.invocationCallOrder[0]).toBeLessThan(device.mock.invocationCallOrder[0]);
+});

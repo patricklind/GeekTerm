@@ -45,7 +45,26 @@ type called struct {
 	spaced string // from a line that may also be "Loading #", or from [sw1]
 	at     int    // the line it was on
 	typed  int    // the line that was last typed on, counted from 1
+	enter  int    // the line that was last ended by the user, counted from 1
+	ahead  bool   // what was typed last is not shown yet, as in a paste of more lines
 	timer  *time.Timer
+}
+
+// wrote notes that the user has typed on line n, or on one that comes later
+// when the end of n is not shown yet.
+func (d *called) wrote(n int) {
+	d.typed = n
+	if d.enter == n {
+		d.ahead = true
+	}
+}
+
+// entered notes that the user has ended line n.
+func (d *called) entered(n int) {
+	if d.ahead {
+		d.typed, d.ahead = n, false
+	}
+	d.enter = n
 }
 
 // read gives the name in a prompt, or "" when the line does not say for sure.
@@ -142,7 +161,7 @@ func (t *term) seeDevice(b []byte) {
 func (t *term) tellDevice() {
 	t.mu.Lock()
 	name, raw := "", ""
-	if t.ctx.Err() == nil && !t.device.full && t.device.typed != t.out.lines+1 && time.Since(t.out.at) >= deviceQuiet {
+	if t.ctx.Err() == nil && !t.device.full && !t.device.ahead && t.device.typed != t.out.lines+1 && time.Since(t.out.at) >= deviceQuiet {
 		name = t.device.read(t.out.text(), t.out.lines)
 		if name == "" {
 			raw = t.device.square(t.out.text(), t.out.lines)

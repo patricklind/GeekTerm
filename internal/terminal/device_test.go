@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,6 +135,19 @@ func TestDeviceIsToldOnceForEachName(t *testing.T) {
 	x.typed([]byte("Hunter2#"))
 	x.mu.Unlock()
 	show("Hunter2#")
+	// Nor the last line of a paste, which is shown on a line that comes later.
+	for _, paste := range [][]string{{"\rfirst\rHunter3#"}, {"\r", "first\r", "Hunter3#"}} {
+		x.mu.Lock()
+		for _, p := range paste {
+			x.typed([]byte(p))
+		}
+		x.mu.Unlock()
+		show("\r\nfirst\r\nHunter3#")
+	}
+	x.mu.Lock()
+	x.typed([]byte("\r"))
+	x.mu.Unlock()
+	show("\r\ncr3#")
 	var got []string
 	for len(s.out) > 0 {
 		var ev event
@@ -142,7 +156,7 @@ func TestDeviceIsToldOnceForEachName(t *testing.T) {
 		}
 		got = append(got, ev.Text)
 	}
-	if len(got) != 3 || got[0] != "cr1" || got[1] != "cr2" || got[2] != "cr1" {
+	if strings.Join(got, " ") != "cr1 cr2 cr1 cr3" {
 		t.Errorf("told %v", got)
 	}
 }

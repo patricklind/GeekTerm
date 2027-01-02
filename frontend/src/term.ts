@@ -247,6 +247,9 @@ export class Term {
   /** Notes what the user, or a comparison, has settled about the name in the prompt. */
   settle(d: Partial<Device>) { this.hooks.device((this.told.device = { ...this.told.device, ...d })); }
 
+  /** A name in the prompt waits for the settings, or the first one would be taken for right before the known names have come. */
+  private called(st: unknown, now: string, raw?: string) { return this.ready.then(() => { if (this.stream === st && !this.gone) this.settle({ now, raw }); }); }
+
   get preferences(): Preferences { return this.prefs; }
 
   private withSessionSettings(p: Preferences): Preferences {
@@ -365,7 +368,7 @@ export class Term {
       else if (m.type === "withdrawn") this.hooks.withdrawn(m.id);
       else if (m.type === "modem") this.hooks.offer((this.told.offer = m.text));
       else if (m.type === "look") this.dress({ scheme: m.text ?? "", kind: m.kind ?? "", keys: m.keys ?? [], charset: m.charset ?? "", columns: m.columns ?? 0 });
-      else if (m.type === "device") this.settle({ now: m.text, raw: m.raw });
+      else if (m.type === "device") this.called(st, m.text, m.raw);
       else if (m.type === "log") this.hooks.log((this.told.log = m.state), true);
       else if (m.type === "state") {
         if (m.state === "closed") this.ended(m.text, m.error, m.retry);
