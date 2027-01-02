@@ -44,7 +44,7 @@ type called struct {
 	raw    string // all that was in [sw1-Vlanif10], when the name is from there
 	spaced string // from a line that may also be "Loading #", or from [sw1]
 	at     int    // the line it was on
-	typed  int    // the line that was last typed on, counted from 1
+	typed  int    // the last line with something typed or pasted on it, counted from 1
 	timer  *time.Timer
 }
 
@@ -142,7 +142,7 @@ func (t *term) seeDevice(b []byte) {
 func (t *term) tellDevice() {
 	t.mu.Lock()
 	name, raw := "", ""
-	if t.ctx.Err() == nil && !t.device.full && t.device.typed != t.out.lines+1 && time.Since(t.out.at) >= deviceQuiet {
+	if t.ctx.Err() == nil && !t.device.full && t.out.lines+1 > t.device.typed && time.Since(t.out.at) >= deviceQuiet {
 		name = t.device.read(t.out.text(), t.out.lines)
 		if name == "" {
 			raw = t.device.square(t.out.text(), t.out.lines)

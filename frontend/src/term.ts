@@ -244,6 +244,9 @@ export class Term {
     this.apply(this.globalPrefs, this.dark);
   }
 
+  /** Whether the settings of its session are still on their way, and so the names its equipment is known by. */
+  get unread(): boolean { return "sessionId" in this.spec && !this.sessionSettings; }
+
   /** Notes what the user, or a comparison, has settled about the name in the prompt. */
   settle(d: Partial<Device>) { this.hooks.device((this.told.device = { ...this.told.device, ...d })); }
 
